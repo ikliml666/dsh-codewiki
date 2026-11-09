@@ -2,20 +2,23 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "bc7e15a2499b5c4f334d4c0611eace4ad97c1c26",
-    "headCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d"
+    "baseCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+    "headCommit": "4ad62fb763c9ba3f9ca8d4832346aacd16c17193"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "bc7e15a2499b5c4f334d4c0611eace4ad97c1c26",
-    "headCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+    "baseCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+    "headCommit": "4ad62fb763c9ba3f9ca8d4832346aacd16c17193",
     "committed": [
+      ".gitignore",
       "CHANGELOG.md",
-      "lib/engine/contract.js",
+      "client.js",
+      "index.js",
       "lib/engine/llm-bridge.js",
       "lib/engine/native-run.js",
       "lib/engine/python/channel_breaker.py",
       "lib/engine/python/entry.py",
+      "lib/engine/python/history_compaction.py",
       "package.json"
     ],
     "staged": [],
@@ -29,11 +32,12 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mw8s9um1-4-native（32 个文件）"
+    "持久化基线 bc7e15a 与本次 cw 基线 d16751f 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mw9afqf1-3-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-09T05:34:40.397Z"
+  "updatedAt": "2026-11-09T13:21:10.128Z"
 }

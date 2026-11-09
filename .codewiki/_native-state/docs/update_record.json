@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-11-09T13:34:39+0800",
-  "finished_at": "2026-11-09T13:34:39+0800",
-  "outcome": "no_change",
+  "started_at": "2026-11-09T21:21:09+0800",
+  "finished_at": "2026-11-09T21:21:09+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -20,62 +20,954 @@
     "use_stale_scan": true,
     "extra": {
       "moduleConcurrency": 1,
-      "resume": true,
-      "resumeBaselineDocsDir": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki\\.codewiki\\_native-state\\docs"
+      "resume": false
     }
   },
   "revision": {
-    "old_commit": "6589001428bc8eb6662303a05b6be49bacbd4061",
-    "new_commit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+    "old_commit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+    "new_commit": "4ad62fb763c9ba3f9ca8d4832346aacd16c17193",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
     "counts": {
-      "added": 0,
-      "deleted": 0,
-      "interface": 0,
-      "body": 0,
-      "edge": 0,
+      "added": 6,
+      "deleted": 36,
+      "interface": 1,
+      "body": 17,
+      "edge": 2,
       "renamed": 0
     },
-    "added": [],
-    "deleted": [],
-    "interface": [],
-    "body": [],
-    "edge": [],
+    "added": [
+      "lib\\engine\\python\\channel_breaker.py::ChannelBreaker.note_compaction",
+      "lib\\engine\\python\\history_compaction.py::_is_full_read",
+      "lib\\engine\\python\\history_compaction.py::_line_count",
+      "lib\\engine\\python\\history_compaction.py::_placeholder",
+      "lib\\engine\\python\\history_compaction.py::_replace_content",
+      "lib\\engine\\python\\history_compaction.py::compact_messages"
+    ],
+    "deleted": [
+      "client.js::STAGE_LABEL_OF",
+      "client.js::SessionView",
+      "client.js::charLabel",
+      "client.js::close",
+      "client.js::cwdOf",
+      "client.js::emptyHint",
+      "client.js::isEmptyish",
+      "client.js::jobTag",
+      "client.js::load",
+      "client.js::markdown",
+      "client.js::row",
+      "client.js::rows",
+      "client.js::setSessJob",
+      "client.js::splitPrompt",
+      "client.js::stageGroups",
+      "client.js::toggleGroup",
+      "client.js::tokLabel",
+      "index.js::activeSessionJobs",
+      "index.js::beginSessionRecord",
+      "index.js::countAllSessionRecords",
+      "index.js::countSessionRecords",
+      "index.js::estimateTokens",
+      "index.js::listAllSessionRecords",
+      "index.js::listSessionRecords",
+      "index.js::pruneSessionRecords",
+      "index.js::readSessionMetaCached",
+      "index.js::readSessionRecord",
+      "index.js::readSessionRecordDetail",
+      "index.js::rememberSessionMeta",
+      "index.js::sessionDeltaOf",
+      "index.js::sessionDirFor",
+      "index.js::writeSessionFull",
+      "index.js::writeSessionMeta",
+      "lib\\engine\\llm-bridge.js::callSession",
+      "lib\\engine\\llm-bridge.js::messagesToPrompt",
+      "lib\\engine\\llm-bridge.js::sessionNameOf"
+    ],
+    "interface": [
+      "lib\\engine\\python\\channel_breaker.py::install"
+    ],
+    "body": [
+      "client.js::CodewikiCard",
+      "client.js::CodewikiPanel",
+      "client.js::en",
+      "client.js::jobCard",
+      "client.js::validateDraft",
+      "client.js::zh",
+      "index.js::createJobService",
+      "index.js::installWebServer",
+      "index.js::liveConfig",
+      "index.js::startNativeRun",
+      "index.js::tick",
+      "lib\\engine\\llm-bridge.js::startLlmBridge",
+      "lib\\engine\\native-run.js::runNativeJob",
+      "lib\\engine\\python\\channel_breaker.py::ChannelBreaker",
+      "lib\\engine\\python\\channel_breaker.py::ChannelBreaker.__init__",
+      "lib\\engine\\python\\entry.py::action_generate",
+      "package.json::package.json"
+    ],
+    "edge": [
+      "index.js::loadJobs",
+      "index.js::syncCancelFlags"
+    ],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "renamed": {},
+    "removed": [
+      {
+        "component_id": "client.js::SessionView",
+        "leaf_path": [
+          "ui-client"
+        ]
+      },
+      {
+        "component_id": "client.js::row",
+        "leaf_path": [
+          "ui-client"
+        ]
+      }
+    ],
+    "routing": [
+      {
+        "component_id": "lib\\engine\\python\\channel_breaker.py::ChannelBreaker.note_compaction",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\engine\\python\\history_compaction.py::_is_full_read",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\engine\\python\\history_compaction.py::_line_count",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\engine\\python\\history_compaction.py::_placeholder",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\engine\\python\\history_compaction.py::_replace_content",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\engine\\python\\history_compaction.py::compact_messages",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      }
+    ],
+    "orphans": [],
+    "deleted_nodes": [],
+    "created_leaves": [],
+    "growth": {},
+    "growth_flagged": []
+  },
   "reclustered": [],
-  "reports": {},
-  "ownership": [],
-  "active": [],
+  "reports": {
+    "ui-client": {
+      "leaf_path": [
+        "ui-client"
+      ],
+      "mode": "edit",
+      "own": [
+        "client.js::stageGroups",
+        "client.js::markdown",
+        "client.js::STAGE_LABEL_OF",
+        "client.js::CodewikiPanel",
+        "client.js::SessionView",
+        "client.js::isEmptyish",
+        "client.js::jobTag",
+        "client.js::emptyHint",
+        "client.js::charLabel",
+        "client.js::zh",
+        "client.js::validateDraft",
+        "client.js::en",
+        "client.js::setSessJob",
+        "client.js::row",
+        "client.js::toggleGroup",
+        "client.js::load",
+        "client.js::CodewikiCard",
+        "client.js::rows",
+        "client.js::close",
+        "client.js::splitPrompt",
+        "client.js::tokLabel",
+        "client.js::cwdOf",
+        "client.js::jobCard"
+      ],
+      "adopted": {
+        "client.js::stageGroups": "1:same_file",
+        "client.js::markdown": "1:same_file",
+        "client.js::STAGE_LABEL_OF": "1:same_file",
+        "client.js::isEmptyish": "1:same_file",
+        "client.js::jobTag": "1:same_file",
+        "client.js::emptyHint": "1:same_file",
+        "client.js::charLabel": "1:same_file",
+        "client.js::validateDraft": "1:same_file",
+        "client.js::setSessJob": "1:same_file",
+        "client.js::toggleGroup": "1:same_file",
+        "client.js::load": "1:same_file",
+        "client.js::rows": "1:same_file",
+        "client.js::close": "1:same_file",
+        "client.js::splitPrompt": "1:same_file",
+        "client.js::tokLabel": "1:same_file",
+        "client.js::cwdOf": "1:same_file",
+        "client.js::jobCard": "1:same_file"
+      },
+      "up": [],
+      "context": [],
+      "refch": [
+        "SessionView",
+        "beginSessionRecord",
+        "charLabel",
+        "index.js::beginSessionRecord",
+        "isEmptyish",
+        "tokLabel"
+      ],
+      "entered": [],
+      "left": [
+        "client.js::SessionView",
+        "client.js::row"
+      ],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "ui-client"
+    },
+    "Job_Orchestration___State_Management/plugin-orchestration": {
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "mode": "edit",
+      "own": [
+        "index.js::syncCancelFlags",
+        "index.js::sessionDeltaOf",
+        "index.js::listAllSessionRecords",
+        "index.js::startNativeRun",
+        "index.js::writeSessionFull",
+        "index.js::writeSessionMeta",
+        "index.js::createJobService",
+        "index.js::beginSessionRecord",
+        "index.js::readSessionRecord",
+        "index.js::tick",
+        "index.js::readSessionMetaCached",
+        "index.js::loadJobs",
+        "index.js::estimateTokens",
+        "index.js::countSessionRecords",
+        "index.js::activeSessionJobs",
+        "index.js::installWebServer",
+        "index.js::readSessionRecordDetail",
+        "index.js::countAllSessionRecords",
+        "index.js::pruneSessionRecords",
+        "index.js::listSessionRecords",
+        "index.js::liveConfig",
+        "index.js::rememberSessionMeta",
+        "index.js::sessionDirFor"
+      ],
+      "adopted": {
+        "index.js::syncCancelFlags": "1:same_file",
+        "index.js::sessionDeltaOf": "1:same_file",
+        "index.js::listAllSessionRecords": "1:same_file",
+        "index.js::startNativeRun": "1:same_file",
+        "index.js::writeSessionFull": "1:same_file",
+        "index.js::writeSessionMeta": "1:same_file",
+        "index.js::createJobService": "1:same_file",
+        "index.js::beginSessionRecord": "1:same_file",
+        "index.js::readSessionRecord": "1:same_file",
+        "index.js::tick": "1:same_file",
+        "index.js::readSessionMetaCached": "1:same_file",
+        "index.js::loadJobs": "1:same_file",
+        "index.js::estimateTokens": "1:same_file",
+        "index.js::countSessionRecords": "1:same_file",
+        "index.js::activeSessionJobs": "1:same_file",
+        "index.js::installWebServer": "1:same_file",
+        "index.js::readSessionRecordDetail": "1:same_file",
+        "index.js::countAllSessionRecords": "1:same_file",
+        "index.js::pruneSessionRecords": "1:same_file",
+        "index.js::listSessionRecords": "1:same_file",
+        "index.js::liveConfig": "1:same_file",
+        "index.js::rememberSessionMeta": "1:same_file",
+        "index.js::sessionDirFor": "1:same_file"
+      },
+      "up": [],
+      "context": [],
+      "refch": [
+        "beginSessionRecord",
+        "countAllSessionRecords",
+        "countSessionRecords",
+        "listAllSessionRecords",
+        "listSessionRecords",
+        "pruneSessionRecords",
+        "readSessionRecordDetail",
+        "sessionDeltaOf"
+      ],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "plugin-orchestration"
+    },
+    "Documentation_Generation_Engine/engine-core/engine-orchestration/engine-runner/engine-runner_native-pipeline": {
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "engine-core",
+        "engine-orchestration",
+        "engine-runner",
+        "engine-runner_native-pipeline"
+      ],
+      "mode": "edit",
+      "own": [
+        "lib\\engine\\native-run.js::runNativeJob"
+      ],
+      "adopted": {
+        "lib\\engine\\native-run.js::runNativeJob": "1:same_file"
+      },
+      "up": [],
+      "context": [],
+      "refch": [
+        "close"
+      ],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-runner_native-pipeline"
+    },
+    "Documentation_Generation_Engine/engine-core/engine-integrations": {
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "engine-core",
+        "engine-integrations"
+      ],
+      "mode": "edit",
+      "own": [
+        "lib\\engine\\llm-bridge.js::startLlmBridge",
+        "lib\\engine\\llm-bridge.js::callSession",
+        "lib\\engine\\llm-bridge.js::messagesToPrompt",
+        "lib\\engine\\llm-bridge.js::sessionNameOf"
+      ],
+      "adopted": {
+        "lib\\engine\\llm-bridge.js::callSession": "1:same_file",
+        "lib\\engine\\llm-bridge.js::messagesToPrompt": "1:same_file",
+        "lib\\engine\\llm-bridge.js::sessionNameOf": "1:same_file"
+      },
+      "up": [
+        "client.js::close"
+      ],
+      "context": [],
+      "refch": [
+        "callSession",
+        "close"
+      ],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-integrations"
+    },
+    "Documentation_Generation_Engine/article-pipeline": {
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "article-pipeline"
+      ],
+      "mode": "edit",
+      "own": [],
+      "adopted": {},
+      "up": [],
+      "context": [],
+      "refch": [
+        "markdown"
+      ],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "article-pipeline"
+    },
+    "Execution_Runtime___Vendored_Engine/engine-python-runtime": {
+      "leaf_path": [
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
+      ],
+      "mode": "edit",
+      "own": [
+        "lib\\engine\\python\\channel_breaker.py::ChannelBreaker",
+        "lib\\engine\\python\\channel_breaker.py::ChannelBreaker.__init__",
+        "lib\\engine\\python\\channel_breaker.py::ChannelBreaker.note_compaction",
+        "lib\\engine\\python\\entry.py::action_generate",
+        "lib\\engine\\python\\channel_breaker.py::install"
+      ],
+      "adopted": {
+        "lib\\engine\\python\\entry.py::action_generate": "1:same_file",
+        "lib\\engine\\python\\channel_breaker.py::install": "1:same_file"
+      },
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-python-runtime"
+    },
+    "Build___Development_Infrastructure/build-configuration": {
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "build-configuration"
+      ],
+      "mode": "edit",
+      "own": [
+        "package.json::package.json"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "build-configuration"
+    }
+  },
+  "ownership": [
+    {
+      "component_id": "client.js::STAGE_LABEL_OF",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::charLabel",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::close",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::cwdOf",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::emptyHint",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::isEmptyish",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::jobCard",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "12 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "client.js::jobTag",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::load",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::markdown",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::rows",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::setSessJob",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::splitPrompt",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::stageGroups",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::toggleGroup",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::tokLabel",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "14 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "client.js::validateDraft",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "ui-client"
+      ],
+      "detail": "12 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::activeSessionJobs",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::beginSessionRecord",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::countAllSessionRecords",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::countSessionRecords",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::createJobService",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::estimateTokens",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::installWebServer",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::listAllSessionRecords",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::listSessionRecords",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::liveConfig",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::loadJobs",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::pruneSessionRecords",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::readSessionMetaCached",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::readSessionRecord",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::readSessionRecordDetail",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::rememberSessionMeta",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::sessionDeltaOf",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::sessionDirFor",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::startNativeRun",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::syncCancelFlags",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::tick",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "index.js::writeSessionFull",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "index.js::writeSessionMeta",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "lib\\engine\\llm-bridge.js::callSession",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "engine-core",
+        "engine-integrations"
+      ],
+      "detail": "2 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "lib\\engine\\llm-bridge.js::messagesToPrompt",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "engine-core",
+        "engine-integrations"
+      ],
+      "detail": "2 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "lib\\engine\\llm-bridge.js::sessionNameOf",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "engine-core",
+        "engine-integrations"
+      ],
+      "detail": "2 tracked components in file",
+      "deleted": true
+    },
+    {
+      "component_id": "lib\\engine\\native-run.js::runNativeJob",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "engine-core",
+        "engine-orchestration",
+        "engine-runner",
+        "engine-runner_native-pipeline"
+      ],
+      "detail": "1 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "lib\\engine\\python\\channel_breaker.py::install",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
+      ],
+      "detail": "1 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "lib\\engine\\python\\entry.py::action_generate",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
+      ],
+      "detail": "3 tracked components in file",
+      "deleted": false
+    }
+  ],
+  "active": [
+    {
+      "leaf": "ui-client",
+      "page": "ui-client",
+      "mode": "edit",
+      "order": 0
+    },
+    {
+      "leaf": "Job_Orchestration___State_Management/plugin-orchestration",
+      "page": "plugin-orchestration",
+      "mode": "edit",
+      "order": 1
+    },
+    {
+      "leaf": "Documentation_Generation_Engine/engine-core/engine-orchestration/engine-runner/engine-runner_native-pipeline",
+      "page": "engine-runner_native-pipeline",
+      "mode": "edit",
+      "order": 2
+    },
+    {
+      "leaf": "Documentation_Generation_Engine/article-pipeline",
+      "page": "article-pipeline",
+      "mode": "edit",
+      "order": 3
+    },
+    {
+      "leaf": "Execution_Runtime___Vendored_Engine/engine-python-runtime",
+      "page": "engine-python-runtime",
+      "mode": "edit",
+      "order": 4
+    },
+    {
+      "leaf": "Documentation_Generation_Engine/engine-core/engine-integrations",
+      "page": "engine-integrations",
+      "mode": "edit",
+      "order": 5
+    },
+    {
+      "leaf": "Build___Development_Infrastructure/build-configuration",
+      "page": "build-configuration",
+      "mode": "edit",
+      "order": 6
+    }
+  ],
   "write_sets": {},
-  "fallback": {},
+  "fallback": {
+    "r_leaf": 0.4666666666666667,
+    "r_tree": 0.0,
+    "n_active": 7,
+    "n_leaves": 15,
+    "n_structural": 0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3,
+    "fired": false
+  },
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
   "write_set_violations": [],
   "stale_scan": {},
   "calls": [],
-  "detector_notes": [],
+  "detector_notes": [
+    "补齐 1 个未归属文件到已有叶子：lib\\engine\\python\\history_compaction.py"
+  ],
   "errors": [],
-  "wall_seconds": 0.05,
-  "usage_report": {
-    "schema_version": 2,
-    "scope": "this run only (modules resumed from disk cost nothing)",
-    "currency": "USD",
-    "cost_status": "complete",
-    "incomplete": false,
-    "unknown_usage_calls": 0,
-    "n_calls": 0,
-    "totals": {
-      "cost_usd": 0.0
-    },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
-  },
-  "run_id": "58f0ffbc-f17d-4725-89ee-14584a7a3911"
+  "wall_seconds": 0.5,
+  "usage_report": null,
+  "run_id": "0cf5421d-d204-4a0c-abb5-8d8c6964f7d1"
 }

@@ -377,7 +377,12 @@
             "lib\\engine\\python\\stage_map.py::articles_percent",
             "lib\\engine\\python\\stage_map.py::map_stage",
             "lib\\engine\\python\\stage_map.py::percent_of",
-            "lib\\engine\\python\\channel_breaker.py::ChannelBreaker"
+            "lib\\engine\\python\\channel_breaker.py::ChannelBreaker",
+            "lib\\engine\\python\\history_compaction.py::_line_count",
+            "lib\\engine\\python\\history_compaction.py::_is_full_read",
+            "lib\\engine\\python\\history_compaction.py::_placeholder",
+            "lib\\engine\\python\\history_compaction.py::compact_messages",
+            "lib\\engine\\python\\history_compaction.py::_replace_content"
         ],
         "children": {
             "engine-python-runtime": {
@@ -404,7 +409,12 @@
                     "lib\\engine\\python\\stage_map.py::articles_percent",
                     "lib\\engine\\python\\stage_map.py::map_stage",
                     "lib\\engine\\python\\stage_map.py::percent_of",
-                    "lib\\engine\\python\\channel_breaker.py::ChannelBreaker"
+                    "lib\\engine\\python\\channel_breaker.py::ChannelBreaker",
+                    "lib\\engine\\python\\history_compaction.py::_line_count",
+                    "lib\\engine\\python\\history_compaction.py::_is_full_read",
+                    "lib\\engine\\python\\history_compaction.py::_placeholder",
+                    "lib\\engine\\python\\history_compaction.py::compact_messages",
+                    "lib\\engine\\python\\history_compaction.py::_replace_content"
                 ],
                 "children": {}
             },
