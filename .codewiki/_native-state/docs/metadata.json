@@ -1,16 +1,16 @@
 {
   "generation_info": {
-    "timestamp": "2026-11-09T05:34:39.610213+00:00",
+    "timestamp": "2026-11-10T01:13:54.181644+00:00",
     "provider": "openai-compatible",
-    "main_model": "deepseek-v4.1-flash",
+    "main_model": "mimo-v2.6-flash",
     "generator_version": "2.0.0",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
-    "commit_id": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+    "commit_id": "d13439b3bac53e21809bbaeb918f645cb2435fef",
     "language": "中文",
     "layout": "hierarchical"
   },
   "statistics": {
-    "total_components": 600,
+    "total_components": 570,
     "leaf_nodes": 64,
     "max_depth": 2
   },
@@ -58,14 +58,14 @@
     "calls": []
   },
   "last_update": {
-    "run_id": "58f0ffbc-f17d-4725-89ee-14584a7a3911",
-    "started_at": "2026-11-09T13:34:39+0800",
+    "run_id": "2ecbfde3-ae20-4f66-9b35-64ca31ba0238",
+    "started_at": "2026-11-10T09:13:54+0800",
     "outcome": "no_change",
-    "finished_at": "2026-11-09T13:34:39+0800",
+    "finished_at": "2026-11-10T09:13:54+0800",
     "rung": "3",
     "revision": {
-      "old_commit": "6589001428bc8eb6662303a05b6be49bacbd4061",
-      "new_commit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+      "old_commit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+      "new_commit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
       "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
     },
     "diff_counts": {
@@ -102,7 +102,7 @@
     },
     "pages_written": [],
     "pages_removed": [],
-    "wall_seconds": 0.05
+    "wall_seconds": 0.06
   },
   "update_history": [
     {
@@ -15010,6 +15010,53 @@
       "pages_written": [],
       "pages_removed": [],
       "wall_seconds": 0.05
+    },
+    {
+      "run_id": "2ecbfde3-ae20-4f66-9b35-64ca31ba0238",
+      "started_at": "2026-11-10T09:13:54+0800",
+      "outcome": "no_change",
+      "finished_at": "2026-11-10T09:13:54+0800",
+      "rung": "3",
+      "revision": {
+        "old_commit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
+        "new_commit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
+        "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
+      },
+      "diff_counts": {
+        "added": 0,
+        "deleted": 0,
+        "interface": 0,
+        "body": 0,
+        "edge": 0,
+        "renamed": 0
+      },
+      "n_active": 0,
+      "n_adopted": 0,
+      "n_adopted_by_agent": 0,
+      "fallback": {},
+      "n_calls": 0,
+      "usage_total": {
+        "cost_usd": 0.0
+      },
+      "usage": {
+        "schema_version": 2,
+        "scope": "this run only (modules resumed from disk cost nothing)",
+        "currency": "USD",
+        "cost_status": "complete",
+        "incomplete": false,
+        "unknown_usage_calls": 0,
+        "n_calls": 0,
+        "totals": {
+          "cost_usd": 0.0
+        },
+        "by_phase": {},
+        "by_model": {},
+        "unpriced_models": [],
+        "calls": []
+      },
+      "pages_written": [],
+      "pages_removed": [],
+      "wall_seconds": 0.06
     }
   ]
 }

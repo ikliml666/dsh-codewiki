@@ -3,12 +3,12 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
-    "headCommit": "4ad62fb763c9ba3f9ca8d4832346aacd16c17193"
+    "headCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
-    "headCommit": "4ad62fb763c9ba3f9ca8d4832346aacd16c17193",
+    "headCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
     "committed": [
       ".gitignore",
       "CHANGELOG.md",
@@ -32,12 +32,11 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "incremental",
+  "updateOutcome": "no_change",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 bc7e15a 与本次 cw 基线 d16751f 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mw9afqf1-3-native（31 个文件）"
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mw9zwedg-0-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-09T13:21:10.128Z"
+  "updatedAt": "2026-11-10T01:13:55.056Z"
 }
