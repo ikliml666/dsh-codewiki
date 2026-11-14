@@ -30,6 +30,7 @@
   vue/zig 七份 grammar，让 venv 自包含。不预下载的离线机器第一次编译含 `.vue`/`.go`/`.dart`
   的仓库会在图阶段以 `GrammarUnavailableError` 明确失败（消息里给出可复制的
   `t.download([...])`）。
+- 升级后已编译过的仓库会因引擎锁漂移（`upstreamCommit` 变化）在 env 段报 `engine-deps`；接受新引擎的动作是删除该仓库的 `.codewiki/engine-lock.json` 再重跑，`drift` 的报错文案与 docs 的升级步骤现在都直接写出这句话。
 
 验证：
 
