@@ -2,24 +2,23 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
-    "headCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef"
+    "baseCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
+    "headCommit": "2d06f3231a2826b5f5c31f0d3ba8a26fcdbe6a0b"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "d16751f5dd58ee0741d861266965e322cbe7a60d",
-    "headCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
+    "baseCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
+    "headCommit": "2d06f3231a2826b5f5c31f0d3ba8a26fcdbe6a0b",
     "committed": [
-      ".gitignore",
       "CHANGELOG.md",
-      "client.js",
-      "index.js",
-      "lib/engine/llm-bridge.js",
+      "CodeWiki.md",
+      "docs/fsoft-native-engine.md",
+      "lib/engine/manifest.js",
       "lib/engine/native-run.js",
-      "lib/engine/python/channel_breaker.py",
-      "lib/engine/python/entry.py",
-      "lib/engine/python/history_compaction.py",
-      "package.json"
+      "package.json",
+      "tools/fsoft-engine/constraints.txt",
+      "tools/fsoft-engine/locked-requirements.txt",
+      "tools/fsoft-engine/setup-env.sh"
     ],
     "staged": [],
     "unstaged": [],
@@ -32,11 +31,12 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mw9zwedg-0-native（31 个文件）"
+    "持久化基线 d16751f 与本次 cw 基线 d13439b 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwg05xtb-5-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-10T01:13:55.056Z"
+  "updatedAt": "2026-11-14T06:17:03.578Z"
 }
