@@ -10,7 +10,7 @@
 
 | 归属 | 负责 |
 | --- | --- |
-| FSoft 原生引擎（Python，锁 commit `1b4af43d`，自报 codewiki 2.0.0） | 依赖图、模块树、artifact 采集、文章写作、组件级增量（updater rung 3）、update_record |
+| FSoft 原生引擎（Python，锁 commit `9c50ecb`，自报 codewiki 2.0.0） | 依赖图、模块树、artifact 采集、文章写作、组件级增量（updater rung 3）、update_record |
 | mraza `cw`（Rust CLI，`vendor/codewiki`，`bin/cw.exe`） | `init` / `status` / `index` / `meta update` / `path`（以及暴露给模型的 `projects`/`setup`/`uninstall`） |
 | DSH 插件（Node） | 宿主模型通道、JobService、排队/取消/恢复、侧边栏面板、自动提交、质量门与安全边界 |
 

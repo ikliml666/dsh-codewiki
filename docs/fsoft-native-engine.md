@@ -223,15 +223,27 @@ FSoft 的 `generate.py` 只从 `<old_commit>..<new_commit>` 取 diff，未提交
 ## 上游同步
 
 上游仓库 [FSoft-AI4Code/CodeWiki](https://github.com/FSoft-AI4Code/CodeWiki)，
-**锁定 commit `a1b9f4acac4d3e1925c9d49e258b618741410540`**（2026-11-05，
-`Merge pull request #155 from FSoft-AI4Code/feat/techdocs-output`），
+**锁定 commit `9c50ecb5911e676e07c43326753e91dc49caa7e8`**（2026-11-09，
+`Merge pull request #158 from fabceolin/feat/lean-analyzer`），
 该源码树自报 `codewiki.__version__ = 2.0.0`。
 
-选择这个 commit 的理由：它带 TechDocs 导出（`cli/techdocs_generator.py` 与
-`cli/commands/techdocs.py`），且**没有触及本插件依赖的任何内部模块**——
-`updater.py`、`agent_orchestrator.py`、`generate_sub_module_documentations.py`、
-`call_graph_analyzer` 一行未动，运行时适配器的两处源码锚点（`IncrementalUpdater._run`
-的 Step 5 段、`DocumentationGenerator._generate_modules_in_order`）仍然命中。
+选择这个 commit 的理由：它在 a1b9f4a 的 TechDocs 导出之上，净增 **Lean 4 解析器**
+（`analyzers/lean.py` + `lean_resolution.py`；`.lake/`、`lake-packages/` 排除，
+`lakefile.lean`、`lakefile.toml` 归为构建产物）与 **tree-sitter-language-pack 1.x**
+（`>=1.23.1,<2.0.0`；Dart 从 1.x grammar 的 `Foo<T>(x)` 调用形态补 type-argument 边）。
+**本插件依赖的内部模块一行未动**——`documentation_generator.py`、`updater.py`、
+`orchestrator.py`、`leaf_agent.py`、`doc_generator.py`、`config.py` 都不在那 7 个提交里，
+运行时适配器的两处源码锚点（`IncrementalUpdater._run` 的 Step 5 段、
+`DocumentationGenerator._generate_modules_in_order`）仍然命中。`call_graph_analyzer.py`
+变了 75 行，但只是新增 Lean 分支与 `ensure_pack_grammars` 预检，既有语言语义不变。
+
+**pack 1.x 的部署面变化**：grammar 不再随 wheel 分发，改为首次使用时下载并缓存到
+`tree_sitter_language_pack.cache_dir()`。受影响的是 dart / go / lean / vue / zig
+（Vue 还会拉 javascript、typescript）；纯 JS/TS/Python/Java 等走各自的 `tree-sitter-*`
+包，不受影响。`tools/fsoft-engine/setup-env.sh` 因此多一步预下载（step 3.5）让 venv
+自包含；无缓存也无网络时引擎在图阶段抛 `GrammarUnavailableError`，消息里直接给出可复制的
+`t.download([...])` 命令。依赖面本次只动一行（pack 0.8.0 → 1.23.1），1.x 的依赖收敛到
+`tree-sitter>=0.23`，现有 `tree-sitter==0.26.0` 已满足，不需要重解整份冻结清单。
 
 **这个 commit 是机器可读的锁定，不只是一行文档**：`lib/engine/manifest.js` 导出
 `UPSTREAM_COMMIT` 常量，`probeEnvironment()` 把它带进环境 facts，`fingerprintOf()`

@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.20.0 — 2026-11-14
+
+### 上游 FSoft 引擎升到 `9c50ecb`（Lean 4 解析器 + tree-sitter-language-pack 1.x）
+
+上游 main 从锁定的 `a1b9f4a` 前进 7 个提交，净变化两件事：
+
+- **Lean 4 解析器**（#154）：`def` / `theorem` / `structure` / `inductive` / `class` /
+  `instance` 等声明成为组件（按全限定名），header scanner 读 `namespace` / `open` /
+  `import` 栈并按精确名跨文件解析；`.lake/`、`lake-packages/` 排除，`lakefile.lean`、
+  `lakefile.toml` 归为构建产物。
+- **tree-sitter-language-pack 0.8.0 → 1.23.1**：grammar 不再随 wheel 分发，改为首次使用时
+  下载并缓存到 `tree_sitter_language_pack.cache_dir()`；Dart 从 1.x grammar 的
+  `Foo<T>(x)` 调用形态补 type-argument 边。
+
+本插件依赖的内部模块一行未动：`documentation_generator.py`、`updater.py`、
+`orchestrator.py`、`leaf_agent.py`、`doc_generator.py`、`config.py` 都不在这 7 个提交里，
+运行时适配器的两处源码锚点（`IncrementalUpdater._run` 的 Step 5 段、
+`DocumentationGenerator._generate_modules_in_order`）仍然命中。`call_graph_analyzer.py`
+变了 75 行，但只是新增 Lean 分支与 `ensure_pack_grammars` 预检，既有语言语义不变。
+
+随之调整：
+
+- `lib/engine/manifest.js` 的 `UPSTREAM_COMMIT` 与注释。指纹与 `.codewiki/engine-lock.json`
+  会自己漂移，`doctor()` 报 `engine-deps` 直到重新落锁。
+- `tools/fsoft-engine/{locked-requirements,constraints}.txt` 的 pack 钉到 `1.23.1`。
+  1.x 的依赖收敛到 `tree-sitter>=0.23`，现有 `tree-sitter==0.26.0` 已满足，冻结清单不需要重解。
+- `tools/fsoft-engine/setup-env.sh` 新增 step 3.5：预下载 dart/go/javascript/lean/typescript/
+  vue/zig 七份 grammar，让 venv 自包含。不预下载的离线机器第一次编译含 `.vue`/`.go`/`.dart`
+  的仓库会在图阶段以 `GrammarUnavailableError` 明确失败（消息里给出可复制的
+  `t.download([...])`）。
+
+验证：
+
+```
+pip check                                零破损（Requires 收敛为 tree-sitter）
+7 份 grammar                             全部 get_parser + parse 通过
+上游 Lean 分析器冒烟                      最小源码 → Geo.lean::Geo.add / Geo.Point
+CLIDocumentationGenerator.__init__ 签名   repo_path/output_dir/config/verbose/
+                                          generate_html/commit_id/techdocs_dir 与 entry.py 一致
+install_full_runtime / install_incremental_runtime   两处源码锚点命中
+probe-no-llm-graph.py                    ok=true，R1–R5 全 true（15 组件 / 6 叶子 / 8 边）
+node --check index.js client.js          通过
+bash -n setup-env.sh                     通过
+```
+
 ## 0.19.2 — 2026-11-09
 
 ### 修复「依赖图 / 模块聚类」档位对聚类阶段无效

@@ -65,6 +65,18 @@ echo "[1A] step2: editable 安装 FSoft 引擎本体 <- $FSOFT_SRC"
 echo "[1A] step3: pip check"
 "$VPY" -m pip check
 
+# --- 3.5 预下载 tree-sitter-language-pack grammar ---
+# pack 1.x 不把 grammar 打进 wheel，首次使用时才下载到 cache_dir()。Dart / Go / Lean /
+# Vue / Zig 的分析都经它取 parser（纯 JS/TS/Python 等走各自的 tree-sitter-* 包，不受影响）。
+# 在这里一次下全，环境才自包含：否则离线机器第一次编译含 .vue/.go/.dart 的仓库会在图阶段
+# 以 GrammarUnavailableError 失败，而那一步没有网络可用的保证。
+echo "[1A] step3.5: 预下载 pack grammar"
+"$VPY" - <<'PY'
+import tree_sitter_language_pack as t
+t.download(["dart", "go", "javascript", "lean", "typescript", "vue", "zig"])
+print("[1A] pack grammars ready:", t.cache_dir())
+PY
+
 echo "[1A] step4: import 冒烟"
 "$VPY" - <<'PY'
 import importlib
