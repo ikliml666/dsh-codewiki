@@ -278,6 +278,12 @@ FSoft 的 `generate.py` 只从 `<old_commit>..<new_commit>` 取 diff，未提交
 6. 更新本文件的锁 commit 与 `CHANGELOG.md` 的对应条目，最后
    `codewiki_generate(scope=auto)` 重建 wiki。
 
+### 升级后必须重新落锁
+
+`doctor()` 比对的是 `.codewiki/engine-lock.json` 里落盘的指纹（版本、Python、上游 commit）。只要其中一项变了就是 `drift`，`native-run` 在 env 段直接以 `engine-deps` 失败——不降级、不自动接受新引擎，因为产物可能整段不同。**接受变化只有一个动作：删掉目标仓库的 `.codewiki/engine-lock.json`**，下一轮编译会以 `absent` 继续，并在落地时与产物同事务重写锁（所以不会留下「锁在提交之外」的脏文件）。`upstreamCommit` 的 `drift` 报错文案里已经写明这句话。
+
+本仓库自身升级时同样要删：`rm .codewiki/engine-lock.json`。忘了这一步的表现是「env 段 engine-deps: upstreamCommit 旧 → 新」，而不是编译跑起来。
+
 ### 升级时最容易被上游悄悄改掉的四处
 
 | 上游位置（锁版本行号） | 我们依赖的语义 | 破了会怎样 |
