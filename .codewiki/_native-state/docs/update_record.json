@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-11-15T13:40:19+0800",
-  "finished_at": "2026-11-15T13:40:20+0800",
-  "outcome": "incremental",
+  "started_at": "2026-11-15T14:58:19+0800",
+  "finished_at": "2026-11-15T14:58:20+0800",
+  "outcome": "no_change",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -25,7 +25,7 @@
   },
   "revision": {
     "old_commit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
-    "new_commit": "d283c8a706b6024286ded99962454e35595d0f1f",
+    "new_commit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
@@ -33,118 +33,24 @@
       "added": 0,
       "deleted": 0,
       "interface": 0,
-      "body": 2,
+      "body": 0,
       "edge": 0,
       "renamed": 0
     },
     "added": [],
     "deleted": [],
     "interface": [],
-    "body": [
-      "lib\\engine\\native-run.js::runNativeJob",
-      "package.json::package.json"
-    ],
+    "body": [],
     "edge": [],
     "renamed": {}
   },
-  "repair": {
-    "renamed": {},
-    "removed": [],
-    "routing": [],
-    "orphans": [],
-    "deleted_nodes": [],
-    "created_leaves": [],
-    "growth": {},
-    "growth_flagged": []
-  },
+  "repair": {},
   "reclustered": [],
-  "reports": {
-    "Documentation_Generation_Engine/engine-core/engine-orchestration/engine-runner/engine-runner_native-pipeline": {
-      "leaf_path": [
-        "Documentation_Generation_Engine",
-        "engine-core",
-        "engine-orchestration",
-        "engine-runner",
-        "engine-runner_native-pipeline"
-      ],
-      "mode": "edit",
-      "own": [
-        "lib\\engine\\native-run.js::runNativeJob"
-      ],
-      "adopted": {
-        "lib\\engine\\native-run.js::runNativeJob": "1:same_file"
-      },
-      "up": [],
-      "context": [],
-      "refch": [],
-      "entered": [],
-      "left": [],
-      "children_added": [],
-      "children_removed": [],
-      "reclustered": false,
-      "page": "engine-runner_native-pipeline"
-    },
-    "Build___Development_Infrastructure/build-configuration": {
-      "leaf_path": [
-        "Build___Development_Infrastructure",
-        "build-configuration"
-      ],
-      "mode": "edit",
-      "own": [
-        "package.json::package.json"
-      ],
-      "adopted": {},
-      "up": [],
-      "context": [],
-      "refch": [],
-      "entered": [],
-      "left": [],
-      "children_added": [],
-      "children_removed": [],
-      "reclustered": false,
-      "page": "build-configuration"
-    }
-  },
-  "ownership": [
-    {
-      "component_id": "lib\\engine\\native-run.js::runNativeJob",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "Documentation_Generation_Engine",
-        "engine-core",
-        "engine-orchestration",
-        "engine-runner",
-        "engine-runner_native-pipeline"
-      ],
-      "detail": "1 tracked components in file",
-      "deleted": false
-    }
-  ],
-  "active": [
-    {
-      "leaf": "Documentation_Generation_Engine/engine-core/engine-orchestration/engine-runner/engine-runner_native-pipeline",
-      "page": "engine-runner_native-pipeline",
-      "mode": "edit",
-      "order": 0
-    },
-    {
-      "leaf": "Build___Development_Infrastructure/build-configuration",
-      "page": "build-configuration",
-      "mode": "edit",
-      "order": 1
-    }
-  ],
+  "reports": {},
+  "ownership": [],
+  "active": [],
   "write_sets": {},
-  "fallback": {
-    "r_leaf": 0.13333333333333333,
-    "r_tree": 0.0,
-    "n_active": 2,
-    "n_leaves": 15,
-    "n_structural": 0,
-    "tau_full": 0.5,
-    "tau_tree": 0.3,
-    "fired": false
-  },
+  "fallback": {},
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
@@ -153,7 +59,22 @@
   "calls": [],
   "detector_notes": [],
   "errors": [],
-  "wall_seconds": 0.68,
-  "usage_report": null,
-  "run_id": "76f2b523-1f85-423c-a79c-d1ca7a8d9636"
+  "wall_seconds": 0.16,
+  "usage_report": {
+    "schema_version": 2,
+    "scope": "this run only (modules resumed from disk cost nothing)",
+    "currency": "USD",
+    "cost_status": "complete",
+    "incomplete": false,
+    "unknown_usage_calls": 0,
+    "n_calls": 0,
+    "totals": {
+      "cost_usd": 0.0
+    },
+    "by_phase": {},
+    "by_model": {},
+    "unpriced_models": [],
+    "calls": []
+  },
+  "run_id": "986000d0-7dcc-4afc-995e-4fdf713a6336"
 }

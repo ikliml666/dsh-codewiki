@@ -3,12 +3,12 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
-    "headCommit": "d283c8a706b6024286ded99962454e35595d0f1f"
+    "headCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
-    "headCommit": "d283c8a706b6024286ded99962454e35595d0f1f",
+    "headCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
     "committed": [
       "CHANGELOG.md",
       "CodeWiki.md",
@@ -31,11 +31,11 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "incremental",
+  "updateOutcome": "no_change",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwhe70m2-2-native（31 个文件）"
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwhh4d6z-2-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-15T05:40:21.352Z"
+  "updatedAt": "2026-11-15T06:58:21.656Z"
 }
