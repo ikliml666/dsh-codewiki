@@ -1,6 +1,6 @@
 {
-  "started_at": "2026-11-14T14:17:01+0800",
-  "finished_at": "2026-11-14T14:17:02+0800",
+  "started_at": "2026-11-15T13:40:19+0800",
+  "finished_at": "2026-11-15T13:40:20+0800",
   "outcome": "incremental",
   "options": {
     "rung": "3",
@@ -25,7 +25,7 @@
   },
   "revision": {
     "old_commit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
-    "new_commit": "2d06f3231a2826b5f5c31f0d3ba8a26fcdbe6a0b",
+    "new_commit": "d283c8a706b6024286ded99962454e35595d0f1f",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
@@ -33,7 +33,7 @@
       "added": 0,
       "deleted": 0,
       "interface": 0,
-      "body": 3,
+      "body": 2,
       "edge": 0,
       "renamed": 0
     },
@@ -42,8 +42,7 @@
     "interface": [],
     "body": [
       "lib\\engine\\native-run.js::runNativeJob",
-      "package.json::package.json",
-      "tools/fsoft-engine/setup-env.sh::setup-env.sh"
+      "package.json::package.json"
     ],
     "edge": [],
     "renamed": {}
@@ -92,7 +91,6 @@
       ],
       "mode": "edit",
       "own": [
-        "tools/fsoft-engine/setup-env.sh::setup-env.sh",
         "package.json::package.json"
       ],
       "adopted": {},
@@ -155,7 +153,7 @@
   "calls": [],
   "detector_notes": [],
   "errors": [],
-  "wall_seconds": 0.76,
+  "wall_seconds": 0.68,
   "usage_report": null,
-  "run_id": "41e2b571-f94a-4d82-a46c-9fd90be354e2"
+  "run_id": "76f2b523-1f85-423c-a79c-d1ca7a8d9636"
 }
