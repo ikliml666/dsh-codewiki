@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.20.1 — 2026-11-15
+
+### 引擎升级不再让所有已编译仓库逐个失败
+
+0.20.0 升级上游 commit 后，每个已编译过的仓库都在 env 段报 `engine-deps`
+（`upstreamCommit: a1b9f4a… → 9c50ecb…`），要逐个删 `.codewiki/engine-lock.json` 才能继续。
+但锁里的 upstream 是**声明**（`UPSTREAM_COMMIT` 常量），不是运行现场——现场 commit 探测不到，
+`engine.commit` 记的是被编译仓库的 HEAD。声明变了只说明插件升级过，不代表 venv 换了。
+
+现在按差异种类分流：
+
+- 只有 `upstreamCommit` 一条 → 放行，env 段写明「上游源码锁已随插件升级变化」，本轮落地时与产物同事务重写锁；
+- `version` / `pythonVersion` 也变 → 仍以 `engine-deps` 硬失败（环境被换过，产物可能不同），接受动作仍是删锁。
+
+验证：取 `dsh-git-workspace` 的真实锁（`a1b9f4a…`，`pythonVersion 3.12.10`）与当前声明比对，
+`compareLock` 返回 `status: drift`、`diffs` 仅 `upstreamCommit` 一条，放行判定为真；把 pythonVersion
+换成 `3.11.9` 后 `diffs` 变为两条，放行判定为假（仍走硬失败）。`node --check` 通过。
+
+
 ## 0.20.0 — 2026-11-14
 
 ### 上游 FSoft 引擎升到 `9c50ecb`（Lean 4 解析器 + tree-sitter-language-pack 1.x）
