@@ -2921,9 +2921,17 @@ export function autoCommitWiki(cwd, { jobId = null, writtenCount = 0 } = {}) {
     const inside = run('rev-parse', '--is-inside-work-tree')
     if (inside.status !== 0 || out(inside) !== 'true') return { committed: false, reason: '不是 git 仓库' }
     if (run('rev-parse', '--verify', '-q', 'HEAD').status !== 0) return { committed: false, reason: '仓库还没有首次提交（无 HEAD）' }
-    // merge / rebase / cherry-pick 进行中：此时 commit 会把 wiki 产物夹进别人的合并提交
-    for (const marker of ['MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD']) {
+    // merge / rebase / cherry-pick 进行中：此时 commit 会把 wiki 产物夹进别人的合并提交。
+    // rebase 只能按目录判：`.git/REBASE_HEAD` 是「变基停在哪一笔」的记录，rebase 结束后
+    // git 并不删它——真机 Wxxy-CampusLogin 就留着一个几小时前的 REBASE_HEAD，于是每一轮
+    // 产物都被判「正在变基」拒绝提交（产物写进了工作区，却永远进不了库）。进行中的 rebase
+    // 必然有 rebase-merge/ 或 rebase-apply/，这两个目录才是权威判据。
+    for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD']) {
       if (run('rev-parse', '--verify', '-q', marker).status === 0) return { committed: false, reason: `仓库正在合并/变基中（${marker}）` }
+    }
+    for (const dir of ['rebase-merge', 'rebase-apply']) {
+      const rel = out(run('rev-parse', '--git-path', dir))
+      if (rel && fs.existsSync(path.resolve(cwd, rel))) return { committed: false, reason: '仓库正在变基中（rebase 未完成）' }
     }
     if (out(run('ls-files', '-u', '--', ...paths))) return { committed: false, reason: '目标路径存在未解决冲突' }
     // .codewiki/ 常被项目 .gitignore 忽略：必须显式认出来，否则会误报「无改动」并静默丢产物。

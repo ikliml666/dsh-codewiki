@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.20.3 — 2026-11-17
+
+### 一行多余的代码围栏不再让整轮判 partial 并反复重写
+
+真机 `Wxxy-CampusLogin` 的一轮增量：57 篇里 56 篇合格，唯一一篇的**引擎产物**在
+```typescript 块关闭后又多打了一行 ```（共 11 个围栏标记，第 145 行孤立），article-contract
+判 `unclosed-fence` → 该页 `action='skip'` → 门 `outcome=partial` → `baselineEligible=false`
+→ `cw meta update` 不执行 → 下一轮从同一旧基线重算变化集，同一批文件全部重写。
+一行手误的代价被放大成整库重跑，正是「重复失败/一直重写」的入口。
+
+两处根因，各自修：
+
+- **围栏缺陷就地修**（`lib/article-repair.js` 新增 `repairFences`，`lib/engine/quality-gate.js`
+  在渲染前接入）：只在围栏为奇数时触发，先找「两行围栏之间只有空行」的多余关闭标记删掉，
+  否则在文末补一行关闭——两条都重新校验奇偶，不成立就原样返回。修复记录写进
+  `articles[].repaired`，不进 blockers、不影响 outcome。
+- **rebase 判据按目录**（`index.js` `autoCommitWiki`）：`.git/REBASE_HEAD` 是「变基停在哪一笔」
+  的记录，rebase 结束后 git 不删它。真机该仓库留着一个 11-14 的 REBASE_HEAD，于是每轮产物
+  都被判「正在变基」拒绝提交（产物写进工作区却永远进不了库）。改为 `rebase-merge/` /
+  `rebase-apply/` 目录判据，`MERGE_HEAD`/`CHERRY_PICK_HEAD` 保持原样（它们只在流程中存在）。
+
+验证：`repairFences` 对真实坏产物返回 `changed=true`（11 → 10 个围栏，只删第 145 行，
+非空行 195 → 194）；合成用例覆盖「多余关闭(相邻)/末尾未闭合/已平衡不动/空块后多余关闭/中间孤立关闭」。
+端到端重跑同一批产物：目标页 `action` 从 `skip` 变 `write`，`repaired=["删掉多余的围栏标记（第 145 行）"]`，
+整轮 `outcome` 从 `partial` 变 `done`、`baselineEligible` `false` → `true`、defects 0。
+`node --check` 通过（三个文件）。仍未处理：修复不动的缺陷（正文污染等）依旧走 skip → partial，
+那条路径需要「待修清单 + 有界重试」，属于 outcome 语义改动，未在本次范围内。
+
+
 ## 0.20.2 — 2026-11-17
 
 ### 面板引擎日志的时间戳改按本地时区显示
