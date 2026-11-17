@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.20.4 — 2026-11-17
+
+### 上游引擎升到 `7fcf935`（聚类响应缓存 / 语言元数据 / 跳过嵌套 git）
+
+上游 `main` 从 `9c50ecb` 前进 18 个提交、3 个 PR，本插件依赖的内部模块与两处源码锚点未受影响：
+
+- **#163 批量聚类响应缓存**（新增 `cluster_batch_cache.py` 271 行，`cluster_modules.py` 改 55 行）：
+  按「repo 路径 + 模型路由 + prompt」的指纹把每批聚类的部分模块树缓存到 docs 下的
+  `clustering_batch_cache.json`，失败/中断后可续跑；写入原子；增量树落盘后按 scope 清缓存。
+  聚类是 token 大户，这条直接减少了「聚类失败 → 重跑 → 再烧一遍」。
+- **#161 / #164 语言与布局元数据**（新增 `generation_metadata.py`）：`--update` 不再把未识别语言
+  重置，`generation_info` 的 `language` / `layout` 用 `setdefault` 补写；
+  `documentation_generator.run()` 的 `except` 扩到 `KeyboardInterrupt` / `asyncio.CancelledError`，
+  中断路径也会落 usage 与 metadata。
+- **#165 跳过嵌套 git checkout**（`repo_analyzer` +111/−8）：孤立 gitlink（没有 `.gitmodules`
+  登记、checkout 不出来的嵌套仓库）不再进分析面。
+- 依赖侧只有 `mcp` `1.12.3 → 1.30.0`（`pyproject.toml` 改 `mcp>=1.30.0,<2`）；
+  `tools/fsoft-engine/locked-requirements.txt` 早就是 `1.30.0`，venv 已按锁重装。
+
+升级后的验收（都已实跑）：
+
+- `install_full_runtime` / `install_incremental_runtime` 在 `7fcf9354` 上**锚点仍命中**
+  （`_generate_modules_in_order` 上游一行未动；`IncrementalUpdater._run` 的 Step 5 / Step 6.1
+  两行注释都在，新增的 `delete_clustering_batch_cache(...)` 落在锚点区间之外）；
+  `orchestrator._WholeRepoReport` 仍存在；`cluster_batch_cache` 可导入。
+- `pip check` 无破损；`python -c import` 冒烟通过。
+- `tools/fsoft-engine/probe-no-llm-graph.py` 对新引擎跑通，退出码 0（R1–R5 全过）。
+
+引擎自身版本仍 `2.0.0`、`pythonVersion` 未变，所以 `engine-lock.json` 只会出现 `upstreamCommit`
+一条漂移，走 0.20.1 的「放行 + 本轮落地时与产物同事务重写锁」逻辑，不需要手工删锁。
+新增的 `clustering_batch_cache.json` 落在 docs 根下，但产物枚举只收 `.md`（`lib/engine/output.js`），
+不会被判成未映射页。
+
+未做的：没有跑完整的模型链路（那需要真实仓库 + 额度），端到端留给下一次正常编译。
+
+
 ## 0.20.3 — 2026-11-17
 
 ### 一行多余的代码围栏不再让整轮判 partial 并反复重写
