@@ -6,7 +6,7 @@ description: dsh-codewiki 是 DSH 插件 @ikliml666/dsh-codewiki，目标是把�
 # dsh-codewiki 仓库概览
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`76f95bb3`](https://github.com/ikliml666/dsh-codewiki/commit/76f95bb3ab5000f46652d7840c518cea869412d1) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`f5e98bff`](https://github.com/ikliml666/dsh-codewiki/commit/f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
 
 `dsh-codewiki` 是 DSH 插件 `@ikliml666/dsh-codewiki`，目标是把“为仓库生成或更新 CodeWiki”从一次同步调用，变成一条**可观测、可恢复、可取消的后台任务**。插件由宿主 Node 半侧与浏览器半侧组成：前者负责任务编排、引擎裁决、质量门、状态持久化与本机 HTTP 端点；后者提供设置卡片和侧边栏面板。真正的文档理解、聚类与写作由随包分发的 FSoft Python 引擎完成，索引与基线由 Rust `cw` 工具完成，只有经过质量门裁决的产物才会写入目标仓库的 `.codewiki/` 与 `CodeWiki.md`。
 

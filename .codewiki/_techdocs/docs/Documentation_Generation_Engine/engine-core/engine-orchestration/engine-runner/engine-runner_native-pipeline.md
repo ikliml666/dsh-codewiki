@@ -6,7 +6,7 @@ description: 本页描述 lib/engine/native-run.js 的 runNativeJob：插件生�
 # engine-runner 原生编译流水线
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`76f95bb3`](https://github.com/ikliml666/dsh-codewiki/commit/76f95bb3ab5000f46652d7840c518cea869412d1) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`f5e98bff`](https://github.com/ikliml666/dsh-codewiki/commit/f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
 
 本页描述 `lib/engine/native-run.js` 的 `runNativeJob`：插件生产通道中**一次完整编译的编排与裁决**。它把分散在各层的组件（环境清单、Python 引擎、质量门、落地器、跨轮受管状态、模型桥）串成一条不可回退的直线，并给出一个**严格终态**——任何一环没走完，终态都不会被后续步骤洗白成 `done`。
 
@@ -782,5 +782,5 @@ sequenceDiagram
 - 任务存储与终态落账：[作业状态与持久化层（job-and-state）](../../../../Job_Orchestration___State_Management/job-and-state.md)。
 
 ??? abstract "Documented components (1)"
-    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/76f95bb3ab5000f46652d7840c518cea869412d1/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
+    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
 
