@@ -2,16 +2,18 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
-    "headCommit": "509c2c51881589a5d3ba6d9aed11811ebd460daa"
+    "baseCommit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
+    "headCommit": "884d746a3661eafe6369db11f6f002ccfec81189"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
-    "headCommit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
+    "baseCommit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
+    "headCommit": "884d746a3661eafe6369db11f6f002ccfec81189",
     "committed": [
       "CHANGELOG.md",
-      "client.js",
+      "index.js",
+      "lib/article-repair.js",
+      "lib/engine/quality-gate.js",
       "package.json"
     ],
     "staged": [],
@@ -25,12 +27,12 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 d13439b 与本次 cw 基线 95733da 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwkrz81r-6-native（32 个文件）"
+    "持久化基线 95733da 与本次 cw 基线 509c2c5 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwkst2jv-2-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-17T14:28:29.485Z"
+  "updatedAt": "2026-11-17T14:40:58.862Z"
 }

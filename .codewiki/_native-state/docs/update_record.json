@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-11-17T22:28:27+0800",
-  "finished_at": "2026-11-17T22:28:27+0800",
-  "outcome": "no_change",
+  "started_at": "2026-11-17T22:40:58+0800",
+  "finished_at": "2026-11-17T22:40:58+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -20,38 +20,173 @@
     "use_stale_scan": true,
     "extra": {
       "moduleConcurrency": 1,
-      "resume": true,
-      "resumeBaselineDocsDir": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki\\.codewiki\\_native-state\\docs"
+      "resume": false
     }
   },
   "revision": {
-    "old_commit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
-    "new_commit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
+    "old_commit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
+    "new_commit": "884d746a3661eafe6369db11f6f002ccfec81189",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
     "counts": {
-      "added": 0,
+      "added": 2,
       "deleted": 0,
       "interface": 0,
-      "body": 0,
+      "body": 3,
       "edge": 0,
       "renamed": 0
     },
-    "added": [],
+    "added": [
+      "lib\\article-repair.js::balanced",
+      "lib\\article-repair.js::repairFences"
+    ],
     "deleted": [],
     "interface": [],
-    "body": [],
+    "body": [
+      "index.js::autoCommitWiki",
+      "lib\\engine\\quality-gate.js::gateNativeOutput",
+      "package.json::package.json"
+    ],
     "edge": [],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "renamed": {},
+    "removed": [],
+    "routing": [
+      {
+        "component_id": "lib\\article-repair.js::balanced",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\article-repair.js::repairFences",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      }
+    ],
+    "orphans": [],
+    "deleted_nodes": [],
+    "created_leaves": [],
+    "growth": {},
+    "growth_flagged": []
+  },
   "reclustered": [],
-  "reports": {},
-  "ownership": [],
-  "active": [],
+  "reports": {
+    "Job_Orchestration___State_Management/plugin-orchestration": {
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "mode": "edit",
+      "own": [
+        "index.js::autoCommitWiki"
+      ],
+      "adopted": {
+        "index.js::autoCommitWiki": "1:same_file"
+      },
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "plugin-orchestration"
+    },
+    "Documentation_Generation_Engine/engine-core/engine-contract-quality": {
+      "leaf_path": [
+        "Documentation_Generation_Engine",
+        "engine-core",
+        "engine-contract-quality"
+      ],
+      "mode": "edit",
+      "own": [
+        "lib\\engine\\quality-gate.js::gateNativeOutput"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [
+        "lib\\article-repair.js::repairFences"
+      ],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-contract-quality"
+    },
+    "Build___Development_Infrastructure/build-configuration": {
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "build-configuration"
+      ],
+      "mode": "edit",
+      "own": [
+        "package.json::package.json"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "build-configuration"
+    }
+  },
+  "ownership": [
+    {
+      "component_id": "index.js::autoCommitWiki",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "detail": "7 tracked components in file",
+      "deleted": false
+    }
+  ],
+  "active": [
+    {
+      "leaf": "Job_Orchestration___State_Management/plugin-orchestration",
+      "page": "plugin-orchestration",
+      "mode": "edit",
+      "order": 0
+    },
+    {
+      "leaf": "Documentation_Generation_Engine/engine-core/engine-contract-quality",
+      "page": "engine-contract-quality",
+      "mode": "edit",
+      "order": 1
+    },
+    {
+      "leaf": "Build___Development_Infrastructure/build-configuration",
+      "page": "build-configuration",
+      "mode": "edit",
+      "order": 2
+    }
+  ],
   "write_sets": {},
-  "fallback": {},
+  "fallback": {
+    "r_leaf": 0.2,
+    "r_tree": 0.0,
+    "n_active": 3,
+    "n_leaves": 15,
+    "n_structural": 0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3,
+    "fired": false
+  },
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
@@ -60,22 +195,7 @@
   "calls": [],
   "detector_notes": [],
   "errors": [],
-  "wall_seconds": 0.07,
-  "usage_report": {
-    "schema_version": 2,
-    "scope": "this run only (modules resumed from disk cost nothing)",
-    "currency": "USD",
-    "cost_status": "complete",
-    "incomplete": false,
-    "unknown_usage_calls": 0,
-    "n_calls": 0,
-    "totals": {
-      "cost_usd": 0.0
-    },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
-  },
-  "run_id": "aceaf043-84ff-4735-ae87-2e39f28438d0"
+  "wall_seconds": 0.31,
+  "usage_report": null,
+  "run_id": "ac3fd5ae-acfb-435c-b37d-2a8193c28b42"
 }
