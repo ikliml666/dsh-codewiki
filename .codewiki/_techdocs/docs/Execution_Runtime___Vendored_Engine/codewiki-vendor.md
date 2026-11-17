@@ -6,7 +6,7 @@ description: vendor/codewiki 是本插件自带的 cw 命令行工具的真源�
 # codewiki-vendor（仓库内 vendored `cw` CLI）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`95733da1`](https://github.com/ikliml666/dsh-codewiki/commit/95733da11c1d0cd3ad72336852b8f5b08f767470) on 2026-11-15 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`509c2c51`](https://github.com/ikliml666/dsh-codewiki/commit/509c2c51881589a5d3ba6d9aed11811ebd460daa) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
 
 `vendor/codewiki` 是本插件自带的 **`cw` 命令行工具的真源码**：它是 [mraza007/codewiki](https://github.com/mraza007/codewiki) 的本地 fork（Rust crate，`[[bin]] name = "cw"`），负责 wiki 的**骨架、索引与基线记账**——也就是 `.codewiki/` 目录的初始化、`_index.md` 的生成、以及 `_meta.yaml` 里 `last_compiled_commit` 的推进。
 
@@ -403,11 +403,11 @@ cp target/release/cw.exe ~/.cargo/bin/cw.exe   # PATH 里的全局二进制
 - [构建与配置（build-configuration）](../Build___Development_Infrastructure/build-configuration.md) — `package.json` / `cordis.patch.yml` 等打包与配置
 
 ??? abstract "Documented components (7)"
-    - [`project_name`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/vendor%5Ccodewiki%5Csrc%5Cconfig.rs) — `vendor\codewiki\src\config.rs`
-    - [`ArticleFrontmatter`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/vendor%5Ccodewiki%5Csrc%5Cfrontmatter.rs) — `vendor\codewiki\src\frontmatter.rs`
-    - [`Cli`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
-    - [`capitalize`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
-    - [`WikiMeta`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/vendor%5Ccodewiki%5Csrc%5Cmeta.rs) — `vendor\codewiki\src\meta.rs`
-    - [`claude_home`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/vendor%5Ccodewiki%5Csrc%5Csetup.rs) — `vendor\codewiki\src\setup.rs`
+    - [`project_name`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/vendor%5Ccodewiki%5Csrc%5Cconfig.rs) — `vendor\codewiki\src\config.rs`
+    - [`ArticleFrontmatter`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/vendor%5Ccodewiki%5Csrc%5Cfrontmatter.rs) — `vendor\codewiki\src\frontmatter.rs`
+    - [`Cli`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
+    - [`capitalize`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
+    - [`WikiMeta`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/vendor%5Ccodewiki%5Csrc%5Cmeta.rs) — `vendor\codewiki\src\meta.rs`
+    - [`claude_home`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/vendor%5Ccodewiki%5Csrc%5Csetup.rs) — `vendor\codewiki\src\setup.rs`
 

@@ -6,7 +6,7 @@ description: 'ui-client 是 @ikliml666/dsh-codewiki 插件的浏览器半侧，�
 # ui-client（浏览器半侧客户端）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`95733da1`](https://github.com/ikliml666/dsh-codewiki/commit/95733da11c1d0cd3ad72336852b8f5b08f767470) on 2026-11-15 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`509c2c51`](https://github.com/ikliml666/dsh-codewiki/commit/509c2c51881589a5d3ba6d9aed11811ebd460daa) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
 
 `ui-client` 是 `@ikliml666/dsh-codewiki` 插件的**浏览器半侧**，实现文件只有一个：`client.js`。它通过 `window.__ModuleLoader__.load({ id: '@ikliml666/dsh-codewiki', factory })` 注册到宿主前端的模块加载器，向外提供两个界面挂载点：
 
@@ -142,7 +142,8 @@ sequenceDiagram
 | `Spark` | tok/s 微趋势线（纯 SVG polyline） | 面板侧滚动窗口 |
 | `zh` / `en` | 词典工厂 | 无 |
 | `mount` | 设置卡片槽位注册器 | `slots`、`configForms` |
-| `line` | 引擎日志单行格式化（`engineLogBlock` 内） | `job.nativeLogs` |
+| `line` | 引擎日志单行格式化（`engineLogBlock` 内），时间列经 `fmtClock` 转成本地时钟 | `job.nativeLogs` |
+| `fmtClock` | ISO 时间戳 → 本地 `HH:MM:SS`；时间戳缺失或无法解析时返回 `--:--:--` | 引擎日志条目 |
 | `row` | 会话列表单行（`SessionView` 内） | `/sessions` |
 | `tokLabel` | token 数按量级缩写（`M` / `k` / 原值），`SessionView` 内 | 会话记录 |
 | `charLabel` | 字符数缩写：不足 1000 按实际字数，否则 `k ch`，`SessionView` 内 | 会话记录 |
@@ -265,7 +266,7 @@ flowchart TD
 3. 图例行：颜色 ↔ 阶段绑定；
 4. 次要信息流水线（`[data-dscw-p-subline]`）：篇数、失败数、用量、最新一条备注；
 5. 排队可见性：`queueAhead` 渲染「在等：A → B」；
-6. 折叠区：活动流（除最新一条外）、引擎日志（最近 40 条）、逐篇清单；
+6. 折叠区：活动流（除最新一条外）、引擎日志（最近 40 条，时间列由 `fmtClock` 按本地时钟渲染为 `HH:MM:SS`）、逐篇清单；
 7. 尾部：错误文本、`wikiPath` + 复制路径按钮。
 
 ---
@@ -438,18 +439,18 @@ sequenceDiagram
 6. **组件 id 一致性**：`NS`、`KEY`、`package.json` 的 `name`、`cordis.patch.yml` 的 `id` 必须保持 `codewiki` 语义一致；bundle 装法下 `name` 必须是裸包名（不带子路径），因为 client 半边的激活扫描只认裸包名行。
 
 ??? abstract "Documented components (14)"
-    - [`CodewikiCard`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`CodewikiPanel`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`PanelIcon`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`ReposTab`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`SessionView`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`Skeleton`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`Spark`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`byUpdated`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`en`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`line`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`mount`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`row`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`toOption`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
-    - [`zh`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/client.js) — `client.js`
+    - [`CodewikiCard`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`CodewikiPanel`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`PanelIcon`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`ReposTab`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`SessionView`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`Skeleton`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`Spark`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`byUpdated`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`en`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`line`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`mount`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`row`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`toOption`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
+    - [`zh`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/client.js) — `client.js`
 

@@ -1,6 +1,6 @@
 {
-  "started_at": "2026-11-15T14:58:19+0800",
-  "finished_at": "2026-11-15T14:58:20+0800",
+  "started_at": "2026-11-17T22:28:27+0800",
+  "finished_at": "2026-11-17T22:28:27+0800",
   "outcome": "no_change",
   "options": {
     "rung": "3",
@@ -20,12 +20,13 @@
     "use_stale_scan": true,
     "extra": {
       "moduleConcurrency": 1,
-      "resume": false
+      "resume": true,
+      "resumeBaselineDocsDir": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki\\.codewiki\\_native-state\\docs"
     }
   },
   "revision": {
-    "old_commit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
-    "new_commit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
+    "old_commit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
+    "new_commit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
@@ -59,7 +60,7 @@
   "calls": [],
   "detector_notes": [],
   "errors": [],
-  "wall_seconds": 0.16,
+  "wall_seconds": 0.07,
   "usage_report": {
     "schema_version": 2,
     "scope": "this run only (modules resumed from disk cost nothing)",
@@ -76,5 +77,5 @@
     "unpriced_models": [],
     "calls": []
   },
-  "run_id": "986000d0-7dcc-4afc-995e-4fdf713a6336"
+  "run_id": "aceaf043-84ff-4735-ae87-2e39f28438d0"
 }

@@ -143,7 +143,8 @@ sequenceDiagram
 | `Spark` | tok/s 微趋势线（纯 SVG polyline） | 面板侧滚动窗口 |
 | `zh` / `en` | 词典工厂 | 无 |
 | `mount` | 设置卡片槽位注册器 | `slots`、`configForms` |
-| `line` | 引擎日志单行格式化（`engineLogBlock` 内） | `job.nativeLogs` |
+| `line` | 引擎日志单行格式化（`engineLogBlock` 内），时间列经 `fmtClock` 转成本地时钟 | `job.nativeLogs` |
+| `fmtClock` | ISO 时间戳 → 本地 `HH:MM:SS`；时间戳缺失或无法解析时返回 `--:--:--` | 引擎日志条目 |
 | `row` | 会话列表单行（`SessionView` 内） | `/sessions` |
 | `tokLabel` | token 数按量级缩写（`M` / `k` / 原值），`SessionView` 内 | 会话记录 |
 | `charLabel` | 字符数缩写：不足 1000 按实际字数，否则 `k ch`，`SessionView` 内 | 会话记录 |
@@ -266,7 +267,7 @@ flowchart TD
 3. 图例行：颜色 ↔ 阶段绑定；
 4. 次要信息流水线（`[data-dscw-p-subline]`）：篇数、失败数、用量、最新一条备注；
 5. 排队可见性：`queueAhead` 渲染「在等：A → B」；
-6. 折叠区：活动流（除最新一条外）、引擎日志（最近 40 条）、逐篇清单；
+6. 折叠区：活动流（除最新一条外）、引擎日志（最近 40 条，时间列由 `fmtClock` 按本地时钟渲染为 `HH:MM:SS`）、逐篇清单；
 7. 尾部：错误文本、`wikiPath` + 复制路径按钮。
 
 ---

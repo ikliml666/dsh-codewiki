@@ -2,23 +2,17 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
-    "headCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470"
+    "baseCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
+    "headCommit": "509c2c51881589a5d3ba6d9aed11811ebd460daa"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "d13439b3bac53e21809bbaeb918f645cb2435fef",
-    "headCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
+    "baseCommit": "95733da11c1d0cd3ad72336852b8f5b08f767470",
+    "headCommit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
     "committed": [
       "CHANGELOG.md",
-      "CodeWiki.md",
-      "docs/fsoft-native-engine.md",
-      "lib/engine/manifest.js",
-      "lib/engine/native-run.js",
-      "package.json",
-      "tools/fsoft-engine/constraints.txt",
-      "tools/fsoft-engine/locked-requirements.txt",
-      "tools/fsoft-engine/setup-env.sh"
+      "client.js",
+      "package.json"
     ],
     "staged": [],
     "unstaged": [],
@@ -35,7 +29,8 @@
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwhh4d6z-2-native（31 个文件）"
+    "持久化基线 d13439b 与本次 cw 基线 95733da 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwkrz81r-6-native（32 个文件）"
   ],
-  "updatedAt": "2026-11-15T06:58:21.656Z"
+  "updatedAt": "2026-11-17T14:28:29.485Z"
 }

@@ -6,7 +6,7 @@ description: 本模块是 dsh-codewiki 的构建面、配置面与验收工具�
 # 构建与开发基础设施（Build___Development_Infrastructure）概述
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`95733da1`](https://github.com/ikliml666/dsh-codewiki/commit/95733da11c1d0cd3ad72336852b8f5b08f767470) on 2026-11-15 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`509c2c51`](https://github.com/ikliml666/dsh-codewiki/commit/509c2c51881589a5d3ba6d9aed11811ebd460daa) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
 
 本模块是 `dsh-codewiki` 的**构建面、配置面与验收工具面**。它不参与一次编译的裁决链，也不写 `.codewiki/` 产物，而是回答三个前置问题：
 
@@ -120,14 +120,14 @@ flowchart LR
 | 任务队列、排队与自动调度 | [作业编排与状态管理（Job Orchestration & State Management）](Job_Orchestration___State_Management.md) |
 
 ??? abstract "Documented components (10)"
-    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/cordis.patch.yml) — `cordis.patch.yml`
-    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/package.json) — `package.json`
-    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
-    - [`decodeGitPath`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/lib%5Cgit-paths.js) — `lib\git-paths.js`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Cscripts%5Crun.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\scripts\run.py`
-    - [`Engine`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Ccore%5Cengine.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\core\engine.py`
-    - [`Handler`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Chandler.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\handler.py`
-    - [`TaskQueue`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
-    - [`TaskQueue.push`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/95733da11c1d0cd3ad72336852b8f5b08f767470/tools%5Cfsoft-engine%5Cprobe-no-llm-graph.py) — `tools\fsoft-engine\probe-no-llm-graph.py`
+    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/cordis.patch.yml) — `cordis.patch.yml`
+    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/package.json) — `package.json`
+    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
+    - [`decodeGitPath`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/lib%5Cgit-paths.js) — `lib\git-paths.js`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Cscripts%5Crun.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\scripts\run.py`
+    - [`Engine`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Ccore%5Cengine.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\core\engine.py`
+    - [`Handler`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Chandler.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\handler.py`
+    - [`TaskQueue`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
+    - [`TaskQueue.push`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/509c2c51881589a5d3ba6d9aed11811ebd460daa/tools%5Cfsoft-engine%5Cprobe-no-llm-graph.py) — `tools\fsoft-engine\probe-no-llm-graph.py`
 
