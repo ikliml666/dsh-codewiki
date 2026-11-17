@@ -1610,6 +1610,13 @@ window.__ModuleLoader__.load({
           const ms = Date.now() - Date.parse(iso)
           return Number.isFinite(ms) && ms >= 0 ? `${fmtDur(ms)} ${tBound('agoSuffix')}` : null
         }
+        // 引擎日志时间戳：后端写的是 UTC ISO，切字符串会把 UTC 时次当成本地时间显示（相差时区，看起来像几小时没动静）
+        const fmtClock = (iso) => {
+          const d = iso ? new Date(iso) : null
+          if (!d || Number.isNaN(d.getTime())) return '--:--:--'
+          const p = (n) => String(n).padStart(2, '0')
+          return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+        }
         // tps 微趋势线：纯 SVG polyline，数据来自面板侧滚动窗口（30 点）
         const Spark = ({ values, width = 56, height = 16 }) => {
           const pts = (values ?? []).filter((v) => Number.isFinite(v) && v > 0)
@@ -1923,7 +1930,7 @@ window.__ModuleLoader__.load({
           const entries = Array.isArray(job.nativeLogs) ? job.nativeLogs : []
           if (!entries.length && !job.logError) return null
           const line = (e, i) => {
-            const bits = [e.at ? String(e.at).slice(11, 19) : '--:--:--']
+            const bits = [fmtClock(e.at)]
             if (e.phase) bits.push(`[${e.phase}]`)
             if (e.kind) bits.push(e.kind)
             if (e.detail) bits.push(String(e.detail))
