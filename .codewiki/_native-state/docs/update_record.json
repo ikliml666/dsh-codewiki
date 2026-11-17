@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-11-17T22:54:50+0800",
-  "finished_at": "2026-11-17T22:54:50+0800",
-  "outcome": "no_change",
+  "started_at": "2026-11-17T23:06:47+0800",
+  "finished_at": "2026-11-17T23:06:48+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -24,8 +24,8 @@
     }
   },
   "revision": {
-    "old_commit": "509c2c51881589a5d3ba6d9aed11811ebd460daa",
-    "new_commit": "76f95bb3ab5000f46652d7840c518cea869412d1",
+    "old_commit": "76f95bb3ab5000f46652d7840c518cea869412d1",
+    "new_commit": "e6f648774292fc98daffda2449effa9e0885cdc7",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
@@ -33,24 +33,72 @@
       "added": 0,
       "deleted": 0,
       "interface": 0,
-      "body": 0,
+      "body": 1,
       "edge": 0,
       "renamed": 0
     },
     "added": [],
     "deleted": [],
     "interface": [],
-    "body": [],
+    "body": [
+      "package.json::package.json"
+    ],
     "edge": [],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "renamed": {},
+    "removed": [],
+    "routing": [],
+    "orphans": [],
+    "deleted_nodes": [],
+    "created_leaves": [],
+    "growth": {},
+    "growth_flagged": []
+  },
   "reclustered": [],
-  "reports": {},
+  "reports": {
+    "Build___Development_Infrastructure/build-configuration": {
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "build-configuration"
+      ],
+      "mode": "edit",
+      "own": [
+        "package.json::package.json"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "build-configuration"
+    }
+  },
   "ownership": [],
-  "active": [],
+  "active": [
+    {
+      "leaf": "Build___Development_Infrastructure/build-configuration",
+      "page": "build-configuration",
+      "mode": "edit",
+      "order": 0
+    }
+  ],
   "write_sets": {},
-  "fallback": {},
+  "fallback": {
+    "r_leaf": 0.06666666666666667,
+    "r_tree": 0.0,
+    "n_active": 1,
+    "n_leaves": 15,
+    "n_structural": 0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3,
+    "fired": false
+  },
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
@@ -59,22 +107,7 @@
   "calls": [],
   "detector_notes": [],
   "errors": [],
-  "wall_seconds": 0.05,
-  "usage_report": {
-    "schema_version": 2,
-    "scope": "this run only (modules resumed from disk cost nothing)",
-    "currency": "USD",
-    "cost_status": "complete",
-    "incomplete": false,
-    "unknown_usage_calls": 0,
-    "n_calls": 0,
-    "totals": {
-      "cost_usd": 0.0
-    },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
-  },
-  "run_id": "88386949-d004-42cc-b6d5-5990c4a4c69d"
+  "wall_seconds": 0.59,
+  "usage_report": null,
+  "run_id": "b854293b-d09c-424b-9732-61ef4b8563d9"
 }
