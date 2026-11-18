@@ -98,6 +98,32 @@ export const Config = z.object({
   updateTauTree: z.string().default('').volatile().description('增量阈值 tau_tree（0–1）：新建+删除+重聚类的叶子占比超过它就整仓重写。留空=上游默认 0.3'),
 })
 
+// ---------------------------------------------------------------------------
+// 废弃配置键检测
+// ---------------------------------------------------------------------------
+
+// raw 配置（cordis.patch.yml 的 codewiki 覆盖条目）里可能留着插件升级时删除/改名的旧键。
+// schemastery 对未知键既不报错也不清理，liveConfig 只读认识的键，设置页表单也只投影
+// 当前 schema 字段——用户当年调的值就这样静默失效：设置页不再显示、运行时被忽略，
+// 用户视角就是「我调整的参数被默认配置覆盖了」（真机实锤：sessionTier 与 big* 六项，
+// 0.17.x 删除 Node 兼容通道后留在 patch 里成为死数据）。启动时对比一次 raw 键集与
+// Config 键集，让这种失联显式可见：发现即警告，指明清理位置与恢复路径。
+export function retiredConfigKeys(raw) {
+  if (!raw || typeof raw !== 'object') return []
+  const known = new Set(Object.keys(Config.dict))
+  return Object.keys(raw).filter(k => !known.has(k))
+}
+
+function warnRetiredConfigKeys(ctx, raw) {
+  const keys = retiredConfigKeys(raw)
+  if (!keys.length) return
+  ctx.logger.warn(
+    `配置里有 ${keys.length} 个插件已不认识的键（值被忽略）：${keys.join('、')}。` +
+    '多半是插件升级删除/改名了字段——对应功能若仍存在请到设置页改用新字段，' +
+    '并从 profile 的 cordis.patch.yml（codewiki 条目 config）里清掉这些死键。'
+  )
+}
+
 function val(x) {
   return x && typeof x === 'object' && typeof x.get === 'function' ? x.get() : x
 }
@@ -3079,6 +3105,10 @@ function installUpdateReminder(ctx, config) {
 }
 
 export function apply(ctx, config) {
+  // 废弃配置键只在这里检测一次（启动/重载时）：resolveConfig 会透传 schema 外的键，
+  // 不认识的键静默失效而不报错——启动时发现即警告，把「用户调整的设置悄悄回到默认」
+  // 这种失联变成显式可见的诊断信息。
+  warnRetiredConfigKeys(ctx, config)
   if (typeof ctx.inject === 'function') ctx.inject(['llm'], (rc) => { llmRef = rc?.llm ?? rc })
   // 自动调度也要读宿主工作区注册表：workspaceOnly（默认开）的语义是「只处理已添加的
   // dsh 工作区」，如果只有面板过滤遵守它，被移出工作区的仓库仍会被后台定时编译并写入

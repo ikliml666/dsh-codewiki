@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.20.5 — 2026-11-18
+
+### 废弃配置键检测（schema 演化不再静默吞用户设置）
+
+用户调整过的设置「莫名回到默认」的实锤机制：插件升级删除/改名字段后，`cordis.patch.yml` 覆盖
+条目里的旧键被 schemastery 透传、被 `liveConfig` 忽略、被设置页表单隐藏——用户值静默失联
+（真机实例：`sessionTier` 与 `big*` 六项在 0.17.x 删除 Node 兼容通道后成为死数据）。
+
+- `retiredConfigKeys(raw)`：对比 raw 配置键集与 `Config.dict` 当前键集，返回 schema 已不认识的键
+  （`index.js` 导出，可独立验证）。
+- `apply()` 启动时调用 `warnRetiredConfigKeys`：发现死键即 `logger.warn`，指明清理位置
+  （profile 的 `cordis.patch.yml` codewiki 条目）与恢复路径（设置页改用新字段）。
+  未来任何字段的删除/改名都会被这条防线显式暴露，不再无声回落默认。
+- 同步清理本机 desktop profile patch 里遗留的 6 个死键（`sessionTier` / `bigEnabled` /
+  `bigProvider` / `bigModel` / `bigReasoningEffort` / `bigConcurrency`，备份
+  `cordis.patch.yml.bak-20261118`）；现存 `batch*` / `effortByStage` 等用户值经 API 实测全部生效。
+
 ## 0.20.4 — 2026-11-17
 
 ### 上游引擎升到 `7fcf935`（聚类响应缓存 / 语言元数据 / 跳过嵌套 git）
