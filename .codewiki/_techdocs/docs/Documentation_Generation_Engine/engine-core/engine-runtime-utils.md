@@ -6,7 +6,7 @@ description: 本模块是 DocumentationGenerationEngine/engine-core 下的最小
 # 引擎运行时工具层（engine-runtime-utils）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`f5e98bff`](https://github.com/ikliml666/dsh-codewiki/commit/f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa) on 2026-11-17 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`7ac229eb`](https://github.com/ikliml666/dsh-codewiki/commit/7ac229eb7a69d098557ab225171facd5a1f30231) on 2026-11-18 with `mimo-v2.6-flash`. Check the code before relying on details.
 
 本模块是 `Documentation_Generation_Engine/engine-core` 下的**最小公共底座**，只包含两个文件、两类完全不相干的能力：
 
@@ -355,6 +355,6 @@ sequenceDiagram
 - **`isAlive` 无法区分僵尸进程**：僵尸仍返回 `true`，这是刻意的保守选择（仍视为占用，避免在回收未完成时提前判定成功）。
 
 ??? abstract "Documented components (2)"
-    - [`add`](https://github.com/ikliml666/dsh-codewiki/blob/f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa/lib%5Cengine%5Coutput.js) — `lib\engine\output.js`
-    - [`isAlive`](https://github.com/ikliml666/dsh-codewiki/blob/f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa/lib%5Cengine%5Cprocess-tree.js) — `lib\engine\process-tree.js`
+    - [`add`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Coutput.js) — `lib\engine\output.js`
+    - [`isAlive`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Cprocess-tree.js) — `lib\engine\process-tree.js`
 

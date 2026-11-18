@@ -3,12 +3,12 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa",
-    "headCommit": "c5f38bf22dc39280fa012a804d93d4053e37e32b"
+    "headCommit": "7ac229eb7a69d098557ab225171facd5a1f30231"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa",
-    "headCommit": "c5f38bf22dc39280fa012a804d93d4053e37e32b",
+    "headCommit": "7ac229eb7a69d098557ab225171facd5a1f30231",
     "committed": [
       "CHANGELOG.md",
       "index.js",
@@ -25,12 +25,11 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "incremental",
+  "updateOutcome": "no_change",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 76f95bb 与本次 cw 基线 f5e98bf 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwlrmxjp-2-native（31 个文件）"
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwlsp4bb-6-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-18T06:56:37.633Z"
+  "updatedAt": "2026-11-18T07:26:28.709Z"
 }
