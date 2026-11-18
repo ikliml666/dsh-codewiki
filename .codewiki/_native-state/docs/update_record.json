@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-11-17T23:25:06+0800",
-  "finished_at": "2026-11-17T23:25:06+0800",
-  "outcome": "no_change",
+  "started_at": "2026-11-18T14:56:36+0800",
+  "finished_at": "2026-11-18T14:56:37+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -19,38 +19,136 @@
     "agent_patches_related": true,
     "use_stale_scan": true,
     "extra": {
-      "moduleConcurrency": 1,
+      "moduleConcurrency": 2,
       "resume": false
     }
   },
   "revision": {
-    "old_commit": "76f95bb3ab5000f46652d7840c518cea869412d1",
-    "new_commit": "f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa",
+    "old_commit": "f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa",
+    "new_commit": "c5f38bf22dc39280fa012a804d93d4053e37e32b",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
     "counts": {
-      "added": 0,
+      "added": 2,
       "deleted": 0,
       "interface": 0,
-      "body": 0,
+      "body": 2,
       "edge": 0,
       "renamed": 0
     },
-    "added": [],
+    "added": [
+      "index.js::retiredConfigKeys",
+      "index.js::warnRetiredConfigKeys"
+    ],
     "deleted": [],
     "interface": [],
-    "body": [],
+    "body": [
+      "index.js::apply",
+      "package.json::package.json"
+    ],
     "edge": [],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "renamed": {},
+    "removed": [],
+    "routing": [
+      {
+        "component_id": "index.js::retiredConfigKeys",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "index.js::warnRetiredConfigKeys",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      }
+    ],
+    "orphans": [],
+    "deleted_nodes": [],
+    "created_leaves": [],
+    "growth": {},
+    "growth_flagged": []
+  },
   "reclustered": [],
-  "reports": {},
+  "reports": {
+    "Job_Orchestration___State_Management/plugin-orchestration": {
+      "leaf_path": [
+        "Job_Orchestration___State_Management",
+        "plugin-orchestration"
+      ],
+      "mode": "edit",
+      "own": [
+        "index.js::apply"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [
+        "index.js::warnRetiredConfigKeys"
+      ],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "plugin-orchestration"
+    },
+    "Build___Development_Infrastructure/build-configuration": {
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "build-configuration"
+      ],
+      "mode": "edit",
+      "own": [
+        "package.json::package.json"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [
+        "index.js::retiredConfigKeys",
+        "index.js::warnRetiredConfigKeys"
+      ],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "build-configuration"
+    }
+  },
   "ownership": [],
-  "active": [],
+  "active": [
+    {
+      "leaf": "Job_Orchestration___State_Management/plugin-orchestration",
+      "page": "plugin-orchestration",
+      "mode": "edit",
+      "order": 0
+    },
+    {
+      "leaf": "Build___Development_Infrastructure/build-configuration",
+      "page": "build-configuration",
+      "mode": "edit",
+      "order": 1
+    }
+  ],
   "write_sets": {},
-  "fallback": {},
+  "fallback": {
+    "r_leaf": 0.13333333333333333,
+    "r_tree": 0.0,
+    "n_active": 2,
+    "n_leaves": 15,
+    "n_structural": 0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3,
+    "fired": false
+  },
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
@@ -59,22 +157,7 @@
   "calls": [],
   "detector_notes": [],
   "errors": [],
-  "wall_seconds": 0.06,
-  "usage_report": {
-    "schema_version": 2,
-    "scope": "this run only (modules resumed from disk cost nothing)",
-    "currency": "USD",
-    "cost_status": "complete",
-    "incomplete": false,
-    "unknown_usage_calls": 0,
-    "n_calls": 0,
-    "totals": {
-      "cost_usd": 0.0
-    },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
-  },
-  "run_id": "9bba9e40-fe36-4428-b67f-5ebe97c3206f"
+  "wall_seconds": 0.58,
+  "usage_report": null,
+  "run_id": "9e9b6005-8670-4f4d-a66c-1a169d1dbdfc"
 }
