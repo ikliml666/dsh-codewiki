@@ -6,7 +6,7 @@ description: 本模块是 dsh-codewiki 的构建面与配置面：它不含编�
 # 构建与配置（build-configuration）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`7ac229eb`](https://github.com/ikliml666/dsh-codewiki/commit/7ac229eb7a69d098557ab225171facd5a1f30231) on 2026-11-18 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`9ac5ca51`](https://github.com/ikliml666/dsh-codewiki/commit/9ac5ca5115545b0f62acf9601e77698971a98853) on 2026-11-28 with `hy4-flash-free`. Check the code before relying on details.
 
 本模块是 `dsh-codewiki` 的**构建面与配置面**：它不含编译算法，只决定「这个包长什么样、怎么被宿主装载、装载后拿到哪些默认配置、以及运行原生引擎所需的 Python 环境怎么造出来」。三个工件构成完整闭环：
 
@@ -90,17 +90,18 @@ flowchart TD
 index.js, client.js, cordis.patch.yml, lib, !lib/**/__pycache__,
 bin/cw.exe, bin/cw, docs,
 tools/fsoft-engine/setup-env.sh, tools/fsoft-engine/constraints.txt,
+tools/fsoft-engine/locked-requirements.txt,
 LICENSE, README.md, CHANGELOG.md, CodeWiki.md
 ```
 
 白名单是**正向枚举**，新增运行期资源必须同时改这里，否则源码里存在、发布后消失。两个值得注意的点：
 
 1. `!lib/**/__pycache__` 是负向排除：`lib/engine/python/` 下会因本地调试产生字节码缓存，不应进包。
-2. `tools/fsoft-engine/setup-env.sh` 与 `constraints.txt` 在包内，但脚本实际读取的 `locked-requirements.txt` **不在** `files` 列表里。若从 npm 安装而非从仓库使用，脚本会以 `[1A] 缺少 <path>/locked-requirements.txt` 退出（脚本显式检查该文件）。从 git 仓库使用（`github:` 依赖或本地 link）不受影响。
+2. `tools/fsoft-engine/setup-env.sh`、`constraints.txt` 与脚本实际读取的 `locked-requirements.txt` 现在**都在** `files` 列表里，因此从 npm 安装也能拿到完整快照，脚本不会再以 `[1A] 缺少 <path>/locked-requirements.txt` 退出。从 git 仓库使用（`github:` 依赖或本地 link）同样不受影响。
 
 ### 2.5 版本号
 
-`package.json` 的 `version` 与 `CHANGELOG.md` 的最新条目必须同步（当前为 `0.18.5`）。`cordis.patch.yml` 的注释里不重复声明默认值，默认值只存在于 `index.js` 的 `Config` schema —— 单一事实来源。
+`package.json` 的 `version` 与 `CHANGELOG.md` 的最新条目必须同步（当前为 `0.20.6`）。`cordis.patch.yml` 的注释里不重复声明默认值，默认值只存在于 `index.js` 的 `Config` schema —— 单一事实来源。
 
 ---
 
@@ -333,7 +334,7 @@ sequenceDiagram
 子进程环境由 `nativeEnginePlan()` 固定：`PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`、`CODEWIKI_NO_KEYRING=1`，模型通道只用桥生成的占位 key（`CODEWIKI_BASE_URL` / `CODEWIKI_API_KEY` / `CODEWIKI_MAIN_MODEL` / `CODEWIKI_CLUSTER_MODEL`），真实凭证从不进入子进程环境或日志。
 
 ??? abstract "Documented components (3)"
-    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/cordis.patch.yml) — `cordis.patch.yml`
-    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/package.json) — `package.json`
-    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
+    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/cordis.patch.yml) — `cordis.patch.yml`
+    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/package.json) — `package.json`
+    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
 

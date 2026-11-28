@@ -2,17 +2,20 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa",
-    "headCommit": "7ac229eb7a69d098557ab225171facd5a1f30231"
+    "baseCommit": "7ac229eb7a69d098557ab225171facd5a1f30231",
+    "headCommit": "9ac5ca5115545b0f62acf9601e77698971a98853"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "f5e98bff12610b0fd0c30c47f2c3d4d519aab7aa",
-    "headCommit": "7ac229eb7a69d098557ab225171facd5a1f30231",
+    "baseCommit": "7ac229eb7a69d098557ab225171facd5a1f30231",
+    "headCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
     "committed": [
       "CHANGELOG.md",
-      "index.js",
-      "package.json"
+      "CodeWiki.md",
+      "docs/fsoft-native-engine.md",
+      "package.json",
+      "tools/fsoft-engine/constraints.txt",
+      "tools/fsoft-engine/locked-requirements.txt"
     ],
     "staged": [],
     "unstaged": [],
@@ -25,11 +28,12 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mwlsp4bb-6-native（31 个文件）"
+    "持久化基线 f5e98bf 与本次 cw 基线 7ac229e 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx0fginh-0-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-18T07:26:28.709Z"
+  "updatedAt": "2026-11-28T13:15:38.941Z"
 }

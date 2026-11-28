@@ -82,17 +82,18 @@ flowchart TD
 index.js, client.js, cordis.patch.yml, lib, !lib/**/__pycache__,
 bin/cw.exe, bin/cw, docs,
 tools/fsoft-engine/setup-env.sh, tools/fsoft-engine/constraints.txt,
+tools/fsoft-engine/locked-requirements.txt,
 LICENSE, README.md, CHANGELOG.md, CodeWiki.md
 ```
 
 白名单是**正向枚举**，新增运行期资源必须同时改这里，否则源码里存在、发布后消失。两个值得注意的点：
 
 1. `!lib/**/__pycache__` 是负向排除：`lib/engine/python/` 下会因本地调试产生字节码缓存，不应进包。
-2. `tools/fsoft-engine/setup-env.sh` 与 `constraints.txt` 在包内，但脚本实际读取的 `locked-requirements.txt` **不在** `files` 列表里。若从 npm 安装而非从仓库使用，脚本会以 `[1A] 缺少 <path>/locked-requirements.txt` 退出（脚本显式检查该文件）。从 git 仓库使用（`github:` 依赖或本地 link）不受影响。
+2. `tools/fsoft-engine/setup-env.sh`、`constraints.txt` 与脚本实际读取的 `locked-requirements.txt` 现在**都在** `files` 列表里，因此从 npm 安装也能拿到完整快照，脚本不会再以 `[1A] 缺少 <path>/locked-requirements.txt` 退出。从 git 仓库使用（`github:` 依赖或本地 link）同样不受影响。
 
 ### 2.5 版本号
 
-`package.json` 的 `version` 与 `CHANGELOG.md` 的最新条目必须同步（当前为 `0.18.5`）。`cordis.patch.yml` 的注释里不重复声明默认值，默认值只存在于 `index.js` 的 `Config` schema —— 单一事实来源。
+`package.json` 的 `version` 与 `CHANGELOG.md` 的最新条目必须同步（当前为 `0.20.6`）。`cordis.patch.yml` 的注释里不重复声明默认值，默认值只存在于 `index.js` 的 `Config` schema —— 单一事实来源。
 
 ---
 
