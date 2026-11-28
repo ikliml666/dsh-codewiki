@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.20.6 — 2026-11-28
+
+### 锁点文档回正 + 上游安全下限对齐（pyasn1 / OpenTelemetry）
+
+上游检查结论：当前锁点 `7fcf935`（2026-11-16）之后的 12 个提交只有两类——#167 删掉托管 web 应用
+与 #159 的依赖安全下限声明，**没有可吸收的功能面**，`UPSTREAM_COMMIT` 保持不变。
+
+- **文档锁点回正**：`CodeWiki.md` 与 `docs/fsoft-native-engine.md` 一直写着 `9c50ecb`，而
+  `lib/engine/manifest.js` 的 `UPSTREAM_COMMIT` 与 `.codewiki/engine-lock.json` 早已是
+  `7fcf935`。按 `7fcf935` 重写「上游同步」节（#163 聚类响应缓存 / #161+#164 语言与布局元数据 /
+  #165 跳过嵌套 git checkout），并写明「为什么停在这里、没跟到最新 main」。
+- **行号表重核**：「升级时最容易被上游悄悄改掉的四处」按 `7fcf935` 更新：`config.py`
+  130/147/161（旧 121/133/147）、`doc_generator.py` 172（旧 163）、
+  `repo_analyzer.py` 290-291/370-403（旧 178-200）、`doc_generator.py` 487-518（旧 430-470）。
+- **新增「上游依赖安全下限必须人工对齐」小节**：`setup-env.sh` 走 `--no-deps`，pyproject 里的传递
+  依赖下限对本项目零约束，必须人工比对；OpenTelemetry 全族由 `opentelemetry-sdk` 精确 pin
+  `opentelemetry-api`，只能整套升。
+- **依赖对齐到上游 floor**：`pyasn1` 0.6.4 → 0.6.5（解码器二次复杂度 DoS）；OpenTelemetry
+  全族 1.45.1/0.66b1 → 1.45.2/0.66b2（traceparent/tracestate 无界解析 DoS）。`filelock` 仍停
+  3.32.7（上游下限是 4.2.1）：三个公告都要求同机另一本地用户对该目录有写权限，本机单用户场景不构成
+  实际风险，主版本跨越的回归面不抵收益，暂不升。
+
+验收（实跑）：`pip check` 零破损；`probe-no-llm-graph.py` 退出码 0、`ok: true`、R1–R5 全
+`true`。未跑模型链路——依赖变动不触及 LLM 调用面，端到端仍由下一次正常编译覆盖。
+
 ## 0.20.5 — 2026-11-18
 
 ### 废弃配置键检测（schema 演化不再静默吞用户设置）
