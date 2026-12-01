@@ -6,7 +6,7 @@ description: engine-state-manifest 是原生引擎通道的「记忆与身份证
 # engine-state-manifest：引擎清单与跨轮受管状态
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`f473472a`](https://github.com/ikliml666/dsh-codewiki/commit/f473472ab11a2793eb6460c119f07d1ee9b23f4f) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 `engine-state-manifest` 是原生引擎通道的**「记忆与身份证」层**。它回答三个否则无人能答的问题：
 
@@ -536,11 +536,11 @@ flowchart LR
 - 任务与状态存储（插件侧作业状态，与本模块的受管状态是两回事）：[../../Job_Orchestration___State_Management/job-and-state.md](../../Job_Orchestration___State_Management/job-and-state.md)
 
 ??? abstract "Documented components (7)"
-    - [`doctor`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cmanifest.js) — `lib\engine\manifest.js`
-    - [`writeLock`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cmanifest.js) — `lib\engine\manifest.js`
-    - [`findMissingModuleDocs`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cmapping.js) — `lib\engine\mapping.js`
-    - [`stateDocFiles`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cnative-state.js) — `lib\engine\native-state.js`
-    - [`createWorkspaceSnapshot`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cworkspace-snapshot.js) — `lib\engine\workspace-snapshot.js`
-    - [`shortSha`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cworkspace-snapshot.js) — `lib\engine\workspace-snapshot.js`
-    - [`snapshotExists`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cworkspace-snapshot.js) — `lib\engine\workspace-snapshot.js`
+    - [`doctor`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cengine%5Cmanifest.js) — `lib\engine\manifest.js`
+    - [`writeLock`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cengine%5Cmanifest.js) — `lib\engine\manifest.js`
+    - [`findMissingModuleDocs`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cengine%5Cmapping.js) — `lib\engine\mapping.js`
+    - [`stateDocFiles`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cengine%5Cnative-state.js) — `lib\engine\native-state.js`
+    - [`createWorkspaceSnapshot`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cengine%5Cworkspace-snapshot.js) — `lib\engine\workspace-snapshot.js`
+    - [`shortSha`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cengine%5Cworkspace-snapshot.js) — `lib\engine\workspace-snapshot.js`
+    - [`snapshotExists`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cengine%5Cworkspace-snapshot.js) — `lib\engine\workspace-snapshot.js`
 

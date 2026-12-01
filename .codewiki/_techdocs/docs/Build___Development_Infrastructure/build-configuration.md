@@ -6,7 +6,7 @@ description: 本页介绍 dsh-codewiki 插件的构建、打包、安装与运�
 # 构建与开发基础设施
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`f473472a`](https://github.com/ikliml666/dsh-codewiki/commit/f473472ab11a2793eb6460c119f07d1ee9b23f4f) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 本页介绍 dsh-codewiki 插件的构建、打包、安装与运行时配置基础设施。
 
@@ -26,7 +26,7 @@ description: 本页介绍 dsh-codewiki 插件的构建、打包、安装与运�
 
 ## 安装方式
 
-详见 [README.md](../README.md) 的「安装」章节。两种本地装法：
+详见 README.md 的「安装」章节。两种本地装法：
 
 - 装法 A：bundle 依赖，profile package.json 登记依赖与 bundle，跑 pnpm install。
 - 装法 B：`file:///` 直挂，profile cordis.patch.yml 手写 insert。
@@ -45,7 +45,7 @@ description: 本页介绍 dsh-codewiki 插件的构建、打包、安装与运�
 - [fsoft-engine-tools](fsoft-engine-tools.md)
 
 ??? abstract "Documented components (3)"
-    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/cordis.patch.yml) — `cordis.patch.yml`
-    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/package.json) — `package.json`
-    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
+    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/cordis.patch.yml) — `cordis.patch.yml`
+    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/package.json) — `package.json`
+    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
 

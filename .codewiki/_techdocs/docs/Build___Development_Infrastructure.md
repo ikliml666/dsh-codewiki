@@ -6,7 +6,7 @@ description: 本模块是 dsh-codewiki 插件的构建、打包、开发与测�
 # 构建与开发基础设施
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`f473472a`](https://github.com/ikliml666/dsh-codewiki/commit/f473472ab11a2793eb6460c119f07d1ee9b23f4f) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 ## 简介
 
@@ -359,38 +359,38 @@ probe-no-llm-graph.py 默认以此 fixture 为被测仓库，判据 R3 即要求
 
 - 改完跑 `node --check index.js client.js`。
 - 设置页需重启 dsh 后在插件页实测。
-- 行为变更与验收记录写在 [CHANGELOG.md](CHANGELOG.md)。
+- 行为变更与验收记录写在 CHANGELOG.md。
 - 原生引擎环境按 `tools/fsoft-engine/setup-env.sh` 构造，详见 README「运行要求」。
 - 图分析性能热点详见 `docs/graph-scan-hotspots.md`（仓库内）。
 
 ??? abstract "Documented components (29)"
-    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/cordis.patch.yml) — `cordis.patch.yml`
-    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/package.json) — `package.json`
-    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
-    - [`decodeGitPath`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cgit-paths.js) — `lib\git-paths.js`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Cscripts%5Crun.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\scripts\run.py`
-    - [`Engine`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Ccore%5Cengine.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\core\engine.py`
-    - [`Handler`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Chandler.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\handler.py`
-    - [`TaskQueue`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
-    - [`TaskQueue.push`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-no-llm-graph.py) — `tools\fsoft-engine\probe-no-llm-graph.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-patch.py) — `tools\fsoft-engine\probe-graph-patch.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-timing.py) — `tools\fsoft-engine\probe-graph-timing.py`
-    - [`_c`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_cpp`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_csharp`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_dart`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_go`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_java`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_js`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_kotlin`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_php`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_ruby`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_rust`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_scala`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_ts`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`_zig`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cverify-graph-runtime-tests.py) — `tools\fsoft-engine\verify-graph-runtime-tests.py`
-    - [`run_test`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/tools%5Cfsoft-engine%5Cverify-graph-runtime-tests.py) — `tools\fsoft-engine\verify-graph-runtime-tests.py`
+    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/cordis.patch.yml) — `cordis.patch.yml`
+    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/package.json) — `package.json`
+    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
+    - [`decodeGitPath`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/lib%5Cgit-paths.js) — `lib\git-paths.js`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Cscripts%5Crun.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\scripts\run.py`
+    - [`Engine`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Ccore%5Cengine.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\core\engine.py`
+    - [`Handler`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Chandler.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\handler.py`
+    - [`TaskQueue`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
+    - [`TaskQueue.push`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-no-llm-graph.py) — `tools\fsoft-engine\probe-no-llm-graph.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-patch.py) — `tools\fsoft-engine\probe-graph-patch.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-timing.py) — `tools\fsoft-engine\probe-graph-timing.py`
+    - [`_c`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_cpp`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_csharp`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_dart`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_go`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_java`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_js`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_kotlin`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_php`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_ruby`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_rust`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_scala`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_ts`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`_zig`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cprobe-graph-scan-scaling.py) — `tools\fsoft-engine\probe-graph-scan-scaling.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cverify-graph-runtime-tests.py) — `tools\fsoft-engine\verify-graph-runtime-tests.py`
+    - [`run_test`](https://github.com/ikliml666/dsh-codewiki/blob/f473472ab11a2793eb6460c119f07d1ee9b23f4f/tools%5Cfsoft-engine%5Cverify-graph-runtime-tests.py) — `tools\fsoft-engine\verify-graph-runtime-tests.py`
 
