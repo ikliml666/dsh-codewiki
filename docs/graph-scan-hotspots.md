@@ -140,6 +140,7 @@ O(调用点数 × 祖先链长度 × scope 大小)。
 
 - 本仓库的修复在 `lib/engine/python/graph_runtime.py`（运行期替换层，不改 `.probe-fsoft/src`
   这个 gitignore 的冻结快照）。
-- 上游同源修复提过 PR [FSoft-AI4Code/CodeWiki#168](https://github.com/FSoft-AI4Code/CodeWiki/pull/168)，
-  因插件侧第 4 条补丁空转被关闭待重提；上游那四处改动本身有效（24 条测试全过）。
+- 上游侧曾提过同源修复（PR #168 → #169），**两个都已关闭，不再往上提交**。那些改动本身
+  有效（四个文件、24 条测试、三个真实仓库上依赖图逐项相同），代码留在 fork
+  `ikliml666/CodeWiki` 的分支 `perf/graph-scanner-redundant-work` 上，想接手可以直接用。
 - 上面这五个语言的修复上游都还没有。
