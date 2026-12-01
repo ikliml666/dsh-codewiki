@@ -6,7 +6,7 @@ description: engine-runner 是 DocumentationGenerationEngine/engine-core/engine-
 # engine-runner：原生引擎执行与裁决编排
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`8fc3419f`](https://github.com/ikliml666/dsh-codewiki/commit/8fc3419f4c043b4a29ba2be469c30940a22e9d4a) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 `engine-runner` 是 `Documentation_Generation_Engine/engine-core/engine-orchestration` 下的执行层，负责把「一次 CodeWiki 编译」从一句请求变成**可机读的终态结论**。它只包含两个文件，却承担两类完全不同性质的职责：
 
@@ -328,6 +328,6 @@ flowchart LR
 单测还依赖 `client.js` 的两处纯函数式设计：`createProtocolReader` 不碰进程（可逐字节喂，模拟管道任意切分），以及 `DSH_CODEWIKI_ENGINE_SILENCE_MS` 允许把静默阈值压到 30 秒以上便于快速验证。
 
 ??? abstract "Documented components (2)"
-    - [`runEngine`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/lib%5Cengine%5Cclient.js) — `lib\engine\client.js`
-    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
+    - [`runEngine`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cclient.js) — `lib\engine\client.js`
+    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
 

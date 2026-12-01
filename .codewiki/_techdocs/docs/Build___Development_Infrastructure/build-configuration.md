@@ -6,7 +6,7 @@ description: 本模块是 dsh-codewiki 的构建面与配置面：它不含编�
 # 构建与配置（build-configuration）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`8fc3419f`](https://github.com/ikliml666/dsh-codewiki/commit/8fc3419f4c043b4a29ba2be469c30940a22e9d4a) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 本模块是 `dsh-codewiki` 的**构建面与配置面**：它不含编译算法，只决定「这个包长什么样、怎么被宿主装载、装载后拿到哪些默认配置、以及运行原生引擎所需的 Python 环境怎么造出来」。三个工件构成完整闭环：
 
@@ -334,7 +334,7 @@ sequenceDiagram
 子进程环境由 `nativeEnginePlan()` 固定：`PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`、`CODEWIKI_NO_KEYRING=1`，模型通道只用桥生成的占位 key（`CODEWIKI_BASE_URL` / `CODEWIKI_API_KEY` / `CODEWIKI_MAIN_MODEL` / `CODEWIKI_CLUSTER_MODEL`），真实凭证从不进入子进程环境或日志。
 
 ??? abstract "Documented components (3)"
-    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/cordis.patch.yml) — `cordis.patch.yml`
-    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/package.json) — `package.json`
-    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
+    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/cordis.patch.yml) — `cordis.patch.yml`
+    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/package.json) — `package.json`
+    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
 

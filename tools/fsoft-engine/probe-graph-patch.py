@@ -10,7 +10,7 @@
   C2 每个组件的 dependsOn 集合完全相同
   C3 每个组件的 component_type / relative_path 完全相同
   C4 叶子节点集合完全相同
-  C5 补丁确实装上了（`install()` 返回 True）
+  C5 五条补丁**各自**都装上了（不是"至少装上一条"）
 
 输出一份 JSON 到 stdout；退出码 0=全过，2=判据未过，3=异常。
 

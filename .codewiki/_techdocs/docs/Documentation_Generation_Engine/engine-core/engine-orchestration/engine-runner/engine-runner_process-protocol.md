@@ -6,7 +6,7 @@ description: 本页描述 lib/engine/client.js：DSH 插件与 FSoft 原生 Pyth
 # engine-runner 进程与协议层
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`8fc3419f`](https://github.com/ikliml666/dsh-codewiki/commit/8fc3419f4c043b4a29ba2be469c30940a22e9d4a) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 本页描述 `lib/engine/client.js`：DSH 插件与 FSoft 原生 Python 引擎之间**唯一的跨语言边界**。它只做两件事——启动一个受管子进程，并按「一行 JSON 请求 / JSON-lines 响应」的协议收发消息，再把引擎消息归一成 `contract.js` 定义的 `EngineResult` / `EngineProgress` / `EngineError`。
 
@@ -409,5 +409,5 @@ CODEWIKI_MAIN_MODEL / CODEWIKI_CLUSTER_MODEL
 - `onProgress` 抛出的异常**必须**冒泡（`runEngine` 不吞），否则契约阶段名写错会变成「某一帧悄悄丢了、任务照样报成功」。
 
 ??? abstract "Documented components (1)"
-    - [`runEngine`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/lib%5Cengine%5Cclient.js) — `lib\engine\client.js`
+    - [`runEngine`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cclient.js) — `lib\engine\client.js`
 

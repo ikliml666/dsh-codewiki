@@ -70,14 +70,15 @@ function two() {
 }
 """
 
+# 同一 scope 里把同一个名字声明两次。原实现是 LIFO 栈遍历（子节点逆序），所以
+# 重复声明命中**后**出现的那条；补丁的表必须复刻这个顺序，否则会静默换掉调用目标。
 JS_REDECLARED = """
 class First { go() {} }
 class Second { go() {} }
 function pick() {
   const x = new First();
+  const x = new Second();
   x.go();
-  const x2 = new Second();
-  x2.go();
 }
 """
 
@@ -184,7 +185,6 @@ def main(argv: list[str]) -> int:
         return _orig_struct_field_type(self, root, owner, field_name)
 
     rust.TreeSitterRustAnalyzer._struct_field_type = counting_struct_field_type
-    run_scans["installed_before_install"] = True
 
     # ---- 2. 逐条补丁各自装上 ----
     print("\n[2] 逐条补丁的安装状态")
@@ -193,6 +193,29 @@ def main(argv: list[str]) -> int:
     check("install() 返回逐条状态而不是单个布尔", isinstance(status, dict), f"拿到 {type(status).__name__}")
     for name in graph_runtime.PATCH_NAMES:
         check(f"补丁 {name} 装上", bool(status.get(name)))
+
+    # 幂等：重复 install 不能再包一层。自愈层若不把原补丁的 __dsh_* 标记搬到新 wrapper 上，
+    # 各补丁的「装过了吗」判据就永远为假，每轮再调一次 install 就多叠一层包装（曾经叠到
+    # 3 层，每层多一次函数调用与一次异常捕获）。这里数包装层数，让它无从叠起。
+    def _wrapper_depth(fn) -> int:
+        depth = 0
+        while hasattr(fn, "__wrapped__"):
+            fn = fn.__wrapped__
+            depth += 1
+        return depth
+
+    depths_before = _wrapper_depth(javascript.TreeSitterJSAnalyzer._get_node_text)
+    for _ in range(3):
+        graph_runtime._INSTALLED = False
+        graph_runtime._STATUS = {}
+        graph_runtime.install()
+        graph_runtime._collect_first_wins = counting_collect
+    depths_after = _wrapper_depth(javascript.TreeSitterJSAnalyzer._get_node_text)
+    check(
+        "重复 install 不再叠加包装层（幂等）",
+        depths_after == depths_before,
+        f"{depths_before} -> {depths_after}（3 轮重复 install 后）",
+    )
 
     # ---- 3. 装上之后，结果与基线逐项相同 ----
     print("\n[3] 装上之后产物不变")
@@ -223,15 +246,38 @@ def main(argv: list[str]) -> int:
         f"{sorted((r.caller, r.callee) for r in rust_rels)}",
     )
 
+    # 重复声明：补丁的表若取了「先出现的那条」，这里就会由 Second 变成 First。
+    redecl_nodes, redecl_rels = javascript.analyze_javascript_file_treesitter(
+        "redecl.js", JS_REDECLARED, "."
+    )
+    redecl_targets = {r.callee for r in redecl_rels}
+    check(
+        "重复声明仍命中后出现的那个构造器（LIFO 遍历顺序被复刻）",
+        "redecl.js::Second.go" in redecl_targets,
+        f"{sorted(redecl_targets)}",
+    )
+
     # ---- 4. 每条补丁真的减少了它要减少的那件事 ----
     print("\n[4] 补丁真的起了作用（不是装上了但空转）")
     _reset_encodes()
     javascript.analyze_javascript_file_treesitter("c.js", CountingStr(JS_TWO_FUNCTIONS), ".")
     patched_encodes = CountingStr.encodes
+
+    # TS 必须单独测：ts-text 是**另一条**补丁（打在 TreeSitterTSAnalyzer 上），
+    # 只验 JS 的话它从装上到彻底空转都不会变红。
+    _reset_encodes()
+    typescript.analyze_typescript_file_treesitter("c.ts", CountingStr(TS_ANNOTATED), ".")
+    patched_ts_encodes = CountingStr.encodes
+    # 也卡下界：encode 次数不能是 0——那说明根本没编码，补丁把内容读丢了。
     check(
-        "预编码补丁：encode 次数降到个位数（原来每次取文本都编一遍）",
-        patched_encodes < base_encodes / 2,
+        "JS 预编码补丁：encode 次数降到个位数（原来每次取文本都编一遍）",
+        0 < patched_encodes < base_encodes / 2,
         f"{base_encodes} -> {patched_encodes}",
+    )
+    check(
+        "TS 预编码补丁：encode 次数降到个位数",
+        0 < patched_ts_encodes < base_encodes / 2,
+        f"{patched_ts_encodes} 次（JS 基线 {base_encodes}）",
     )
 
     # scope / 字段记忆化：数「真正做了几次全子树扫描」。
@@ -239,7 +285,8 @@ def main(argv: list[str]) -> int:
     # 关键点：补丁在 install() 时把当时的原方法捕获进闭包，之后再改 __wrapped__
     # 属性是打不中它的——那样写出来的断言恒真（曾经就是这样，变异测试当场拆穿）。
     # 所以在 install() 之前包住原方法，让补丁捕获到的就是计数器。
-    check("扫描计数器在 install 之前就已挂上", run_scans["installed_before_install"])
+    # 这里不再断言「计数器挂上了」——那只是一句无条件赋值，断言它恒真。真正的证据在
+    # 下面几条：计数必须落在 [1, 上界] 区间里。
 
     run_scans["n"] = 0
     javascript.analyze_javascript_file_treesitter("d.js", JS_TWO_FUNCTIONS, ".")
@@ -248,24 +295,32 @@ def main(argv: list[str]) -> int:
     typescript.analyze_typescript_file_treesitter("d.ts", TS_ANNOTATED, ".")
     ts_scans = run_scans["n"]
     # 两个函数各自一个 scope，外加它们的父作用域；同一 scope 内的多个调用点只建一次表。
-    check("JS scope 表按 scope 建、不按调用点建", js_scans <= 3, f"{js_scans} 次")
-    check("TS scope 表按 scope 建、不按调用点建", ts_scans <= 3, f"{ts_scans} 次")
+    #
+    # 下界 1 是必需的：只写 `<= 3` 时，「补丁没接上查询点」这个事故形态（扫描 0 次）
+    # 也会通过——那正是第 4 条补丁翻车的样子。上界 3 挡住「按调用点建表」（8 个调用点
+    # 会建 8 次以上）。两头都卡住，这条断言才区分得开三种情形。
+    check("JS scope 表按 scope 建、不按调用点建", 1 <= js_scans <= 3, f"{js_scans} 次")
+    check("TS scope 表按 scope 建、不按调用点建", 1 <= ts_scans <= 3, f"{ts_scans} 次")
 
     field_scans["n"] = 0
     rust.analyze_rust_file("e.rs", RUST_STRUCT, ".")
     rust_scans = field_scans["n"]
+    # 同样要下界：只写 `<= 1` 时「补丁没接上查询点」（扫描 0 次）也会通过。
     check(
         "Rust struct 字段每个 (owner, field) 只扫一次",
-        rust_scans <= 1,
+        rust_scans == 1,
         f"3 次 self.inner.poke() 触发 {rust_scans} 次扫描",
     )
     # ---- 5. 补丁装不上时的失败姿态：不许抛，只许「这条没有」 ----
     print("\n[5] 锚点缺失时的失败姿态（只许变慢，不许把编译打挂）")
-    import importlib
-
+    # 三条都验：只删 JS 类的话，TS 与 Rust 的守护从装上到失效都不会变红。
     saved_js_class = javascript.TreeSitterJSAnalyzer
+    saved_ts_class = typescript.TreeSitterTSAnalyzer
+    saved_rust_class = rust.TreeSitterRustAnalyzer
     try:
         del javascript.TreeSitterJSAnalyzer
+        del typescript.TreeSitterTSAnalyzer
+        del rust.TreeSitterRustAnalyzer
         graph_runtime._INSTALLED = False
         graph_runtime._STATUS = {}
         try:
@@ -274,12 +329,44 @@ def main(argv: list[str]) -> int:
         except Exception as exc:  # noqa: BLE001
             degraded, raised = {}, exc
         check("分析器类消失时不抛异常（装不上只是慢）", raised is None, repr(raised))
-        check("分析器类消失时该条补丁报告 False", degraded.get("js-text") is False, f"{degraded}")
+        for patch_name in ("js-text", "ts-text", "js-receiver", "ts-declared-type", "rust-struct-fields"):
+            check(f"类消失时 {patch_name} 报告 False", degraded.get(patch_name) is False, f"{degraded}")
+
     finally:
         javascript.TreeSitterJSAnalyzer = saved_js_class
+        typescript.TreeSitterTSAnalyzer = saved_ts_class
+        rust.TreeSitterRustAnalyzer = saved_rust_class
         graph_runtime._INSTALLED = False
         graph_runtime._STATUS = {}
-        importlib.reload(graph_runtime) if False else None
+
+    # 另一条路径：类**在场**，但补丁函数内部抛。上一条走的是 getattr 那层 try，
+    # 这一条走的是第二个 try——两处独立的兜底，只测前者会漏掉后者。
+    # （这一段之前被误写在 del 类的块里，于是 getattr 先抛、补丁函数根本没被执行，
+    #   断言恒真；变异测试当场把它抓了出来。）
+    real_node_text_patch = graph_runtime._patch_node_text
+
+    def raising_patch(cls, label):
+        raise AttributeError("simulated: upstream renamed an inner attribute")
+
+    graph_runtime._patch_node_text = raising_patch
+    graph_runtime._INSTALLED = False
+    graph_runtime._STATUS = {}
+    raised_inner = None
+    try:
+        try:
+            inner_status = graph_runtime.install()
+        except Exception as exc:  # noqa: BLE001
+            inner_status, raised_inner = {}, exc
+    finally:
+        graph_runtime._patch_node_text = real_node_text_patch
+        graph_runtime._INSTALLED = False
+        graph_runtime._STATUS = {}
+    check("补丁函数内部抛 AttributeError 时不外泄", raised_inner is None, repr(raised_inner))
+    check(
+        "补丁函数内部抛时该条报告 False",
+        inner_status.get("js-text") is False,
+        f"{inner_status}",
+    )
 
     print()
     if FAILURES:

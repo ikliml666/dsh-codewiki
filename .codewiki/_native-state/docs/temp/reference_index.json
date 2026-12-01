@@ -16,6 +16,7 @@
     ],
     "names": [
       "apply",
+      "check",
       "decodeGitPath",
       "decodeGitPaths",
       "doctor",
@@ -70,6 +71,7 @@
     ],
     "names": [
       "WikiMeta",
+      "check",
       "doctor",
       "emit",
       "parseStatus"
@@ -206,6 +208,7 @@
     "names": [
       "apply",
       "buildLockBody",
+      "check",
       "doctor",
       "done",
       "git",
@@ -476,6 +479,7 @@
       "attach_detail_tap",
       "bridge_progress",
       "cancel",
+      "check",
       "checkpoint_path",
       "compile",
       "configure_full_runtime",
@@ -724,6 +728,7 @@
       "buildLockBody",
       "buildStatePayload",
       "captureDocsDir",
+      "check",
       "checkTargetPath",
       "collectChangeSet",
       "compareLock",
@@ -867,6 +872,7 @@
     ],
     "names": [
       "apply",
+      "check",
       "doctor",
       "done",
       "progress"
