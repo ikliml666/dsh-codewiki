@@ -2,19 +2,16 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "f473472ab11a2793eb6460c119f07d1ee9b23f4f",
-    "headCommit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8"
+    "baseCommit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8",
+    "headCommit": "5d3b47c66d570e6e503f13008755d794aff2e004"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "f473472ab11a2793eb6460c119f07d1ee9b23f4f",
-    "headCommit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8",
+    "baseCommit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8",
+    "headCommit": "5d3b47c66d570e6e503f13008755d794aff2e004",
     "committed": [
       "CHANGELOG.md",
-      "docs/fsoft-native-engine.md",
       "docs/graph-scan-hotspots.md",
-      "lib/engine/python/graph_runtime.py",
-      "tools/fsoft-engine/probe-graph-patch.py",
       "tools/fsoft-engine/probe-graph-scan-scaling.py",
       "tools/fsoft-engine/test-graph-runtime.py",
       "tools/fsoft-engine/verify-graph-runtime-tests.py"
@@ -30,11 +27,12 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4ulwtl-3-native（31 个文件）"
+    "持久化基线 f473472 与本次 cw 基线 9715367 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4vgehe-4-native（31 个文件）"
   ],
-  "updatedAt": "2026-12-01T15:25:08.117Z"
+  "updatedAt": "2026-12-01T15:48:59.828Z"
 }

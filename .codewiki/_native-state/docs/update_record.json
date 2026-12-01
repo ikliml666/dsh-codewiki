@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-12-01T23:25:07+0800",
-  "finished_at": "2026-12-01T23:25:07+0800",
-  "outcome": "no_change",
+  "started_at": "2026-12-01T23:48:50+0800",
+  "finished_at": "2026-12-01T23:48:59+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -24,8 +24,8 @@
     }
   },
   "revision": {
-    "old_commit": "f473472ab11a2793eb6460c119f07d1ee9b23f4f",
-    "new_commit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8",
+    "old_commit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8",
+    "new_commit": "5d3b47c66d570e6e503f13008755d794aff2e004",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
@@ -33,48 +33,109 @@
       "added": 0,
       "deleted": 0,
       "interface": 0,
-      "body": 0,
+      "body": 2,
       "edge": 0,
       "renamed": 0
     },
     "added": [],
     "deleted": [],
     "interface": [],
-    "body": [],
+    "body": [
+      "tools\\fsoft-engine\\probe-graph-scan-scaling.py::main",
+      "tools\\fsoft-engine\\test-graph-runtime.py::main"
+    ],
     "edge": [],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "renamed": {},
+    "removed": [],
+    "routing": [],
+    "orphans": [],
+    "deleted_nodes": [],
+    "created_leaves": [],
+    "growth": {},
+    "growth_flagged": []
+  },
   "reclustered": [],
-  "reports": {},
+  "reports": {
+    "Execution_Runtime___Vendored_Engine/engine-python-runtime": {
+      "leaf_path": [
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
+      ],
+      "mode": "edit",
+      "own": [
+        "tools\\fsoft-engine\\test-graph-runtime.py::main"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-python-runtime"
+    },
+    "Build___Development_Infrastructure": {
+      "leaf_path": [
+        "Build___Development_Infrastructure"
+      ],
+      "mode": "edit",
+      "own": [
+        "tools\\fsoft-engine\\probe-graph-scan-scaling.py::main"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "Build___Development_Infrastructure"
+    }
+  },
   "ownership": [],
-  "active": [],
+  "active": [
+    {
+      "leaf": "Execution_Runtime___Vendored_Engine/engine-python-runtime",
+      "page": "engine-python-runtime",
+      "mode": "edit",
+      "order": 0
+    },
+    {
+      "leaf": "Build___Development_Infrastructure",
+      "page": "Build___Development_Infrastructure",
+      "mode": "edit",
+      "order": 1
+    }
+  ],
   "write_sets": {},
-  "fallback": {},
+  "fallback": {
+    "r_leaf": 0.125,
+    "r_tree": 0.0,
+    "n_active": 2,
+    "n_leaves": 16,
+    "n_structural": 0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3,
+    "fired": false
+  },
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
   "write_set_violations": [],
   "stale_scan": {},
   "calls": [],
-  "detector_notes": [],
+  "detector_notes": [
+    "补齐 2 个未归属文件到已有叶子：tools\\fsoft-engine\\probe-graph-scan-scaling.py, tools\\fsoft-engine\\verify-graph-runtime-tests.py"
+  ],
   "errors": [],
-  "wall_seconds": 0.06,
-  "usage_report": {
-    "schema_version": 2,
-    "scope": "this run only (modules resumed from disk cost nothing)",
-    "currency": "USD",
-    "cost_status": "complete",
-    "incomplete": false,
-    "unknown_usage_calls": 0,
-    "n_calls": 0,
-    "totals": {
-      "cost_usd": 0.0
-    },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
-  },
-  "run_id": "c2f4ddf9-fb05-43cb-9c9b-c8609e50f43a"
+  "wall_seconds": 9.11,
+  "usage_report": null,
+  "run_id": "4f08949e-1bd3-4773-9d13-cd89ad1be188"
 }
