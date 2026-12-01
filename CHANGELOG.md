@@ -1,5 +1,40 @@
 # Changelog
 
+## 未发布
+
+### graph 段去掉四处重复计算（本仓 65 s → 1.3 s，上游 PR #168）
+
+准备阶段慢的根因不是并行度不够。graph 段（`DependencyGraphBuilder.build_dependency_graph`）
+是流水线里唯一纯静态、不碰模型的一环，但它把**同一棵只读语法树上的同一个问题**按调用点
+重算了成千上万遍：
+
+- `analyzers/javascript.py`、`typescript.py` 的 `_get_node_text` 每次取节点文本都
+  `self.content.encode("utf8")[start:end]` 重编整文件；本仓一次构建被调用 578,809 次，
+  `str.encode` 独占 53.4 s。/ 改为每份 content 只编码一次。
+- `javascript.py` `_receiver_class`/`_find_new_initializer`、`typescript.py`
+  `_infer_identifier_type`/`_find_declared_type` 对每个调用点、沿每个祖先 scope 各做一次
+  全子树 DFS：2122 调用点触发 5298 次 DFS、5257 万次 list 操作。/ 改为按
+  `(type, start_byte, end_byte)` 每 scope 建一次表。
+- `rust.py` `_struct_field_type` 对每个 `self.field.method()` 从文件根整树 DFS 找 struct：
+  合成用例 100/400/1600 次调用 47.75/781.35/15045.63 ms。/ 改为按 `(owner, field)`
+  记忆化。
+- `ast_parser.py` 组件装配对每条未命中的 callee 线性扫全部组件（O(未解析关系 × 组件数)）。
+  / 改为装配完成后建一次 `name -> id` 索引。
+
+遍历顺序与分支优先级原样保留（LIFO 栈使重复声明命中后者；TS 中 new 表达式优先于类型标注），
+因此产物不变。实测：
+
+| 仓库 | 组件 | 耗时 | 依赖图 |
+| --- | --- | --- | --- |
+| 本仓 `lib`（42 文件，JS） | 590 | 65.4 s → 1.37 s | 指纹 `e0db2070c884c399` 前后一致 |
+| `openrevo`（Rust+TS） | 2597 | 5.48 s → 3.54 s | 指纹一致 |
+| `Wxxy-CampusLogin`（Rust+TS+Kotlin） | 2807 | 20.9 s → 4.4 s | 逐项相同 |
+
+新增 `tools/fsoft-engine/probe-graph-patch.py`（C1–C5 判据 + 两端耗时与指纹）与
+`tools/fsoft-engine/probe-graph-timing.py`（任意仓库单次 graph 耗时，`--patch`/`--per-language`）。
+上游同源修复已提 PR [FSoft-AI4Code/CodeWiki#168](https://github.com/FSoft-AI4Code/CodeWiki/pull/168)；
+合入后本模块补丁会因锚点消失而自动跳过。
+
 ## 0.20.6 — 2026-11-28
 
 ### 锁点文档回正 + 上游安全下限对齐（pyasn1 / OpenTelemetry）
