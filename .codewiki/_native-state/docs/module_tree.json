@@ -382,7 +382,15 @@
             "lib\\engine\\python\\history_compaction.py::_is_full_read",
             "lib\\engine\\python\\history_compaction.py::_placeholder",
             "lib\\engine\\python\\history_compaction.py::compact_messages",
-            "lib\\engine\\python\\history_compaction.py::_replace_content"
+            "lib\\engine\\python\\history_compaction.py::_replace_content",
+            "lib\\engine\\python\\graph_runtime.py::_scope_key",
+            "lib\\engine\\python\\graph_runtime.py::_patch_node_text",
+            "lib\\engine\\python\\graph_runtime.py::_collect_first_wins",
+            "lib\\engine\\python\\graph_runtime.py::_patch_js_receiver_lookup",
+            "lib\\engine\\python\\graph_runtime.py::_patch_ts_declared_type",
+            "lib\\engine\\python\\graph_runtime.py::_patch_rust_struct_fields",
+            "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup",
+            "lib\\engine\\python\\graph_runtime.py::install"
         ],
         "children": {
             "engine-python-runtime": {
@@ -414,7 +422,15 @@
                     "lib\\engine\\python\\history_compaction.py::_is_full_read",
                     "lib\\engine\\python\\history_compaction.py::_placeholder",
                     "lib\\engine\\python\\history_compaction.py::compact_messages",
-                    "lib\\engine\\python\\history_compaction.py::_replace_content"
+                    "lib\\engine\\python\\history_compaction.py::_replace_content",
+                    "lib\\engine\\python\\graph_runtime.py::_scope_key",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_node_text",
+                    "lib\\engine\\python\\graph_runtime.py::_collect_first_wins",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_js_receiver_lookup",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_ts_declared_type",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_rust_struct_fields",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup",
+                    "lib\\engine\\python\\graph_runtime.py::install"
                 ],
                 "children": {}
             },
@@ -445,7 +461,9 @@
             "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\handler.py::Handler",
             "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue",
             "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue.push",
-            "tools\\fsoft-engine\\probe-no-llm-graph.py::main"
+            "tools\\fsoft-engine\\probe-no-llm-graph.py::main",
+            "tools\\fsoft-engine\\probe-graph-patch.py::main",
+            "tools\\fsoft-engine\\probe-graph-timing.py::main"
         ],
         "children": {
             "build-configuration": {
@@ -466,7 +484,9 @@
                     "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\handler.py::Handler",
                     "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue",
                     "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue.push",
-                    "tools\\fsoft-engine\\probe-no-llm-graph.py::main"
+                    "tools\\fsoft-engine\\probe-no-llm-graph.py::main",
+                    "tools\\fsoft-engine\\probe-graph-patch.py::main",
+                    "tools\\fsoft-engine\\probe-graph-timing.py::main"
                 ],
                 "children": {}
             }

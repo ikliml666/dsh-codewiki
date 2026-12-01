@@ -2,20 +2,19 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "7ac229eb7a69d098557ab225171facd5a1f30231",
-    "headCommit": "9ac5ca5115545b0f62acf9601e77698971a98853"
+    "baseCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
+    "headCommit": "8fc3419f4c043b4a29ba2be469c30940a22e9d4a"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "7ac229eb7a69d098557ab225171facd5a1f30231",
-    "headCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
+    "baseCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
+    "headCommit": "8fc3419f4c043b4a29ba2be469c30940a22e9d4a",
     "committed": [
       "CHANGELOG.md",
-      "CodeWiki.md",
-      "docs/fsoft-native-engine.md",
-      "package.json",
-      "tools/fsoft-engine/constraints.txt",
-      "tools/fsoft-engine/locked-requirements.txt"
+      "lib/engine/python/entry.py",
+      "lib/engine/python/graph_runtime.py",
+      "tools/fsoft-engine/probe-graph-patch.py",
+      "tools/fsoft-engine/probe-graph-timing.py"
     ],
     "staged": [],
     "unstaged": [],
@@ -32,8 +31,8 @@
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 f5e98bf 与本次 cw 基线 7ac229e 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx0fginh-0-native（31 个文件）"
+    "持久化基线 7ac229e 与本次 cw 基线 9ac5ca5 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4mseig-1-native（31 个文件）"
   ],
-  "updatedAt": "2026-11-28T13:15:38.941Z"
+  "updatedAt": "2026-12-01T12:04:14.385Z"
 }
