@@ -1076,10 +1076,11 @@ def action_generate(request_id, payload, is_update=False):
             payload.get("historyCompactionKeep", 3),
         )
 
-        # graph 段：删掉分析器里四处重复计算（见 graph_runtime 的模块 docstring）。
+        # graph 段：删掉分析器里三处重复计算（见 graph_runtime 的模块 docstring）。
         # 必须在建 adapter 之前装，但真正生效是在 adapter.generate() 触发的
         # build_dependency_graph 里。失败姿态与 channel_breaker 相反：装不上只是慢，
-        # 图仍然正确，所以 install() 自己吞掉锚点不匹配、返回 False，这里不抛。
+        # 图仍然正确，所以 install() 返回 {补丁名: 是否装上} 而不抛，这里不检查——
+        # 要验逐条状态请跑 tools/fsoft-engine/test-graph-runtime.py。
         from graph_runtime import install as install_graph_runtime
         install_graph_runtime()
 

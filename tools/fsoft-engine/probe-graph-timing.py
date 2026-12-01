@@ -36,7 +36,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--patch", action="store_true", help="安装插件侧 graph_runtime 补丁后再测")
     p.add_argument("--per-language", action="store_true", help="按语言汇总单文件解析耗时")
     p.add_argument("--top", type=int, default=15, help="--per-language 时列出最慢的 N 个文件")
-    p.add_argument("--timeout-hint", type=float, default=0.0, help="仅用于提示：超过这个秒数就记录并继续")
     return p.parse_args(argv)
 
 

@@ -2,7 +2,7 @@
 
 ## 未发布
 
-### graph 段去掉四处重复计算（本仓 65 s → 1.3 s，上游 PR #168）
+### graph 段去掉三处重复计算（本仓 74 s → 1.4 s，54×，上游 PR #168 待重提）
 
 准备阶段慢的根因不是并行度不够。graph 段（`DependencyGraphBuilder.build_dependency_graph`）
 是流水线里唯一纯静态、不碰模型的一环，但它把**同一棵只读语法树上的同一个问题**按调用点
@@ -18,22 +18,48 @@
 - `rust.py` `_struct_field_type` 对每个 `self.field.method()` 从文件根整树 DFS 找 struct：
   合成用例 100/400/1600 次调用 47.75/781.35/15045.63 ms。/ 改为按 `(owner, field)`
   记忆化。
-- `ast_parser.py` 组件装配对每条未命中的 callee 线性扫全部组件（O(未解析关系 × 组件数)）。
-  / 改为装配完成后建一次 `name -> id` 索引。
 
 遍历顺序与分支优先级原样保留（LIFO 栈使重复声明命中后者；TS 中 new 表达式优先于类型标注），
-因此产物不变。实测：
+因此产物不变。按补丁逐条消融（`Wxxy-CampusLogin`，2807 组件 / 8201 条关系）：
 
-| 仓库 | 组件 | 耗时 | 依赖图 |
-| --- | --- | --- | --- |
-| 本仓 `lib`（42 文件，JS） | 590 | 65.4 s → 1.37 s | 指纹 `e0db2070c884c399` 前后一致 |
-| `openrevo`（Rust+TS） | 2597 | 5.48 s → 3.54 s | 指纹一致 |
-| `Wxxy-CampusLogin`（Rust+TS+Kotlin） | 2807 | 20.9 s → 4.4 s | 逐项相同 |
+| 已装补丁 | 耗时 | 本步贡献 |
+| --- | --- | --- |
+| 无 | 21.54 s | — |
+| ① 预编码 | 13.78 s | 7.76 s |
+| ① + scope 记忆化 | 5.27 s | 8.51 s |
+| ① + ② + ③ Rust 字段记忆化 | 5.16 s | 0.11 s |
 
-新增 `tools/fsoft-engine/probe-graph-patch.py`（C1–C5 判据 + 两端耗时与指纹）与
-`tools/fsoft-engine/probe-graph-timing.py`（任意仓库单次 graph 耗时，`--patch`/`--per-language`）。
-上游同源修复已提 PR [FSoft-AI4Code/CodeWiki#168](https://github.com/FSoft-AI4Code/CodeWiki/pull/168)；
-合入后本模块补丁会因锚点消失而自动跳过。
+本仓库全装后 74.78 s → 1.40 s（53.4×），两端产物指纹 `bf65171d8b23808c` 一致；
+`openrevo`（2597 组件）5.48 s → 3.54 s、`Wxxy-CampusLogin`（2807 组件）21.5 s → 5.2 s，
+C1–C4 判据（组件集 / dependsOn / 组件元数据 / 叶子集）逐项相同。
+
+**一处刻意没做**：`ast_parser.py:171-176` 对未命中 callee 的线性扫描。上游 PR 改成预建
+名字索引，但本层（运行期替换）只能在函数返回后拿到结果、改不了函数体内部的查询语句；
+要生效只能整段复制那 70 行函数，而它实测只占 0.378 s / 8.662 s（4.4%），线性扫描只是其中
+一部分，收益上限约 1.8%。为 1.8% 复制上游函数体换来「上游一改就静默走偏」，不划算。
+
+### graph 段补丁的自动化回归测试 + 逐条安装断言
+
+新增 `tools/fsoft-engine/test-graph-runtime.py`（18 项断言，单文件零依赖，秒级，退出码即结论）。
+它把两类真实发生过的事故变成会变红的断言：
+
+- **断言级到「每条补丁」**：`install()` 现在返回 `{补丁名: 是否装上}` 而不是「至少装上一条」的
+  布尔。旧返回下，某条因上游改名被跳过时探针照旧全绿——正是「优化悄悄失效」最难察觉的形态。
+- **装不上不许打挂编译**：分析器类消失时 `install()` 必须返回该条 `False` 而非抛
+  `AttributeError`。此前模块级 import 与直接属性访问会抛穿到 `entry.py` 的宽泛 except，
+  与「装不上只是慢」的契约相反。
+
+每条断言都用变异验证过会变红：install 退回布尔、预编码退回重编码、scope 表不缓存、
+Rust 字段不缓存、守卫改成 raise、分析器类消失。其中两次变异**没有变红**，暴露出断言本身
+恒真（`__wrapped__` 事后替换打不中补丁闭包捕获的局部变量；用例每个 scope 只有一个调用点，
+区分不出「按 scope 建表」与「按调用点建表」），已改成 install 前包裹 + 每 scope 四个调用点。
+
+探针 `probe-graph-patch.py` 的 C5 同步改为逐条断言，并删掉两个从未被读取的死参数
+（`--json`、`--timeout-hint`）；`_build()` 的未使用形参一并移除。
+
+新增 `tools/fsoft-engine/probe-graph-timing.py`（任意仓库单次 graph 耗时，`--patch`/`--per-language`）。
+上游同源修复的 PR [FSoft-AI4Code/CodeWiki#168](https://github.com/FSoft-AI4Code/CodeWiki/pull/168)
+已关闭待重提；合入后本模块补丁会因锚点消失而自动跳过。
 
 ## 0.20.6 — 2026-11-28
 

@@ -1,6 +1,6 @@
 {
-  "started_at": "2026-11-28T21:11:14+0800",
-  "finished_at": "2026-11-28T21:15:38+0800",
+  "started_at": "2026-12-01T20:14:38+0800",
+  "finished_at": "2026-12-01T20:14:38+0800",
   "outcome": "incremental",
   "options": {
     "rung": "3",
@@ -24,50 +24,205 @@
     }
   },
   "revision": {
-    "old_commit": "7ac229eb7a69d098557ab225171facd5a1f30231",
-    "new_commit": "9ac5ca5115545b0f62acf9601e77698971a98853",
+    "old_commit": "8fc3419f4c043b4a29ba2be469c30940a22e9d4a",
+    "new_commit": "2eaa4b9a56dd1f491c6ae9db6f1abb0ec58c8bae",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
     "counts": {
-      "added": 0,
-      "deleted": 0,
-      "interface": 0,
-      "body": 1,
-      "edge": 0,
+      "added": 9,
+      "deleted": 1,
+      "interface": 1,
+      "body": 6,
+      "edge": 2,
       "renamed": 0
     },
-    "added": [],
-    "deleted": [],
-    "interface": [],
-    "body": [
-      "package.json::package.json"
+    "added": [
+      "lib\\engine\\python\\graph_runtime.py::_guarded",
+      "lib\\engine\\python\\graph_runtime.py::_js_receiver_visit",
+      "lib\\engine\\python\\graph_runtime.py::_patch_scope_table",
+      "lib\\engine\\python\\graph_runtime.py::_ts_declared_visit",
+      "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr",
+      "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr.encode",
+      "tools\\fsoft-engine\\test-graph-runtime.py::_reset_encodes",
+      "tools\\fsoft-engine\\test-graph-runtime.py::check",
+      "tools\\fsoft-engine\\test-graph-runtime.py::main"
     ],
-    "edge": [],
+    "deleted": [
+      "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup"
+    ],
+    "interface": [
+      "tools\\fsoft-engine\\probe-graph-patch.py::_build"
+    ],
+    "body": [
+      "lib\\engine\\python\\graph_runtime.py::_patch_js_receiver_lookup",
+      "lib\\engine\\python\\graph_runtime.py::_patch_ts_declared_type",
+      "lib\\engine\\python\\graph_runtime.py::install",
+      "tools\\fsoft-engine\\probe-graph-patch.py::main",
+      "tools\\fsoft-engine\\probe-graph-patch.py::parse_args",
+      "tools\\fsoft-engine\\probe-graph-timing.py::parse_args"
+    ],
+    "edge": [
+      "lib\\engine\\python\\fsoft_runtime.py::_signature",
+      "lib\\engine\\python\\graph_runtime.py::_patch_node_text"
+    ],
     "renamed": {}
   },
   "repair": {
     "renamed": {},
-    "removed": [],
-    "routing": [],
+    "removed": [
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ]
+      }
+    ],
+    "routing": [
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_js_receiver_visit",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "7 tracked components in file"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_ts_declared_visit",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "8 tracked components in file"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\test-graph-runtime.py::main",
+        "rule": "3:neighbor_majority",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "1/1 neighbours (1.00)"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_guarded",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_scope_table",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr.encode",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\test-graph-runtime.py::_reset_encodes",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\test-graph-runtime.py::check",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      }
+    ],
     "orphans": [],
     "deleted_nodes": [],
     "created_leaves": [],
-    "growth": {},
+    "growth": {
+      "Execution_Runtime___Vendored_Engine/engine-python-runtime": 0.0811
+    },
     "growth_flagged": []
   },
   "reclustered": [],
   "reports": {
-    "Build___Development_Infrastructure/build-configuration": {
+    "Execution_Runtime___Vendored_Engine/engine-python-runtime": {
       "leaf_path": [
-        "Build___Development_Infrastructure",
-        "build-configuration"
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
       ],
       "mode": "edit",
       "own": [
-        "package.json::package.json"
+        "lib\\engine\\python\\graph_runtime.py::_ts_declared_visit",
+        "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup",
+        "tools\\fsoft-engine\\test-graph-runtime.py::main",
+        "lib\\engine\\python\\graph_runtime.py::_patch_js_receiver_lookup",
+        "lib\\engine\\python\\graph_runtime.py::_patch_node_text",
+        "lib\\engine\\python\\graph_runtime.py::install",
+        "lib\\engine\\python\\fsoft_runtime.py::_signature",
+        "lib\\engine\\python\\graph_runtime.py::_patch_ts_declared_type",
+        "lib\\engine\\python\\graph_runtime.py::_js_receiver_visit"
       ],
-      "adopted": {},
+      "adopted": {
+        "lib\\engine\\python\\fsoft_runtime.py::_signature": "1:same_file"
+      },
+      "up": [],
+      "context": [
+        "lib\\engine\\python\\graph_runtime.py::_patch_scope_table",
+        "tools\\fsoft-engine\\test-graph-runtime.py::_reset_encodes",
+        "tools\\fsoft-engine\\test-graph-runtime.py::check",
+        "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr.encode",
+        "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr",
+        "lib\\engine\\python\\graph_runtime.py::_guarded"
+      ],
+      "refch": [],
+      "entered": [
+        "lib\\engine\\python\\graph_runtime.py::_js_receiver_visit",
+        "lib\\engine\\python\\graph_runtime.py::_ts_declared_visit",
+        "tools\\fsoft-engine\\test-graph-runtime.py::main"
+      ],
+      "left": [
+        "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup"
+      ],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-python-runtime"
+    },
+    "Build___Development_Infrastructure/fsoft-engine-tools": {
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "fsoft-engine-tools"
+      ],
+      "mode": "edit",
+      "own": [
+        "tools\\fsoft-engine\\probe-graph-timing.py::parse_args",
+        "tools\\fsoft-engine\\probe-graph-patch.py::_build",
+        "tools\\fsoft-engine\\probe-graph-patch.py::main",
+        "tools\\fsoft-engine\\probe-graph-patch.py::parse_args"
+      ],
+      "adopted": {
+        "tools\\fsoft-engine\\probe-graph-timing.py::parse_args": "1:same_file",
+        "tools\\fsoft-engine\\probe-graph-patch.py::_build": "1:same_file",
+        "tools\\fsoft-engine\\probe-graph-patch.py::parse_args": "1:same_file"
+      },
       "up": [],
       "context": [],
       "refch": [],
@@ -76,661 +231,87 @@
       "children_added": [],
       "children_removed": [],
       "reclustered": false,
-      "page": "build-configuration"
+      "page": "fsoft-engine-tools"
     }
   },
-  "ownership": [],
-  "active": [
+  "ownership": [
     {
-      "leaf": "Build___Development_Infrastructure/build-configuration",
-      "page": "build-configuration",
-      "mode": "edit",
-      "order": 0
+      "component_id": "lib\\engine\\python\\fsoft_runtime.py::_signature",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
+      ],
+      "detail": "1 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "tools\\fsoft-engine\\probe-graph-patch.py::_build",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "fsoft-engine-tools"
+      ],
+      "detail": "1 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "tools\\fsoft-engine\\probe-graph-patch.py::parse_args",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "fsoft-engine-tools"
+      ],
+      "detail": "1 tracked components in file",
+      "deleted": false
+    },
+    {
+      "component_id": "tools\\fsoft-engine\\probe-graph-timing.py::parse_args",
+      "rule": "1:same_file",
+      "leaf_path": [
+        "Build___Development_Infrastructure",
+        "fsoft-engine-tools"
+      ],
+      "detail": "1 tracked components in file",
+      "deleted": false
     }
   ],
-  "write_sets": {
-    "build-configuration": [
-      "Build___Development_Infrastructure",
-      "Execution_Runtime___Vendored_Engine",
-      "build-configuration",
-      "codewiki-vendor",
-      "engine-contract-quality",
-      "engine-integrations",
-      "engine-python-runtime",
-      "engine-runner_native-pipeline",
-      "engine-runner_process-protocol",
-      "engine-state-manifest",
-      "fsoft-engine-tools",
-      "overview",
-      "plugin-orchestration"
-    ]
-  },
+  "active": [],
+  "write_sets": {},
   "fallback": {
-    "r_leaf": 0.06666666666666667,
+    "r_leaf": 0.13333333333333333,
     "r_tree": 0.0,
-    "n_active": 1,
+    "n_active": 2,
     "n_leaves": 15,
     "n_structural": 0,
     "tau_full": 0.5,
     "tau_tree": 0.3,
     "fired": false
   },
-  "verdicts": [
-    {
-      "page": "build-configuration",
-      "verdict": "patch",
-      "reason": "更新了 files 白名单清单（加入 locked-requirements.txt）、纠正第 2 点原「不在 files 列表」的错误描述，并把版本号从 0.18.5 更新为 0.20.6",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": true
-    },
-    {
-      "page": "Build___Development_Infrastructure",
-      "verdict": "no-op",
-      "reason": "仅概括子模块工件与正向枚举原则，未提及版本号或 locked-requirements.txt 是否被打包，仍准确",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "overview",
-      "verdict": "no-op",
-      "reason": "只泛述 files 白名单与 venv 流程，未涉及受影响的具体事实",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "Execution_Runtime___Vendored_Engine",
-      "verdict": "no-op",
-      "reason": "仅链接/泛指构建面，未涉及版本或打包清单",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "codewiki-vendor",
-      "verdict": "no-op",
-      "reason": "§8 只说明 bin/cw.exe 在 files 中，未提及受影响事实",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "engine-contract-quality",
-      "verdict": "no-op",
-      "reason": "仅引用 leaf 页面，未涉及版本或打包",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "engine-integrations",
-      "verdict": "no-op",
-      "reason": "仅引用相关页面，未涉及版本或打包",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "engine-python-runtime",
-      "verdict": "no-op",
-      "reason": "仅链接 build-configuration 与 fsoft-engine-tools，未涉及变更事实",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "engine-runner_native-pipeline",
-      "verdict": "no-op",
-      "reason": "未涉及版本号或 files 白名单",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "engine-runner_process-protocol",
-      "verdict": "no-op",
-      "reason": "未涉及版本号或 files 白名单",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "engine-state-manifest",
-      "verdict": "no-op",
-      "reason": "仅引用 fsoft-engine-tools 的路径归一，未涉及变更事实",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "fsoft-engine-tools",
-      "verdict": "no-op",
-      "reason": "只描述探针与路径归一工具，未涉及版本或打包清单",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    },
-    {
-      "page": "plugin-orchestration",
-      "verdict": "no-op",
-      "reason": "仅描述编排层，未涉及版本或 files 白名单",
-      "by_leaf": "build-configuration",
-      "changed_on_disk": false
-    }
-  ],
-  "pages_written": [
-    "build-configuration"
-  ],
+  "verdicts": [],
+  "pages_written": [],
   "pages_removed": [],
   "write_set_violations": [],
-  "stale_scan": {
-    "scanned": 22,
-    "pages_with_hits": {},
-    "fixed": []
-  },
-  "calls": [
-    {
-      "kind": "leaf_agent",
-      "target": "build-configuration",
-      "seconds": 263.48716163635254,
-      "usage": {
-        "input_tokens": 783339,
-        "output_tokens": 23362,
-        "cache_read_tokens": 574208,
-        "cache_write_tokens": 0,
-        "total_tokens": 806701,
-        "requests": 26
-      },
-      "error": null
-    },
-    {
-      "kind": "missing_pages",
-      "target": "-",
-      "seconds": 0.02151012420654297,
-      "usage": null,
-      "error": null
-    }
-  ],
+  "stale_scan": {},
+  "calls": [],
   "detector_notes": [],
   "errors": [],
-  "wall_seconds": 263.81,
+  "wall_seconds": 0.07,
   "usage_report": {
     "schema_version": 2,
     "scope": "this run only (modules resumed from disk cost nothing)",
     "currency": "USD",
-    "cost_status": "unknown",
-    "incomplete": false,
+    "cost_status": "complete",
+    "incomplete": true,
     "unknown_usage_calls": 0,
-    "n_calls": 26,
+    "n_calls": 0,
     "totals": {
-      "input_tokens": 783339,
-      "output_tokens": 23362,
-      "cache_read_tokens": 574208,
-      "cache_write_tokens": 0,
-      "requests": 26,
-      "total_tokens": 806701
+      "cost_usd": 0.0
     },
-    "by_phase": {
-      "update": {
-        "calls": 26,
-        "input_tokens": 783339,
-        "output_tokens": 23362,
-        "cache_read_tokens": 574208,
-        "cache_write_tokens": 0,
-        "requests": 26,
-        "total_tokens": 806701,
-        "unpriced_calls": 26
-      }
-    },
-    "by_model": {
-      "hy4-flash-free": {
-        "calls": 26,
-        "input_tokens": 783339,
-        "output_tokens": 23362,
-        "cache_read_tokens": 574208,
-        "cache_write_tokens": 0,
-        "requests": 26,
-        "total_tokens": 806701,
-        "unpriced_calls": 26
-      }
-    },
-    "unpriced_models": [
-      "hy4-flash-free"
-    ],
-    "calls": [
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 10.66,
-        "input_tokens": 9560,
-        "output_tokens": 1420,
-        "cache_read_tokens": 0,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 10980,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 4.06,
-        "input_tokens": 17078,
-        "output_tokens": 189,
-        "cache_read_tokens": 9472,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 17267,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 9.92,
-        "input_tokens": 34443,
-        "output_tokens": 210,
-        "cache_read_tokens": 9728,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 34653,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 8.88,
-        "input_tokens": 34206,
-        "output_tokens": 1094,
-        "cache_read_tokens": 10240,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 35300,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 12.42,
-        "input_tokens": 20035,
-        "output_tokens": 2116,
-        "cache_read_tokens": 10240,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 22151,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 8.88,
-        "input_tokens": 20802,
-        "output_tokens": 1116,
-        "cache_read_tokens": 12288,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 21918,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 7.84,
-        "input_tokens": 21459,
-        "output_tokens": 710,
-        "cache_read_tokens": 12800,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 22169,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 6.88,
-        "input_tokens": 24210,
-        "output_tokens": 282,
-        "cache_read_tokens": 21248,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 24492,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 12.22,
-        "input_tokens": 24701,
-        "output_tokens": 1885,
-        "cache_read_tokens": 13056,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 26586,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 10.08,
-        "input_tokens": 26110,
-        "output_tokens": 1439,
-        "cache_read_tokens": 16384,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 27549,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 12.33,
-        "input_tokens": 26478,
-        "output_tokens": 2035,
-        "cache_read_tokens": 17408,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 28513,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 11.56,
-        "input_tokens": 29011,
-        "output_tokens": 2099,
-        "cache_read_tokens": 26368,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 31110,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 8.11,
-        "input_tokens": 29495,
-        "output_tokens": 71,
-        "cache_read_tokens": 17408,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 29566,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 11.83,
-        "input_tokens": 29377,
-        "output_tokens": 1966,
-        "cache_read_tokens": 17408,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 31343,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 11.78,
-        "input_tokens": 32126,
-        "output_tokens": 1790,
-        "cache_read_tokens": 29184,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 33916,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 5.91,
-        "input_tokens": 33865,
-        "output_tokens": 626,
-        "cache_read_tokens": 20480,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 34491,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 6.69,
-        "input_tokens": 34820,
-        "output_tokens": 49,
-        "cache_read_tokens": 33792,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 34869,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 4.72,
-        "input_tokens": 35300,
-        "output_tokens": 161,
-        "cache_read_tokens": 34816,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 35461,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 4.0,
-        "input_tokens": 35529,
-        "output_tokens": 232,
-        "cache_read_tokens": 35072,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 35761,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 4.03,
-        "input_tokens": 36063,
-        "output_tokens": 123,
-        "cache_read_tokens": 35328,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 36186,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 5.17,
-        "input_tokens": 36449,
-        "output_tokens": 68,
-        "cache_read_tokens": 35840,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 36517,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 5.31,
-        "input_tokens": 36855,
-        "output_tokens": 186,
-        "cache_read_tokens": 36352,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 37041,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 7.74,
-        "input_tokens": 38216,
-        "output_tokens": 622,
-        "cache_read_tokens": 36608,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 38838,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 6.88,
-        "input_tokens": 38256,
-        "output_tokens": 678,
-        "cache_read_tokens": 22272,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 38934,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 6.95,
-        "input_tokens": 38038,
-        "output_tokens": 447,
-        "cache_read_tokens": 22528,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 38485,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      },
-      {
-        "phase": "update",
-        "kind": "update_agent",
-        "target": "build-configuration",
-        "model": "hy4-flash-free",
-        "seconds": 12.56,
-        "input_tokens": 40857,
-        "output_tokens": 1748,
-        "cache_read_tokens": 37888,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 42605,
-        "usage_reported": true,
-        "provider": "openai-compatible",
-        "requested_model": "hy4-flash-free",
-        "cost_source": "unknown"
-      }
-    ]
+    "by_phase": {},
+    "by_model": {},
+    "unpriced_models": [],
+    "calls": []
   },
-  "run_id": "4aa6cf56-04ab-42ef-a9be-5ba02874ae08"
+  "run_id": "0bba1876-d3b3-4573-96df-4b99098277ea"
 }

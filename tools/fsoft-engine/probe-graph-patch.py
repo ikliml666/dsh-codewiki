@@ -44,11 +44,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--fsoft-src", required=True, help="FSoft 源码根目录（其下应有 codewiki/ 包）")
     p.add_argument("--repo", default=".", help="被分析的仓库（默认当前目录）")
     p.add_argument("--out", default=None, help="工作目录（默认系统临时目录下的随机目录）")
-    p.add_argument("--json", action="store_true", help="只打印 JSON（默认也打印 JSON，此参数保留给未来）")
     return p.parse_args(argv)
 
 
-def _build(repo: str, out_root: str, fsoft_src: str, tag: str) -> dict:
+def _build(repo: str, out_root: str, tag: str) -> dict:
     """在指定的 fsoft 源码树上构建一次依赖图，返回可比对的快照。"""
     from codewiki.src.config import Config
     from codewiki.src.be.dependency_analyzer import DependencyGraphBuilder
@@ -124,16 +123,23 @@ def main(argv: list[str] | None = None) -> int:
     result: dict = {"ok": False, "checks": {}, "fsoft_src": fsoft_src, "repo": repo, "out": out_root}
     try:
         # 基线：不装补丁，直接在未修改的分析器上跑一遍。
-        baseline = _build(repo, out_root, fsoft_src, "baseline")
+        baseline = _build(repo, out_root, "baseline")
 
         # 装补丁后在同一进程里再跑一遍。补丁只替换方法实现、不改任何状态，
         # 所以两次构建之间不需要重开进程；tree-sitter 的解析器缓存与实例无关。
-        from graph_runtime import install as install_graph_runtime
+        from graph_runtime import PATCH_NAMES, install as install_graph_runtime
 
-        installed = install_graph_runtime()
-        result["checks"]["C5_patch_installed"] = installed
+        # C5 逐条断言：每条补丁各自装上才算过。早先这里断言的是 install() 的布尔返回，
+        # 而它「至少装上一条」就算 True——某一条因上游改名被跳过时探针照旧全绿，
+        # 正好漏掉「优化悄悄失效」这种最难察觉的情形。
+        status = install_graph_runtime()
+        result["patches"] = status
+        result["checks"]["C5_patch_installed"] = all(status.get(name) for name in PATCH_NAMES)
+        missing_patches = [name for name in PATCH_NAMES if not status.get(name)]
+        if missing_patches:
+            result["missing_patches"] = missing_patches
 
-        patched = _build(repo, out_root, fsoft_src, "patched")
+        patched = _build(repo, out_root, "patched")
 
         base_snap = baseline["snapshot"]
         patched_snap = patched["snapshot"]
