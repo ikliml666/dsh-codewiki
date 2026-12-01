@@ -153,12 +153,16 @@ def _scala(n: int) -> tuple[str, str]:
 
 
 def _ruby(n: int) -> tuple[str, str]:
-    body = "\n".join(["    @w.poke"] * n)
+    # 必须是**局部变量** `w`，不能是实例变量 `@w`。
+    # 上游 ruby.py:758 只在 receiver.type == "identifier" 时调 _receiver_class；
+    # 实例变量走的是另一条分支，根本不会进那个逐层 DFS 的热点。用 @w 量出来的是
+    # 一条与热点无关的曲线（k≈1.18），会把 Ruby 误判成「线性、无此问题」。
+    body = "\n".join(["    w.poke"] * n)
     return (
         "class Widget\n  def poke; end\nend\n"
         "class Holder\n"
-        "  def initialize\n    @w = Widget.new\n  end\n"
         "  def run\n"
+        "    w = Widget.new\n"
         f"{body}\n"
         "  end\n"
         "end\n",
@@ -229,22 +233,38 @@ def _c(n: int) -> tuple[str, str]:
     )
 
 
-# 语言 -> (工厂, 该语言分析器的入口函数名)
+# 语言 -> (工厂, (模块名, 入口函数名), (分析器类名, 热点方法名) 或 None)。
+#
+# 第三个元素是**这条曲线到底在量什么**的保证：热点方法是按调用点重复做同一份工作的
+# 那一个（见 docs/graph-scan-hotspots.md）。脚本会先包一层计数器跑一次，确认它真的被
+# 调用到——否则这条曲线量的是别的东西，k 值没有意义。Ruby 就是这么被判错的：用实例
+# 变量 @w 构造用例时 _receiver_class 一次都不会被调用，量出来的是一条无关的浅曲线。
 LANGS = {
-    "js": (_js, ("javascript", "analyze_javascript_file_treesitter")),
-    "ts": (_ts, ("typescript", "analyze_typescript_file_treesitter")),
-    "rust": (_rust, ("rust", "analyze_rust_file")),
-    "java": (_java, ("java", "analyze_java_file")),
-    "kotlin": (_kotlin, ("kotlin", "analyze_kotlin_file")),
-    "csharp": (_csharp, ("csharp", "analyze_csharp_file")),
-    "cpp": (_cpp, ("cpp", "analyze_cpp_file")),
-    "scala": (_scala, ("scala", "analyze_scala_file")),
-    "ruby": (_ruby, ("ruby", "analyze_ruby_file")),
-    "go": (_go, ("go", "analyze_go_file")),
-    "dart": (_dart, ("dart", "analyze_dart_file")),
-    "zig": (_zig, ("zig", "analyze_zig_file")),
-    "php": (_php, ("php", "analyze_php_file")),
-    "c": (_c, ("c", "analyze_c_file")),
+    "js": (_js, ("javascript", "analyze_javascript_file_treesitter"),
+           ("TreeSitterJSAnalyzer", "_find_new_initializer")),
+    "ts": (_ts, ("typescript", "analyze_typescript_file_treesitter"),
+           ("TreeSitterTSAnalyzer", "_find_declared_type")),
+    "rust": (_rust, ("rust", "analyze_rust_file"),
+             ("TreeSitterRustAnalyzer", "_struct_field_type")),
+    "java": (_java, ("java", "analyze_java_file"),
+             ("TreeSitterJavaAnalyzer", "_find_variable_type")),
+    "kotlin": (_kotlin, ("kotlin", "analyze_kotlin_file"),
+               ("TreeSitterKotlinAnalyzer", "_find_variable_type")),
+    "csharp": (_csharp, ("csharp", "analyze_csharp_file"),
+               ("TreeSitterCSharpAnalyzer", "_find_variable_type")),
+    "cpp": (_cpp, ("cpp", "analyze_cpp_file"),
+            ("TreeSitterCppAnalyzer", "_find_variable_type")),
+    "scala": (_scala, ("scala", "analyze_scala_file"),
+              ("TreeSitterScalaAnalyzer", "_find_variable_type")),
+    "ruby": (_ruby, ("ruby", "analyze_ruby_file"),
+             ("TreeSitterRubyAnalyzer", "_receiver_class")),
+    # 下面五种实测线性，没有「按调用点重做」的热点方法，所以第三个元素是 None：
+    # 它们的曲线量的是整份文件的解析成本，k<1 说明确实没有超线性项。
+    "go": (_go, ("go", "analyze_go_file"), None),
+    "dart": (_dart, ("dart", "analyze_dart_file"), None),
+    "zig": (_zig, ("zig", "analyze_zig_file"), None),
+    "php": (_php, ("php", "analyze_php_file"), None),
+    "c": (_c, ("c", "analyze_c_file"), None),
 }
 
 
@@ -269,7 +289,7 @@ def main(argv: list[str]) -> int:
     results = {}
     try:
         for lang in targets:
-            factory, (module_name, func_name) = LANGS[lang]
+            factory, (module_name, func_name), hotspot = LANGS[lang]
             module = importlib.import_module(
                 f"codewiki.src.be.dependency_analyzer.analyzers.{module_name}"
             )
@@ -277,6 +297,37 @@ def main(argv: list[str]) -> int:
             if analyze is None:
                 results[lang] = {"error": f"{module_name}.{func_name} 不存在"}
                 continue
+
+            # 先确认用例真的打到了热点方法。打不到就报错而不是悄悄给个 k——把一个
+            # 与热点无关的数字当成「这门语言没问题」是最坏的结论形态。
+            hits = 0
+            hotspot_label = "（无热点方法，量整文件解析）"
+            if hotspot is not None:
+                cls_name, method_name = hotspot
+                cls = getattr(module, cls_name, None)
+                original = getattr(cls, method_name, None) if cls is not None else None
+                if original is None:
+                    results[lang] = {"error": f"{cls_name}.{method_name} 不存在（锚点漂移）"}
+                    continue
+                hotspot_label = f"{cls_name}.{method_name}"
+
+                def _counting(self, *a, __o=original, **kw):
+                    nonlocal hits
+                    hits += 1
+                    return __o(self, *a, **kw)
+
+                setattr(cls, method_name, _counting)
+                try:
+                    probe_source, probe_name = factory(SIZES[0])
+                    analyze(probe_name, probe_source, ".")
+                finally:
+                    setattr(cls, method_name, original)
+                if hits == 0:
+                    results[lang] = {
+                        "error": f"用例没有触发 {hotspot_label}（0 次调用）——这条曲线量的不是热点",
+                    }
+                    continue
+
             row = []
             for n in SIZES:
                 source, filename = factory(n)
@@ -285,7 +336,13 @@ def main(argv: list[str]) -> int:
                 row.append(round((time.time() - started) * 1000, 1))
             growth = row[-1] / row[0] if row[0] else None
             exponent = round(math.log(growth) / math.log(SIZES[-1] / SIZES[0]), 2) if growth else None
-            results[lang] = {"ms": row, "size_points": list(SIZES), "exponent": exponent}
+            results[lang] = {
+                "ms": row,
+                "size_points": list(SIZES),
+                "exponent": exponent,
+                "hotspot": hotspot_label,
+                "hotspot_hits_at_100": hits,
+            }
     except Exception as exc:  # noqa: BLE001 — 测量脚本要把现场带出去
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}",
                           "traceback": traceback.format_exc()}, ensure_ascii=False, indent=2))
@@ -295,15 +352,24 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"ok": True, "results": results}, ensure_ascii=False, indent=2))
         return 0
 
-    print(f"{'语言':<8} {SIZES[0]:>7} {SIZES[1]:>8} {SIZES[2]:>10}   k")
+    print(f"{'语言':<8} {SIZES[0]:>7} {SIZES[1]:>8} {SIZES[2]:>10}   k    热点命中  热点方法")
+    failed = 0
     for lang, data in sorted(results.items(), key=lambda kv: -(kv[1].get("exponent") or 0)):
         if "error" in data:
-            print(f"{lang:<8} {data['error']}")
+            failed += 1
+            print(f"{lang:<8} 错误：{data['error']}")
             continue
         a, b, c = data["ms"]
-        print(f"{lang:<8} {a:>7} {b:>8} {c:>10}   {data['exponent']}")
+        hits = data.get("hotspot_hits_at_100")
+        hit_text = "—" if hits is None else str(hits)
+        print(
+            f"{lang:<8} {a:>7} {b:>8} {c:>10}   {data['exponent']:>4}  {hit_text:>8}  {data.get('hotspot', '')}"
+        )
     print()
     print("k <= 1.0 线性；k > 1.2 超线性（存在按调用点重做的重复工作）")
+    if failed:
+        print(f"\n{failed} 门语言没量出来（见上面的错误行）——这些行的缺省不是「线性」。")
+        return 1
     return 0
 
 
