@@ -3,12 +3,12 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "f473472ab11a2793eb6460c119f07d1ee9b23f4f",
-    "headCommit": "20e8982645da2bc9c92db4307c17c601b6394a3c"
+    "headCommit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "f473472ab11a2793eb6460c119f07d1ee9b23f4f",
-    "headCommit": "20e8982645da2bc9c92db4307c17c601b6394a3c",
+    "headCommit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8",
     "committed": [
       "CHANGELOG.md",
       "docs/fsoft-native-engine.md",
@@ -30,12 +30,11 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "incremental",
+  "updateOutcome": "no_change",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 fa93950 与本次 cw 基线 f473472 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4ujrfr-2-native（31 个文件）"
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4ulwtl-3-native（31 个文件）"
   ],
-  "updatedAt": "2026-12-01T15:23:30.747Z"
+  "updatedAt": "2026-12-01T15:25:08.117Z"
 }
