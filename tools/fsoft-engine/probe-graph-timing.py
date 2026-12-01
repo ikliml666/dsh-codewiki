@@ -72,8 +72,9 @@ def main(argv: list[str] | None = None) -> int:
             install_graph_runtime()
 
         if args.per_language:
-            # 只在需要时挂每文件计时：包装 _analyze_code_file 会改变热点形态，
-            # 全局耗时必须以未包装的那次为准。
+            # 每文件计时靠包一层 _analyze_code_file。这层包装挂在全局测量路径上，
+            # 所以 --per-language 下的 `seconds` 含每文件一次 perf_counter 调用的开销
+            # （量级是微秒，相对整体可忽略，但不是零）；要量纯净的全局耗时不要带这个开关。
             from codewiki.src.be.dependency_analyzer.analysis import call_graph_analyzer as cga
 
             original = cga.CallGraphAnalyzer._analyze_code_file

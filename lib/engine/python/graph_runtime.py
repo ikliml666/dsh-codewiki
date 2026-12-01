@@ -4,8 +4,8 @@
 
 ``env → graph → cluster → articles → …`` 里 graph 段（FSoft 的
 `DependencyGraphBuilder.build_dependency_graph`）是整条流水线里唯一**纯静态、
-不需要模型**的一环，但它在本仓库实测要 70–83 秒，占掉准备阶段的大头。实测（42 个源
-文件，25 个 .js 共 836 KB）两次剖析定位到两个纯重复计算：
+不需要模型**的一环，但它在本仓库实测要 70 余秒，占掉准备阶段的大头。实测（本仓 23 个
+.js 共 504 KB）两次剖析定位到重复计算：
 
 1. **每取一个节点文本，就把整个文件重新编码一次**
    `analyzers/javascript.py:821-824`（`typescript.py:1193-1196` 原样同构）:
@@ -28,7 +28,9 @@
 3. **每个 `self.field.method()` 都从文件根扫一遍 AST 找 struct**
    `rust.py:733-766`：`_find_self_field_type` 对每个字段调用点把 root 交给
    `_struct_field_type`，后者从根开始整树 DFS 找 `struct_item`。合成用例上
-   100/400/1600 次调用耗时 47.75/781.35/15045.63 ms，是各语言里增长最快的一处。
+   100/400/1600 次调用实测 28–32 / 697–727 / 13122–14247 ms（三次运行区间），
+   是各语言里增长最快的一处。
+   全语言实测数据见 docs/graph-scan-hotspots.md。
    `_struct_field_type` 的答案只由 (owner, field_name) 决定、与调用点位置无关，
    因此按这两项记忆化即可。
 
@@ -45,7 +47,7 @@
 收益上限约 1.8%。为一个 1.8% 的上限去复制上游函数体，换来的是「上游一改就静默走偏」
 的维护风险，不划算。
 
-上游同源修复已提 PR：https://github.com/FSoft-AI4Code/CodeWiki/pull/168
+上游同源修复已提 PR：https://github.com/FSoft-AI4Code/CodeWiki/pull/169
 （四个文件、24 条测试、三个真实仓库上依赖图逐项相同）。上游合入后，本模块的
 各条补丁会因为锚点消失而自动跳过，不需要人工摘除。
 
@@ -62,8 +64,11 @@
 
 Rust 那条在 Rust 占比低时贡献很小，但在 Rust 密集仓库上是增长最快的一处（见上）。
 
-本仓库全装后 67.46 s → 1.26 s（53.5×）；`dependsOn` 集合指纹在补丁前后完全相同。
+本仓库全装后 73.87 s → 1.41 s（52.4×）；`dependsOn` 集合指纹在补丁前后完全相同。
 三个仓库的产物指纹均与未打补丁时一致（C1–C4 逐项相同）。
+
+绝对耗时随本仓源码增长而漂移（每轮文档/代码变动都会改变被分析的文件集），所以判断收益
+看比值与指纹，不要跨轮次比较绝对值。
 
 ## 为什么写在插件里而不是改上游
 
@@ -71,8 +76,8 @@ Rust 那条在 Rust 占比低时贡献很小，但在 Rust 密集仓库上是增
 git 跟踪（改它等于改本机现场，重跑 `tools/fsoft-engine/setup-env.sh` 就丢）。所以
 修复走运行期替换层——与 `channel_breaker.py`（模型通道熔断）、
 `full_parallel_runtime.py`（模块并行）同一套模式，安装点在 `entry.py` 建 adapter
-之前。上游同源修复已提 PR（FSoft-AI4Code/CodeWiki#168），落地后本模块的各条补丁
-会因锚点消失而自动跳过。
+之前。上游同源修复已提 PR（FSoft-AI4Code/CodeWiki#169，前身 #168 因本层一条空转补丁
+已撤回），落地后本模块的各条补丁会因锚点消失而自动跳过。
 
 ## 与 channel_breaker 相反的失败姿态
 
@@ -81,11 +86,39 @@ git 跟踪（改它等于改本机现场，重跑 `tools/fsoft-engine/setup-env.
 记一条 warning 并跳过该条补丁。把「优化没生效」升级成「编译失败」是拿正确性陪葬
 性能，方向反了。
 
+## 光「吞掉异常」不够：必须自愈，而不是把异常留给上游
+
+这条是踩出来的，值得单独写：**运行期**抛出异常时，光在补丁里吞掉是不够的，也绝
+不能让它漏出去。
+
+上游的逐文件入口是宽泛的 `except Exception: return [], []`
+（`javascript.py:858-860` 等）。补丁闭包依赖上游的内部方法（`_find_child_by_type`、
+`_get_node_text`、`children`），上游给这些方法加一个参数就是一次签名漂移；此时补丁
+抛出的 `TypeError` 会被上游**吞成空结果**，该文件的组件与调用关系静默消失——
+
+    实测：给 _find_child_by_type 加一个 keyword-only 参数
+          analyze_javascript_file_treesitter 由 4 nodes / 4 rels 变成 0 / 0
+
+这不是「变慢」，是「图少了一块」，而模块划分与文章生成全都建立在这张图上。所以
+每个补丁都过一层 `_self_healing`：补丁抛任何异常 → 记 warning、把类属性恢复成原
+实现（后续文件不再走补丁）、当场用原实现重跑这一次。结果与未打补丁完全一致，
+只是这一处变慢。
+
+同理，`install()` 里对分析器模块的 import 与属性访问也必须守住——类被改名时抛的
+`AttributeError` 若穿到 `entry.py` 的宽泛 `except`，会把「一条补丁没装上」升级成
+「整轮编译失败」。
+
 ## 为什么不用多进程
 
-在重复计算删完之后本仓库 graph 只要 1.3 s，多进程的收益≈0，代价却是 Windows
+在重复计算删完之后本仓库 graph 只要 1.4 s，多进程的收益≈0，代价却是 Windows
 spawn 启动、pydantic Node 序列化、以及 tree-sitter parser 不能跨进程共享。先删重复
 再谈并行，顺序不能反。
+
+判定的依据不是"想想就觉得没必要"，而是：本仓 graph 段现在 1.44 s，其中纯 Python 的
+AST 遍历已被压到最低；多进程要付的是**每个文件一次往返序列化**（pydantic Node 有
+十余个字段），按 42 个文件、单次序列化 1 ms 量级算，光调度开销就接近或超过剩余的
+遍历时间，而且 tree-sitter 的 parser 与 Node 包装对象都不能跨进程共享，每个进程
+要重新解析一遍——那等于把已经删掉的重复计算换了个地方重新做。
 """
 from __future__ import annotations
 
@@ -93,12 +126,13 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ADAPTER_VERSION", "install", "PATCH_NAMES"]
-
-ADAPTER_VERSION = 2
+__all__ = ["install", "PATCH_NAMES"]
 
 # 逐条补丁的稳定标识。探针要按名字逐个断言「这一条装上了」，所以名字属于契约，
 # 改名字等于改探针的判据。
+#
+# 本模块不像 fsoft_runtime 那样落盘续跑状态，没有"用哪个版本的适配器写的"这类
+# 历史包袱，所以不需要 ADAPTER_VERSION——照抄那套模式会留下一个无人读取的常量。
 PATCH_NAMES = (
     "js-text",
     "ts-text",
@@ -111,12 +145,64 @@ _INSTALLED = False
 _STATUS: dict = {}
 
 
+def _self_healing(owner, attr: str, patched, original, name: str):
+    """包一层「补丁自己炸了就退回原实现，并把补丁永久摘掉」。
+
+    ## 为什么必须有这一层
+
+    上游的逐文件入口是宽泛的 `except Exception: return [], []`
+    （`javascript.py:858-860`、`typescript.py` 同构）。补丁闭包一旦在**运行期**抛出
+    ——它的代码引用了上游的 `self._find_child_by_type` / `self._get_node_text` 等
+    内部方法，上游给这些方法加个参数就是一次签名漂移——异常会被上游吞掉，该文件的
+    组件与调用关系**静默消失**：`analyze_javascript_file_treesitter` 返回 0 nodes /
+    0 rels，整份文件从依赖图里蒸发。实测复现：给 `_find_child_by_type` 加一个
+    keyword-only 参数后，返回 4/4 变成 0/0。
+
+    这比「优化没生效」严重得多：它不会报错，只会让图少掉一部分，而下游的模块划分、
+    文章生成全都基于这张图。所以本模块的失败姿态必须是「补丁自己退场，分析按原样
+    跑完」，而不是把异常漏给上游的 except。
+
+    ## 行为
+
+    补丁抛异常时：记一条 warning（说明是哪个补丁、什么异常），把类属性恢复成
+    `original`（后续文件不再走补丁），然后用 `original` 重跑这一次——返回值
+    与未打补丁时完全一致。如果 `original` 自己也抛，就正常向上抛（此时是上游
+    自身的问题，与补丁无关）。
+    """
+
+    def guarded(*args, **kwargs):
+        try:
+            return patched(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 — 必须捕获全部：放过任何一类都会被上游吞成丢图
+            logger.warning(
+                "dsh: %s 在运行期出错（%s: %s），已摘除该补丁并按原实现继续；这一处会变慢但结果正确",
+                name,
+                type(exc).__name__,
+                exc,
+            )
+            setattr(owner, attr, original)
+            return original(*args, **kwargs)
+
+    # 把原补丁身上的 __dsh_* 标记原样搬到这层 wrapper 上。
+    # 漏掉这一步的后果是真实的：各补丁的幂等检查用 `getattr(original, "__dsh_utf8_cache__")`
+    # 判断「这条装过了吗」，而 install() 之后类属性指向的是**这层 wrapper**——标记不在它
+    # 身上，判据就永远为假，重复 install() 会一层层往上叠包装（实测 3 次调用叠 3 层，
+    # 每层多一次函数调用与一次异常捕获）。
+    for attr_name, value in vars(patched).items():
+        if attr_name.startswith("__dsh_"):
+            setattr(guarded, attr_name, value)
+    guarded.__dsh_self_healing__ = True
+    guarded.__wrapped__ = original
+    return guarded
+
+
 def _scope_key(node):
     """把一个 scope 节点折成可哈希的键。
 
     不能用 `id(node)`：tree-sitter 的 Node 是底层树的一层包装，`children` 每次访问
     都可能产出新包装对象，id 不稳定。`(type, start_byte, end_byte)` 在同一棵树内
-    唯一且稳定，实测（见模块 docstring 的哈希对比）产物与未打补丁时逐项一致。
+    唯一且稳定，产物与未打补丁时逐项一致（由 test-graph-runtime.py 与
+    probe-graph-patch.py 的 C1–C4 判据共同保证）。
     """
     return (node.type, node.start_byte, node.end_byte)
 
@@ -143,8 +229,9 @@ def _patch_node_text(analyzer_cls, label: str) -> bool:
         return cached[1][node.start_byte : node.end_byte].decode("utf8")
 
     _get_node_text.__dsh_utf8_cache__ = True
-    _get_node_text.__wrapped__ = original
-    analyzer_cls._get_node_text = _get_node_text
+    analyzer_cls._get_node_text = _self_healing(
+        analyzer_cls, "_get_node_text", _get_node_text, original, f"{label} 文本预编码"
+    )
     return True
 
 
@@ -232,34 +319,29 @@ def _ts_declared_visit(analyzer):
     return visit
 
 
-def _patch_js_receiver_lookup(js_module) -> bool:
+def _patch_js_receiver_lookup(js_cls) -> bool:
     """给 JS 的 `_find_new_initializer` 加「按 scope 记忆化」。"""
-    return _patch_scope_table(
-        js_module, "TreeSitterJSAnalyzer", "_find_new_initializer", _js_receiver_visit
-    )
+    return _patch_scope_table(js_cls, "_find_new_initializer", _js_receiver_visit)
 
 
-def _patch_ts_declared_type(ts_module) -> bool:
+def _patch_ts_declared_type(ts_cls) -> bool:
     """给 TS 的 `_find_declared_type` 加「按 scope 记忆化」。"""
-    return _patch_scope_table(
-        ts_module, "TreeSitterTSAnalyzer", "_find_declared_type", _ts_declared_visit
-    )
+    return _patch_scope_table(ts_cls, "_find_declared_type", _ts_declared_visit)
 
 
-def _patch_rust_struct_fields(rust_module) -> bool:
+def _patch_rust_struct_fields(cls) -> bool:
     """给 Rust 的 `_struct_field_type` 加「按 (owner, field) 记忆化」。
 
     上游 `rust.py:733-766`：每个 `self.field.method()` 调用都从**文件根** DFS
     整棵 AST 找 `struct_item`，再扫它的字段。复杂度 O(调用数 × 文件 AST 大小)——
-    子代理在 100/400/1600 次调用的合成用例上实测 47.75 / 781.35 / 15045.63 ms，
-    是全部语言里增长最快的一处。
+    100/400/1600 次调用的合成用例上实测 28–32 / 697–727 / 13122–14247 ms，
+    是全部语言里增长最快的一处（见 docs/graph-scan-hotspots.md）。
 
     `_struct_field_type` 的返回值只由 (owner, field_name) 决定，与调用点在文件里的
     位置无关（它遍历的是整棵树，不带任何位置上下文），所以按这两项缓存即可。
     缓存挂在分析器实例上——实例与文件一一对应（`_analyze` 每次 new 一个）。
     """
-    cls = getattr(rust_module, "TreeSitterRustAnalyzer", None)
-    if cls is None or not hasattr(cls, "_struct_field_type"):
+    if not hasattr(cls, "_struct_field_type"):
         logger.warning("dsh: 上游 Rust 分析器结构已变，跳过 struct 字段索引补丁")
         return False
     original = cls._struct_field_type
@@ -281,35 +363,44 @@ def _patch_rust_struct_fields(rust_module) -> bool:
         return value
 
     _struct_field_type.__dsh_field_cache__ = True
-    _struct_field_type.__wrapped__ = original
-    cls._struct_field_type = _struct_field_type
+    cls._struct_field_type = _self_healing(
+        cls, "_struct_field_type", _struct_field_type, original, "Rust struct 字段索引"
+    )
     return True
 
 
-def _guarded(patch_fn, module, *extra):
+def _guarded_install(patch_fn, module, class_name: str, *args) -> bool:
     """把「补丁函数可能抛」收敛成「这一条没装上」。
 
-    补丁函数本身已经处理了「方法不存在」的情形（返回 False），但模块里连分析器类都
-    不存在时会抛 AttributeError，上游改名也会。这个模块装不上只是慢，不该把编译打挂。
+    补丁函数本身已经处理了「方法不存在」的情形（返回 False），但模块里连分析器**类**
+    都不存在时会抛 AttributeError，上游改名也会。这个模块装不上只是慢，不该把编译打挂。
+
+    参数是显式的：`class_name` 一定是要从 module 上取的类名，`*args` 一定原样转给
+    patch_fn。早先的版本用 `*extra` + `isinstance(extra[0], str)` 猜哪个参数是类名，
+    一旦猜错就把 module 本身当成目标对象、AttributeError 被吞成「跳过」——一个静默
+    失效的入口。
     """
     try:
-        target = getattr(module, extra[0]) if extra and isinstance(extra[0], str) else module
-        rest = extra[1:] if extra and isinstance(extra[0], str) else extra
-        return bool(patch_fn(target, *rest))
+        target = getattr(module, class_name)
+    except AttributeError as exc:
+        logger.warning("dsh: graph 扫描补丁跳过（%s 里没有 %s）", module.__name__, class_name)
+        return False
+    try:
+        return bool(patch_fn(target, *args))
     except (AttributeError, ImportError) as exc:
-        logger.warning("dsh: graph 扫描补丁跳过（锚点缺失：%s）", exc)
+        logger.warning("dsh: graph 扫描补丁跳过（%s 锚点缺失：%s）", class_name, exc)
         return False
 
 
-def _patch_scope_table(module, cls_name: str, method_name: str, visit_factory) -> bool:
+def _patch_scope_table(cls, method_name: str, visit_factory) -> bool:
     """把「按 scope 记忆化」这套同构逻辑装到某个分析器类上。
 
     JS 的 `_find_new_initializer` 与 TS 的 `_find_declared_type` 是同一个形状：对每个
     调用点、沿每个祖先 scope 各做一次全子树 DFS。两者只有 `visit`（怎么从节点里取出
     (名字, 类型)）不同，其余逐行相同，所以表构建与缓存安装只写一份。
     """
-    cls = getattr(module, cls_name, None)
-    original = getattr(cls, method_name, None) if cls is not None else None
+    cls_name = cls.__name__
+    original = getattr(cls, method_name, None)
     if original is None:
         logger.warning("dsh: 上游 %s.%s 已变，跳过作用域索引补丁", cls_name, method_name)
         return False
@@ -331,8 +422,11 @@ def _patch_scope_table(module, cls_name: str, method_name: str, visit_factory) -
         return table.get(identifier)
 
     _patched.__dsh_scope_index__ = True
-    _patched.__wrapped__ = original
-    setattr(cls, method_name, _patched)
+    setattr(
+        cls,
+        method_name,
+        _self_healing(cls, method_name, _patched, original, f"{cls_name}.{method_name} 作用域索引"),
+    )
     return True
 
 
@@ -360,11 +454,18 @@ def install() -> dict:
         return {}
 
     status = {
-        "js-text": _guarded(_patch_node_text, javascript, "TreeSitterJSAnalyzer", "JS 分析器"),
-        "ts-text": _guarded(_patch_node_text, typescript, "TreeSitterTSAnalyzer", "TS 分析器"),
-        "js-receiver": _guarded(_patch_js_receiver_lookup, javascript),
-        "ts-declared-type": _guarded(_patch_ts_declared_type, typescript),
-        "rust-struct-fields": _guarded(_patch_rust_struct_fields, rust),
+        "js-text": _guarded_install(_patch_node_text, javascript, "TreeSitterJSAnalyzer", "JS 分析器"),
+        "ts-text": _guarded_install(_patch_node_text, typescript, "TreeSitterTSAnalyzer", "TS 分析器"),
+        # 这两条补丁自己从 module 上取类（要同时改类和方法），类名以参数形式交给它。
+        "js-receiver": _guarded_install(
+            _patch_js_receiver_lookup, javascript, "TreeSitterJSAnalyzer"
+        ),
+        "ts-declared-type": _guarded_install(
+            _patch_ts_declared_type, typescript, "TreeSitterTSAnalyzer"
+        ),
+        "rust-struct-fields": _guarded_install(
+            _patch_rust_struct_fields, rust, "TreeSitterRustAnalyzer"
+        ),
     }
 
     installed = [name for name, ok in status.items() if ok]

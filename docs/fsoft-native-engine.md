@@ -324,9 +324,9 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 | `codewiki/src/be/dependency_analyzer/analysis/repo_analyzer.py:290-291/370-403` | `user_exclude_patterns` 合并、`_matches_any` 支持目录整段匹配 | 排除写成 `.codewiki` 但只按文件名匹配，挡不住子树 |
 | `codewiki/cli/adapters/doc_generator.py:487-518` | `_last_update_record` 的 `outcome`（`incremental`/`no_change`/`full_fallback`）与 `pages_written`/`pages_removed` | 增量决议与孤儿页判定全部失准 |
 
-以下五个锚点由 `lib/engine/python/graph_runtime.py` 的运行期补丁依赖。这类失效**不会**报错，
-只会让 graph 段退回原速——所以每次升级后跑一次 `tools/fsoft-engine/test-graph-runtime.py`，
-它的第 2 节会逐条报告哪个锚点没对上：
+以下锚点由 `lib/engine/python/graph_runtime.py` 的运行期补丁依赖（最后一行为上游 PR 的改动，
+本层未实现，仅登记备查）。这类失效**不会**报错，只会让 graph 段退回原速——所以每次升级后
+跑一次 `tools/fsoft-engine/test-graph-runtime.py`，它的第 2 节会逐条报告哪个锚点没对上：
 
 | 上游位置 | 补丁做什么 | 破了会怎样 |
 | --- | --- | --- |
