@@ -334,7 +334,7 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 | `analyzers/javascript.py` 的 `_find_new_initializer` | 按 scope 建 new 初始化器表 | 该补丁跳过，JS 恢复每调用点全子树 DFS |
 | `analyzers/typescript.py` 的 `_find_declared_type` | 按 scope 建类型声明表 | 同上，TS 侧 |
 | `analyzers/rust.py` 的 `_struct_field_type` | 按 `(owner, field)` 记忆化 | 该补丁跳过，Rust 恢复每 `self.field.m()` 从文件根整树 DFS |
-| `ast_parser.py:171-176`（未打补丁，仅登记） | 上游 PR #168 会预建名字索引 | 无影响（本层刻意不做，理由见 `graph_runtime` 的 docstring） |
+| `ast_parser.py:171-176`（未打补丁，仅登记） | 预建名字索引可省掉 O(未解析×组件) | 无影响（本层刻意不做，理由见 `graph_runtime` 的 docstring） |
 
 ### 回滚
 

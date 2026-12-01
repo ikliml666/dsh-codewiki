@@ -2,7 +2,7 @@
 
 ## 未发布
 
-### graph 段去掉三处重复计算（本仓 74 s → 1.4 s，54×，上游 PR #168 待重提）
+### graph 段去掉三处重复计算（本仓 74.6 s → 1.4 s，53.7×）
 
 准备阶段慢的根因不是并行度不够。graph 段（`DependencyGraphBuilder.build_dependency_graph`）
 是流水线里唯一纯静态、不碰模型的一环，但它把**同一棵只读语法树上的同一个问题**按调用点
@@ -113,9 +113,11 @@ scope 表改后到得赢、Rust 字段不缓存、install 退回布尔、守卫�
 探针 `probe-graph-patch.py` 的 C5 同步改为逐条断言，并删掉两个从未被读取的死参数
 （`--json`、`--timeout-hint`）；`_build()` 的未使用形参一并移除。
 
-新增 `tools/fsoft-engine/probe-graph-timing.py`（任意仓库单次 graph 耗时，`--patch`/`--per-language`）。
-上游同源修复的 PR [FSoft-AI4Code/CodeWiki#168](https://github.com/FSoft-AI4Code/CodeWiki/pull/168)
-已关闭待重提；合入后本模块补丁会因锚点消失而自动跳过。
+新增 `tools/fsoft-engine/probe-graph-timing.py`（任意仓库单次 graph 耗时，`--patch`/`--per-language`）
+与 `probe-graph-scan-scaling.py`（按语言测增长指数，可复现 `docs/graph-scan-hotspots.md` 的数据）。
+
+**不向上游提交**：曾提过同源修复的 PR #168 → #169，两个都已关闭，决定不再往上提。改动本身
+有效，代码留在 fork `ikliml666/CodeWiki` 的 `perf/graph-scanner-redundant-work` 分支。
 
 ## 0.20.6 — 2026-11-28
 
