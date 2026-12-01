@@ -2,44 +2,40 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
-    "headCommit": "fa93950490d6ca86f13fdd51085db4c4c0f63713"
+    "baseCommit": "fa93950490d6ca86f13fdd51085db4c4c0f63713",
+    "headCommit": "1c2b6741d23bd21c811a5fdf426a48bbbdc3fa97"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
-    "headCommit": "fa93950490d6ca86f13fdd51085db4c4c0f63713",
-    "committed": [
-      "CHANGELOG.md",
-      "docs/fsoft-native-engine.md",
-      "docs/graph-scan-hotspots.md",
-      "lib/engine/python/entry.py",
-      "lib/engine/python/graph_runtime.py",
-      "tools/fsoft-engine/probe-graph-patch.py",
-      "tools/fsoft-engine/probe-graph-scan-scaling.py",
-      "tools/fsoft-engine/probe-graph-timing.py",
-      "tools/fsoft-engine/test-graph-runtime.py",
-      "tools/fsoft-engine/verify-graph-runtime-tests.py"
-    ],
+    "baseCommit": "fa93950490d6ca86f13fdd51085db4c4c0f63713",
+    "headCommit": "1c2b6741d23bd21c811a5fdf426a48bbbdc3fa97",
+    "committed": [],
     "staged": [],
-    "unstaged": [],
+    "unstaged": [
+      "CHANGELOG.md",
+      "docs/graph-scan-hotspots.md",
+      "tools/fsoft-engine/probe-graph-scan-scaling.py"
+    ],
     "untracked": [],
     "deleted": [],
     "renamed": [],
     "reason": ""
   },
-  "unconsumed": [],
+  "unconsumed": [
+    "CHANGELOG.md",
+    "docs/graph-scan-hotspots.md",
+    "tools/fsoft-engine/probe-graph-scan-scaling.py"
+  ],
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4py3vm-4-native（31 个文件）",
-    "Build___Development_Infrastructure.md：校对改写 1 处失效链接（剩余 0 处）",
-    "Build___Development_Infrastructure/build-configuration.md：校对改写 3 处失效链接（剩余 0 处）",
-    "语义校对改写了 2 篇（Build___Development_Infrastructure.md、Build___Development_Infrastructure/build-configuration.md），改后重新判门"
+    "持久化基线 9ac5ca5 与本次 cw 基线 fa93950 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "工作区未提交改动已合成临时 commit 9513671142a1（3 个文件，不挂 ref）：本轮记账指向它，下一轮增量据此对齐",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4sgqsv-0-native（31 个文件）"
   ],
-  "updatedAt": "2026-12-01T14:01:28.574Z"
+  "updatedAt": "2026-12-01T14:36:48.190Z"
 }
