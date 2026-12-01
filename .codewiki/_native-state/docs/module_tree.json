@@ -390,7 +390,12 @@
             "lib\\engine\\python\\graph_runtime.py::_patch_ts_declared_type",
             "lib\\engine\\python\\graph_runtime.py::_patch_rust_struct_fields",
             "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup",
-            "lib\\engine\\python\\graph_runtime.py::install"
+            "lib\\engine\\python\\graph_runtime.py::install",
+            "tools\\fsoft-engine\\test-graph-runtime.py::check",
+            "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr",
+            "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr.encode",
+            "tools\\fsoft-engine\\test-graph-runtime.py::_reset_encodes",
+            "tools\\fsoft-engine\\test-graph-runtime.py::main"
         ],
         "children": {
             "engine-python-runtime": {
@@ -430,7 +435,12 @@
                     "lib\\engine\\python\\graph_runtime.py::_patch_ts_declared_type",
                     "lib\\engine\\python\\graph_runtime.py::_patch_rust_struct_fields",
                     "lib\\engine\\python\\graph_runtime.py::_patch_unresolved_callee_lookup",
-                    "lib\\engine\\python\\graph_runtime.py::install"
+                    "lib\\engine\\python\\graph_runtime.py::install",
+                    "tools\\fsoft-engine\\test-graph-runtime.py::check",
+                    "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr",
+                    "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr.encode",
+                    "tools\\fsoft-engine\\test-graph-runtime.py::_reset_encodes",
+                    "tools\\fsoft-engine\\test-graph-runtime.py::main"
                 ],
                 "children": {}
             },

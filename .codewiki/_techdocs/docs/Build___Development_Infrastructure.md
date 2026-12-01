@@ -6,7 +6,7 @@ description: 本模块是 dsh-codewiki 的构建面、配置面与验收工具�
 # 构建与开发基础设施（Build___Development_Infrastructure）概述
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`8fc3419f`](https://github.com/ikliml666/dsh-codewiki/commit/8fc3419f4c043b4a29ba2be469c30940a22e9d4a) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 本模块是 `dsh-codewiki` 的**构建面、配置面与验收工具面**。它不参与一次编译的裁决链，也不写 `.codewiki/` 产物，而是回答三个前置问题：
 
@@ -120,16 +120,16 @@ flowchart LR
 | 任务队列、排队与自动调度 | [作业编排与状态管理（Job Orchestration & State Management）](Job_Orchestration___State_Management.md) |
 
 ??? abstract "Documented components (12)"
-    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/cordis.patch.yml) — `cordis.patch.yml`
-    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/package.json) — `package.json`
-    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
-    - [`decodeGitPath`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/lib%5Cgit-paths.js) — `lib\git-paths.js`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Cscripts%5Crun.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\scripts\run.py`
-    - [`Engine`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Ccore%5Cengine.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\core\engine.py`
-    - [`Handler`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Chandler.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\handler.py`
-    - [`TaskQueue`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
-    - [`TaskQueue.push`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cprobe-no-llm-graph.py) — `tools\fsoft-engine\probe-no-llm-graph.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cprobe-graph-patch.py) — `tools\fsoft-engine\probe-graph-patch.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/8fc3419f4c043b4a29ba2be469c30940a22e9d4a/tools%5Cfsoft-engine%5Cprobe-graph-timing.py) — `tools\fsoft-engine\probe-graph-timing.py`
+    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/cordis.patch.yml) — `cordis.patch.yml`
+    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/package.json) — `package.json`
+    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
+    - [`decodeGitPath`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cgit-paths.js) — `lib\git-paths.js`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Cscripts%5Crun.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\scripts\run.py`
+    - [`Engine`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Ccore%5Cengine.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\core\engine.py`
+    - [`Handler`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Chandler.py) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\handler.py`
+    - [`TaskQueue`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
+    - [`TaskQueue.push`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cfixtures%5C%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC%20fixture%5Csrc%5Cweb%5Ctask.ts) — `tools\fsoft-engine\fixtures\中文 空格 fixture\src\web\task.ts`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cprobe-no-llm-graph.py) — `tools\fsoft-engine\probe-no-llm-graph.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cprobe-graph-patch.py) — `tools\fsoft-engine\probe-graph-patch.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/tools%5Cfsoft-engine%5Cprobe-graph-timing.py) — `tools\fsoft-engine\probe-graph-timing.py`
 
