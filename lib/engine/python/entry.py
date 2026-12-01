@@ -1076,6 +1076,13 @@ def action_generate(request_id, payload, is_update=False):
             payload.get("historyCompactionKeep", 3),
         )
 
+        # graph 段：删掉分析器里四处重复计算（见 graph_runtime 的模块 docstring）。
+        # 必须在建 adapter 之前装，但真正生效是在 adapter.generate() 触发的
+        # build_dependency_graph 里。失败姿态与 channel_breaker 相反：装不上只是慢，
+        # 图仍然正确，所以 install() 自己吞掉锚点不匹配、返回 False，这里不抛。
+        from graph_runtime import install as install_graph_runtime
+        install_graph_runtime()
+
         # 全量轮：安装模块级并行（父模块等子模块，共享树合并，失败仍上抛）
         from full_parallel_runtime import install_full_runtime
         install_full_runtime(config.get("module_concurrency", 1))

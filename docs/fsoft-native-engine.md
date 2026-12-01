@@ -223,21 +223,30 @@ FSoft 的 `generate.py` 只从 `<old_commit>..<new_commit>` 取 diff，未提交
 ## 上游同步
 
 上游仓库 [FSoft-AI4Code/CodeWiki](https://github.com/FSoft-AI4Code/CodeWiki)，
-**锁定 commit `9c50ecb5911e676e07c43326753e91dc49caa7e8`**（2026-11-09，
-`Merge pull request #158 from fabceolin/feat/lean-analyzer`），
+**锁定 commit `7fcf9354f70a5468bc739d849055f8cbab9d46aa`**（2026-11-16，
+`Merge pull request #165 from FSoft-AI4Code/fix/157-nested-git-checkouts`），
 该源码树自报 `codewiki.__version__ = 2.0.0`。
 
-选择这个 commit 的理由：它在 a1b9f4a 的 TechDocs 导出之上，净增 **Lean 4 解析器**
-（`analyzers/lean.py` + `lean_resolution.py`；`.lake/`、`lake-packages/` 排除，
-`lakefile.lean`、`lakefile.toml` 归为构建产物）与 **tree-sitter-language-pack 1.x**
-（`>=1.23.1,<2.0.0`；Dart 从 1.x grammar 的 `Foo<T>(x)` 调用形态补 type-argument 边）。
-**本插件依赖的内部模块一行未动**——`documentation_generator.py`、`updater.py`、
-`orchestrator.py`、`leaf_agent.py`、`doc_generator.py`、`config.py` 都不在那 7 个提交里，
-运行时适配器的两处源码锚点（`IncrementalUpdater._run` 的 Step 5 段、
-`DocumentationGenerator._generate_modules_in_order`）仍然命中。`call_graph_analyzer.py`
-变了 75 行，但只是新增 Lean 分支与 `ensure_pack_grammars` 预检，既有语言语义不变。
+选择这个 commit 的理由：它是我们依赖面最后一次实质变化。
+#163 **批量聚类响应缓存**（`codewiki/src/be/cluster_batch_cache.py`：按「repo + 模型路由 +
+prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_batch_cache.json`，失败/中断可续跑，
+模块树落盘后按 scope 清缓存）；#161 / #164 **语言与布局元数据**（`generation_metadata.py`：中断与
+失败路径也写 `generation_info`，`--update` 不再把未记录的语言当成英文而拒绝）；
+#165 **跳过嵌套 git checkout**（`repo_analyzer.RepositoryBoundaryFilter`：未在 `.gitmodules`
+声明的嵌套仓库不进分析面，`--no-gitignore` 也照跳）。
+**本插件依赖的内部模块在这 18 个提交里未变**——`documentation_generator.py`、`updater.py`、
+`orchestrator.py`、`leaf_agent.py` 未改，`doc_generator.py` 只多注入 `GenerationArtifacts`，
+`config.py` 只加 `cluster_batch_cache` 字段与注释；运行时适配器的两处源码锚点
+（`IncrementalUpdater._run` 的 Step 5 段、`DocumentationGenerator._generate_modules_in_order`）
+已在 `7fcf9354` 上实测命中。
 
-**pack 1.x 的部署面变化**：grammar 不再随 wheel 分发，改为首次使用时下载并缓存到
+**为什么停在这里、没跟到最新 `main`**：`7fcf935` 之后上游还有 12 个提交，只有两类——#167 删掉
+托管 web 应用（`codewiki/src/fe/*`、`run_web_app.py`，pyproject 用 starlette 取代 fastapi）与
+#159 的依赖安全下限声明。本插件既不 import `fe`，venv 也不按 pyproject 解析依赖（见
+「上游依赖安全下限必须人工对齐」），因此没有可升级的功能面。下次判断「要不要升」时，先看这两类
+之外有没有改动触及依赖面。
+
+早前锁点 `9c50ecb` 带来的 **pack 1.x 部署面变化**依然成立：grammar 不再随 wheel 分发，改为首次使用时下载并缓存到
 `tree_sitter_language_pack.cache_dir()`。受影响的是 dart / go / lean / vue / zig
 （Vue 还会拉 javascript、typescript）；纯 JS/TS/Python/Java 等走各自的 `tree-sitter-*`
 包，不受影响。`tools/fsoft-engine/setup-env.sh` 因此多一步预下载（step 3.5）让 venv
@@ -278,6 +287,19 @@ FSoft 的 `generate.py` 只从 `<old_commit>..<new_commit>` 取 diff，未提交
 6. 更新本文件的锁 commit 与 `CHANGELOG.md` 的对应条目，最后
    `codewiki_generate(scope=auto)` 重建 wiki。
 
+### 上游依赖安全下限必须人工对齐
+
+`tools/fsoft-engine/setup-env.sh` 用 `pip install --no-deps -c constraints.txt -r locked-requirements.txt`
+落盘，**pyproject.toml 的依赖声明完全不参与解析**。上游在 `pyproject.toml` 尾部声明的那组传递依赖
+下限（`aiohttp>=3.14.4`、`protobuf>=6.33.5`、`tornado>=6.6.1`、`urllib3>=2.8.0` 这一类）对本项目
+没有任何约束力——漏掉不会报错，只会静默停在旧版本。
+
+- 每次升级上游后，把 `pyproject.toml` 的下限集合与 `locked-requirements.txt` 的实际 pin 逐个对照。
+- OpenTelemetry 一族是**整组精确互锁**（`opentelemetry-sdk` 精确 pin `opentelemetry-api`），只升单个包
+  会让 `pip check` 报冲突，要按上游 `requirements.txt` 的整套版本一起升。
+- 改动只落上面两份清单；装的时候带 `--no-deps` 只装受影响的包，然后 `pip check` 必须零破损、
+  `probe-no-llm-graph.py` 必须 `ok: true`（R1–R5 全过）才算过。
+
 ### 引擎锁与升级
 
 `doctor()` 比对的是 `.codewiki/engine-lock.json` 里落盘的指纹（版本、Python、上游 commit）。差异分两类：
@@ -293,12 +315,14 @@ FSoft 的 `generate.py` 只从 `<old_commit>..<new_commit>` 取 diff，未提交
 
 ### 升级时最容易被上游悄悄改掉的四处
 
-| 上游位置（锁版本行号） | 我们依赖的语义 | 破了会怎样 |
+下表行号以当前锁点 `7fcf935` 为准，每次升级都要重核（上游一改就会漂）：
+
+| 上游位置 | 我们依赖的语义 | 破了会怎样 |
 | --- | --- | --- |
-| `codewiki/src/config.py:121/133/147` | `use_gitignore`、`artifact_exclude`、`exclude_patterns`（读 `agent_instructions`） | 排除清单失效 → 无变化轮重新开始产提交 |
-| `codewiki/cli/adapters/doc_generator.py:163` | `agent_instructions` 被透传进 `BackendConfig.from_cli` | 同上 |
-| `codewiki/src/be/dependency_analyzer/analysis/repo_analyzer.py:178-200` | `user_exclude_patterns` 合并、`_matches_any` 支持目录整段匹配 | 排除写成 `.codewiki` 但只按文件名匹配，挡不住子树 |
-| `codewiki/cli/adapters/doc_generator.py:430-470` | `_last_update_record` 的 `outcome`（`incremental`/`no_change`/`full_fallback`）与 `pages_written`/`pages_removed` | 增量决议与孤儿页判定全部失准 |
+| `codewiki/src/config.py:130/147/161` | `use_gitignore`、`artifact_exclude`、`exclude_patterns`（读 `agent_instructions`） | 排除清单失效 → 无变化轮重新开始产提交 |
+| `codewiki/cli/adapters/doc_generator.py:172` | `agent_instructions` 被透传进 `BackendConfig.from_cli` | 同上 |
+| `codewiki/src/be/dependency_analyzer/analysis/repo_analyzer.py:290-291/370-403` | `user_exclude_patterns` 合并、`_matches_any` 支持目录整段匹配 | 排除写成 `.codewiki` 但只按文件名匹配，挡不住子树 |
+| `codewiki/cli/adapters/doc_generator.py:487-518` | `_last_update_record` 的 `outcome`（`incremental`/`no_change`/`full_fallback`）与 `pages_written`/`pages_removed` | 增量决议与孤儿页判定全部失准 |
 
 ### 回滚
 

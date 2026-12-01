@@ -6,7 +6,7 @@ description: 本模块是原生引擎通道的外部边界层：它把上游 FSo
 # 引擎外部集成层（模型桥与 TechDocs 回读）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`7ac229eb`](https://github.com/ikliml666/dsh-codewiki/commit/7ac229eb7a69d098557ab225171facd5a1f30231) on 2026-11-18 with `mimo-v2.6-flash`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`9ac5ca51`](https://github.com/ikliml666/dsh-codewiki/commit/9ac5ca5115545b0f62acf9601e77698971a98853) on 2026-11-28 with `hy4-flash-free`. Check the code before relying on details.
 
 本模块是原生引擎通道的**外部边界层**：它把上游 FSoft Python 引擎与两个「外部世界」接起来——
 一是宿主的模型服务（`llm.stream`），二是上游自己写盘产出的 TechDocs 站点。它不参与任何编译
@@ -382,21 +382,21 @@ DSH `>=0.2.0-rc.0`，打包时 `bin/cw`、`lib`、`tools/fsoft-engine/*` 一并�
   [vendored 引擎](../../Execution_Runtime___Vendored_Engine.md)。
 
 ??? abstract "Documented components (17)"
-    - [`setStage`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Cllm-bridge.js) — `lib\engine\llm-bridge.js`
-    - [`startLlmBridge`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Cllm-bridge.js) — `lib\engine\llm-bridge.js`
-    - [`isPlaceholderKey`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`captureSite`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Ctechdocs.js) — `lib\engine\techdocs.js`
-    - [`textBlock`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`contentToBlocks`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`toolsToSchemas`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`messageToDsh`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`toLlmRequest`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`finishReasonToOpenAI`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`usageToOpenAI`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`foldChunks`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`chunksToCompletion`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`sseFrame`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`streamChunkToSse`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`base`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
-    - [`withRole`](https://github.com/ikliml666/dsh-codewiki/blob/7ac229eb7a69d098557ab225171facd5a1f30231/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`setStage`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Cllm-bridge.js) — `lib\engine\llm-bridge.js`
+    - [`startLlmBridge`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Cllm-bridge.js) — `lib\engine\llm-bridge.js`
+    - [`isPlaceholderKey`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`captureSite`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Ctechdocs.js) — `lib\engine\techdocs.js`
+    - [`textBlock`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`contentToBlocks`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`toolsToSchemas`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`messageToDsh`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`toLlmRequest`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`finishReasonToOpenAI`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`usageToOpenAI`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`foldChunks`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`chunksToCompletion`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`sseFrame`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`streamChunkToSse`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`base`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
+    - [`withRole`](https://github.com/ikliml666/dsh-codewiki/blob/9ac5ca5115545b0f62acf9601e77698971a98853/lib%5Cengine%5Copenai-bridge.js) — `lib\engine\openai-bridge.js`
 

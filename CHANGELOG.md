@@ -1,5 +1,65 @@
 # Changelog
 
+## 未发布
+
+### graph 段去掉四处重复计算（本仓 65 s → 1.3 s，上游 PR #168）
+
+准备阶段慢的根因不是并行度不够。graph 段（`DependencyGraphBuilder.build_dependency_graph`）
+是流水线里唯一纯静态、不碰模型的一环，但它把**同一棵只读语法树上的同一个问题**按调用点
+重算了成千上万遍：
+
+- `analyzers/javascript.py`、`typescript.py` 的 `_get_node_text` 每次取节点文本都
+  `self.content.encode("utf8")[start:end]` 重编整文件；本仓一次构建被调用 578,809 次，
+  `str.encode` 独占 53.4 s。/ 改为每份 content 只编码一次。
+- `javascript.py` `_receiver_class`/`_find_new_initializer`、`typescript.py`
+  `_infer_identifier_type`/`_find_declared_type` 对每个调用点、沿每个祖先 scope 各做一次
+  全子树 DFS：2122 调用点触发 5298 次 DFS、5257 万次 list 操作。/ 改为按
+  `(type, start_byte, end_byte)` 每 scope 建一次表。
+- `rust.py` `_struct_field_type` 对每个 `self.field.method()` 从文件根整树 DFS 找 struct：
+  合成用例 100/400/1600 次调用 47.75/781.35/15045.63 ms。/ 改为按 `(owner, field)`
+  记忆化。
+- `ast_parser.py` 组件装配对每条未命中的 callee 线性扫全部组件（O(未解析关系 × 组件数)）。
+  / 改为装配完成后建一次 `name -> id` 索引。
+
+遍历顺序与分支优先级原样保留（LIFO 栈使重复声明命中后者；TS 中 new 表达式优先于类型标注），
+因此产物不变。实测：
+
+| 仓库 | 组件 | 耗时 | 依赖图 |
+| --- | --- | --- | --- |
+| 本仓 `lib`（42 文件，JS） | 590 | 65.4 s → 1.37 s | 指纹 `e0db2070c884c399` 前后一致 |
+| `openrevo`（Rust+TS） | 2597 | 5.48 s → 3.54 s | 指纹一致 |
+| `Wxxy-CampusLogin`（Rust+TS+Kotlin） | 2807 | 20.9 s → 4.4 s | 逐项相同 |
+
+新增 `tools/fsoft-engine/probe-graph-patch.py`（C1–C5 判据 + 两端耗时与指纹）与
+`tools/fsoft-engine/probe-graph-timing.py`（任意仓库单次 graph 耗时，`--patch`/`--per-language`）。
+上游同源修复已提 PR [FSoft-AI4Code/CodeWiki#168](https://github.com/FSoft-AI4Code/CodeWiki/pull/168)；
+合入后本模块补丁会因锚点消失而自动跳过。
+
+## 0.20.6 — 2026-11-28
+
+### 锁点文档回正 + 上游安全下限对齐（pyasn1 / OpenTelemetry）
+
+上游检查结论：当前锁点 `7fcf935`（2026-11-16）之后的 12 个提交只有两类——#167 删掉托管 web 应用
+与 #159 的依赖安全下限声明，**没有可吸收的功能面**，`UPSTREAM_COMMIT` 保持不变。
+
+- **文档锁点回正**：`CodeWiki.md` 与 `docs/fsoft-native-engine.md` 一直写着 `9c50ecb`，而
+  `lib/engine/manifest.js` 的 `UPSTREAM_COMMIT` 与 `.codewiki/engine-lock.json` 早已是
+  `7fcf935`。按 `7fcf935` 重写「上游同步」节（#163 聚类响应缓存 / #161+#164 语言与布局元数据 /
+  #165 跳过嵌套 git checkout），并写明「为什么停在这里、没跟到最新 main」。
+- **行号表重核**：「升级时最容易被上游悄悄改掉的四处」按 `7fcf935` 更新：`config.py`
+  130/147/161（旧 121/133/147）、`doc_generator.py` 172（旧 163）、
+  `repo_analyzer.py` 290-291/370-403（旧 178-200）、`doc_generator.py` 487-518（旧 430-470）。
+- **新增「上游依赖安全下限必须人工对齐」小节**：`setup-env.sh` 走 `--no-deps`，pyproject 里的传递
+  依赖下限对本项目零约束，必须人工比对；OpenTelemetry 全族由 `opentelemetry-sdk` 精确 pin
+  `opentelemetry-api`，只能整套升。
+- **依赖对齐到上游 floor**：`pyasn1` 0.6.4 → 0.6.5（解码器二次复杂度 DoS）；OpenTelemetry
+  全族 1.45.1/0.66b1 → 1.45.2/0.66b2（traceparent/tracestate 无界解析 DoS）。`filelock` 仍停
+  3.32.7（上游下限是 4.2.1）：三个公告都要求同机另一本地用户对该目录有写权限，本机单用户场景不构成
+  实际风险，主版本跨越的回归面不抵收益，暂不升。
+
+验收（实跑）：`pip check` 零破损；`probe-no-llm-graph.py` 退出码 0、`ok: true`、R1–R5 全
+`true`。未跑模型链路——依赖变动不触及 LLM 调用面，端到端仍由下一次正常编译覆盖。
+
 ## 0.20.5 — 2026-11-18
 
 ### 废弃配置键检测（schema 演化不再静默吞用户设置）
