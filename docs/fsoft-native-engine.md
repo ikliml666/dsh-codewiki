@@ -313,7 +313,7 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 
 本仓库自身升级上游 commit 时不需要删锁（属第一类）；换 venv 或换 Python 版本才需要。
 
-### 升级时最容易被上游悄悄改掉的四处
+### 升级时最容易被上游悄悄改掉的锚点
 
 下表行号以当前锁点 `7fcf935` 为准，每次升级都要重核（上游一改就会漂）：
 
@@ -323,6 +323,18 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 | `codewiki/cli/adapters/doc_generator.py:172` | `agent_instructions` 被透传进 `BackendConfig.from_cli` | 同上 |
 | `codewiki/src/be/dependency_analyzer/analysis/repo_analyzer.py:290-291/370-403` | `user_exclude_patterns` 合并、`_matches_any` 支持目录整段匹配 | 排除写成 `.codewiki` 但只按文件名匹配，挡不住子树 |
 | `codewiki/cli/adapters/doc_generator.py:487-518` | `_last_update_record` 的 `outcome`（`incremental`/`no_change`/`full_fallback`）与 `pages_written`/`pages_removed` | 增量决议与孤儿页判定全部失准 |
+
+以下五个锚点由 `lib/engine/python/graph_runtime.py` 的运行期补丁依赖。这类失效**不会**报错，
+只会让 graph 段退回原速——所以每次升级后跑一次 `tools/fsoft-engine/test-graph-runtime.py`，
+它的第 2 节会逐条报告哪个锚点没对上：
+
+| 上游位置 | 补丁做什么 | 破了会怎样 |
+| --- | --- | --- |
+| `analyzers/javascript.py`、`typescript.py` 的 `_get_node_text` | 每份 content 只编码一次 | 该补丁跳过，JS/TS 恢复「每次取文本重编整文件」 |
+| `analyzers/javascript.py` 的 `_find_new_initializer` | 按 scope 建 new 初始化器表 | 该补丁跳过，JS 恢复每调用点全子树 DFS |
+| `analyzers/typescript.py` 的 `_find_declared_type` | 按 scope 建类型声明表 | 同上，TS 侧 |
+| `analyzers/rust.py` 的 `_struct_field_type` | 按 `(owner, field)` 记忆化 | 该补丁跳过，Rust 恢复每 `self.field.m()` 从文件根整树 DFS |
+| `ast_parser.py:171-176`（未打补丁，仅登记） | 上游 PR #168 会预建名字索引 | 无影响（本层刻意不做，理由见 `graph_runtime` 的 docstring） |
 
 ### 回滚
 

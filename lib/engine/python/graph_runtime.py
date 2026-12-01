@@ -1,4 +1,4 @@
-"""原生依赖图扫描的两处热点修复（插件侧运行时补丁，不改第三方源码）。
+"""原生依赖图扫描的三处热点修复（插件侧运行时补丁，不改第三方源码）。
 
 ## 要解决的问题
 
@@ -32,14 +32,18 @@
    `_struct_field_type` 的答案只由 (owner, field_name) 决定、与调用点位置无关，
    因此按这两项记忆化即可。
 
-4. **每条未命中的 callee 都线性扫一遍全部组件**
-   `ast_parser.py:171-176`：`component_id_mapping` 没命中时遍历
-   `self.components.items()` 找同名组件，复杂度 O(未解析关系数 × 组件数)。
-   改为在组件装配完成后建一次 `name -> id` 索引，先出现者胜出（与原线性扫描的
-   命中顺序一致）。
+三处都不是算法选错，而是把**同一棵只读语法树上的同一个问题**算了成千上万遍。
+按 scope 建一次索引、按文件编一次码，结果完全相同。
 
-四处都不是算法选错，而是把**同一棵只读语法树上的同一个问题**算了成千上万遍。
-按 scope 建一次索引、按文件编一次码、按名字建一次索引，结果完全相同。
+## 刻意没做的一处（上游做了，本层做不了）
+
+`ast_parser.py:171-176` 对每条未命中 `component_id_mapping` 的 callee 线性遍历
+`self.components.items()`。上游 PR 把它换成了预建的名字索引，但**本层没有实现**：
+查询发生在 `_build_components_from_analysis` 函数体内部，运行期替换只能在函数返回后
+拿到结果，无法改其中间的查询语句；要生效只能整段复制这个 70 行函数，而实测该函数
+在 2807 组件的仓库上总共只占 0.378 s / 8.662 s（4.4%），其中线性扫描只是它的一部分，
+收益上限约 1.8%。为一个 1.8% 的上限去复制上游函数体，换来的是「上游一改就静默走偏」
+的维护风险，不划算。
 
 上游同源修复已提 PR：https://github.com/FSoft-AI4Code/CodeWiki/pull/168
 （四个文件、24 条测试、三个真实仓库上依赖图逐项相同）。上游合入后，本模块的
@@ -47,15 +51,19 @@
 
 ## 实测收益（本仓库，42 文件）
 
-| 版本 | 耗时 | 依赖图 |
-| --- | --- | --- |
-| 现状 | 67.46–79.01 s | 590 组件 / 67 叶子（四补丁全装后指纹 e0db2070c884c399） |
-| 只修 ① | 22.18 s | 同上，dependsOn 集合 SHA-256 一致 |
-| ①+② | 1.32 s | 同上 |
+按补丁逐条消融（`Wxxy-CampusLogin`，2807 组件 / 8201 条关系）：
 
-`dependsOn` 集合哈希在补丁前后完全相同：只删重复计算，图的内容与顺序一字未变。
-四个补丁全装时本仓库 67.46 s → 1.26 s（53.5×），openrevo（Rust+TS，2597 组件）
-5.48 s → 3.54 s，两处产物指纹均与未打补丁时一致。
+| 已装补丁 | 耗时 | 本步贡献 |
+| --- | --- | --- |
+| 无 | 21.54 s | — |
+| ① 预编码 | 13.78 s | 7.76 s |
+| ① + scope 记忆化 | 5.27 s | 8.51 s |
+| ① + ② + ③ Rust 字段记忆化 | 5.16 s | 0.11 s |
+
+Rust 那条在 Rust 占比低时贡献很小，但在 Rust 密集仓库上是增长最快的一处（见上）。
+
+本仓库全装后 67.46 s → 1.26 s（53.5×）；`dependsOn` 集合指纹在补丁前后完全相同。
+三个仓库的产物指纹均与未打补丁时一致（C1–C4 逐项相同）。
 
 ## 为什么写在插件里而不是改上游
 
@@ -85,11 +93,22 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ADAPTER_VERSION", "install"]
+__all__ = ["ADAPTER_VERSION", "install", "PATCH_NAMES"]
 
-ADAPTER_VERSION = 1
+ADAPTER_VERSION = 2
+
+# 逐条补丁的稳定标识。探针要按名字逐个断言「这一条装上了」，所以名字属于契约，
+# 改名字等于改探针的判据。
+PATCH_NAMES = (
+    "js-text",
+    "ts-text",
+    "js-receiver",
+    "ts-declared-type",
+    "rust-struct-fields",
+)
 
 _INSTALLED = False
+_STATUS: dict = {}
 
 
 def _scope_key(node):
@@ -151,116 +170,80 @@ def _collect_first_wins(scope_node, visit):
     return table
 
 
-def _patch_js_receiver_lookup(js_module) -> bool:
-    """给 JS 的 `_find_new_initializer` 加「按 scope 记忆化」。"""
-    cls = getattr(js_module, "TreeSitterJSAnalyzer", None)
-    if cls is None or not hasattr(cls, "_find_new_initializer"):
-        logger.warning("dsh: 上游 JS 分析器结构已变，跳过 new 初始化器索引补丁")
-        return False
-    original = cls._find_new_initializer
-    if getattr(original, "__dsh_scope_index__", False):
-        return True
+def _js_receiver_visit(analyzer):
+    """JS：从 `const x = new Ctor()` 里取出 (x, Ctor)。"""
+    text_of = analyzer._get_node_text
+    find_child = analyzer._find_child_by_type
 
-    def _find_new_initializer(self, scope_node, identifier: str):
-        cache = self.__dict__.get("_dsh_new_init")
-        if cache is None:
-            cache = {}
-            self.__dict__["_dsh_new_init"] = cache
-        key = _scope_key(scope_node)
-        table = cache.get(key)
-        if table is None:
-            text_of = self._get_node_text
-            find_child = self._find_child_by_type
+    def visit(current):
+        if current.type != "variable_declarator":
+            return None, None
+        name_node = find_child(current, "identifier")
+        new_expr = find_child(current, "new_expression")
+        if name_node is None or new_expr is None:
+            return None, None
+        ctor = find_child(new_expr, "identifier")
+        if ctor is None:
+            return None, None
+        return text_of(name_node), text_of(ctor)
 
-            def visit(current, text_of=text_of, find_child=find_child):
-                if current.type != "variable_declarator":
-                    return None, None
-                name_node = find_child(current, "identifier")
-                if name_node is None:
-                    return None, None
-                new_expr = find_child(current, "new_expression")
-                if new_expr is None:
-                    return None, None
-                ctor = find_child(new_expr, "identifier")
-                if ctor is None:
-                    return None, None
-                return text_of(name_node), text_of(ctor)
-
-            table = _collect_first_wins(scope_node, visit)
-            cache[key] = table
-        return table.get(identifier)
-
-    _find_new_initializer.__dsh_scope_index__ = True
-    _find_new_initializer.__wrapped__ = original
-    cls._find_new_initializer = _find_new_initializer
-    return True
+    return visit
 
 
-def _patch_ts_declared_type(ts_module) -> bool:
-    """给 TS 的 `_find_declared_type` 加「按 scope 记忆化」。
+def _ts_declared_visit(analyzer):
+    """TS：取出 (名字, 类型)。
 
     TS 的判据比 JS 多两类来源：`new X()` 的构造器标识符，以及
     `variable_declarator` / 参数上的 `type_annotation`。三类都按原实现的分支顺序
     取值（先 new_expression 的 children，再 type_annotation），顺序变了就会解析出
     不同的类型名。
     """
-    cls = getattr(ts_module, "TreeSitterTSAnalyzer", None)
-    if cls is None or not hasattr(cls, "_find_declared_type"):
-        logger.warning("dsh: 上游 TS 分析器结构已变，跳过类型声明索引补丁")
-        return False
-    original = cls._find_declared_type
-    if getattr(original, "__dsh_scope_index__", False):
-        return True
+    text_of = analyzer._get_node_text
+    find_child = analyzer._find_child_by_type
 
-    def _find_declared_type(self, scope_node, identifier: str):
-        cache = self.__dict__.get("_dsh_decl_type")
-        if cache is None:
-            cache = {}
-            self.__dict__["_dsh_decl_type"] = cache
-        key = _scope_key(scope_node)
-        table = cache.get(key)
-        if table is None:
-            text_of = self._get_node_text
-            find_child = self._find_child_by_type
-
-            def visit(current, text_of=text_of, find_child=find_child):
-                if current.type == "variable_declarator":
-                    name_node = find_child(current, "identifier")
-                    if name_node is None:
-                        return None, None
-                    name = text_of(name_node)
-                    new_expr = find_child(current, "new_expression")
-                    if new_expr is not None:
-                        for child in new_expr.children:
-                            if child.type in ("identifier", "type_identifier"):
-                                return name, text_of(child)
-                    annotation = find_child(current, "type_annotation")
-                    if annotation is not None:
-                        type_id = find_child(annotation, "type_identifier")
-                        if type_id is not None:
-                            return name, text_of(type_id)
-                    return None, None
-                if current.type in ("required_parameter", "optional_parameter"):
-                    name_node = find_child(current, "identifier")
-                    if name_node is None:
-                        return None, None
-                    annotation = find_child(current, "type_annotation")
-                    if annotation is None:
-                        return None, None
-                    type_id = find_child(annotation, "type_identifier")
-                    if type_id is None:
-                        return None, None
-                    return text_of(name_node), text_of(type_id)
+    def visit(current):
+        if current.type == "variable_declarator":
+            name_node = find_child(current, "identifier")
+            if name_node is None:
                 return None, None
+            name = text_of(name_node)
+            new_expr = find_child(current, "new_expression")
+            if new_expr is not None:
+                for child in new_expr.children:
+                    if child.type in ("identifier", "type_identifier"):
+                        return name, text_of(child)
+            annotation = find_child(current, "type_annotation")
+            if annotation is not None:
+                type_id = find_child(annotation, "type_identifier")
+                if type_id is not None:
+                    return name, text_of(type_id)
+            return None, None
+        if current.type in ("required_parameter", "optional_parameter"):
+            name_node = find_child(current, "identifier")
+            annotation = find_child(current, "type_annotation")
+            if name_node is None or annotation is None:
+                return None, None
+            type_id = find_child(annotation, "type_identifier")
+            if type_id is None:
+                return None, None
+            return text_of(name_node), text_of(type_id)
+        return None, None
 
-            table = _collect_first_wins(scope_node, visit)
-            cache[key] = table
-        return table.get(identifier)
+    return visit
 
-    _find_declared_type.__dsh_scope_index__ = True
-    _find_declared_type.__wrapped__ = original
-    cls._find_declared_type = _find_declared_type
-    return True
+
+def _patch_js_receiver_lookup(js_module) -> bool:
+    """给 JS 的 `_find_new_initializer` 加「按 scope 记忆化」。"""
+    return _patch_scope_table(
+        js_module, "TreeSitterJSAnalyzer", "_find_new_initializer", _js_receiver_visit
+    )
+
+
+def _patch_ts_declared_type(ts_module) -> bool:
+    """给 TS 的 `_find_declared_type` 加「按 scope 记忆化」。"""
+    return _patch_scope_table(
+        ts_module, "TreeSitterTSAnalyzer", "_find_declared_type", _ts_declared_visit
+    )
 
 
 def _patch_rust_struct_fields(rust_module) -> bool:
@@ -303,76 +286,100 @@ def _patch_rust_struct_fields(rust_module) -> bool:
     return True
 
 
-def _patch_unresolved_callee_lookup(ast_parser_module) -> bool:
-    """给 `ast_parser.py:171-176` 的「按名字找组件」建索引。
+def _guarded(patch_fn, module, *extra):
+    """把「补丁函数可能抛」收敛成「这一条没装上」。
 
-    上游对每条**没有直接命中** `component_id_mapping` 的 callee，都线性遍历
-    `self.components.items()` 找 `comp_node.name == callee_id`，复杂度
-    O(未解析边数 × 组件数)。
-
-    这里把索引建在 `_build_components_from_analysis` 的组件收集阶段之后——也就是
-    用同一份 components 建一次 `name -> id`（**先出现的胜出**，与原线性扫描的
-    命中顺序一致），再让查询走它。索引随 components 一起重建，不跨构建复用。
+    补丁函数本身已经处理了「方法不存在」的情形（返回 False），但模块里连分析器类都
+    不存在时会抛 AttributeError，上游改名也会。这个模块装不上只是慢，不该把编译打挂。
     """
-    cls = getattr(ast_parser_module, "DependencyParser", None)
-    if cls is None:
-        # 类名可能叫别的；按方法名探测，不猜类名。
-        for name in dir(ast_parser_module):
-            candidate = getattr(ast_parser_module, name)
-            if isinstance(candidate, type) and hasattr(candidate, "_build_components_from_analysis"):
-                cls = candidate
-                break
-    if cls is None or not hasattr(cls, "_build_components_from_analysis"):
-        logger.warning("dsh: 上游 ast_parser 结构已变，跳过未解析 callee 索引补丁")
+    try:
+        target = getattr(module, extra[0]) if extra and isinstance(extra[0], str) else module
+        rest = extra[1:] if extra and isinstance(extra[0], str) else extra
+        return bool(patch_fn(target, *rest))
+    except (AttributeError, ImportError) as exc:
+        logger.warning("dsh: graph 扫描补丁跳过（锚点缺失：%s）", exc)
         return False
-    original = cls._build_components_from_analysis
-    if getattr(original, "__dsh_name_index__", False):
+
+
+def _patch_scope_table(module, cls_name: str, method_name: str, visit_factory) -> bool:
+    """把「按 scope 记忆化」这套同构逻辑装到某个分析器类上。
+
+    JS 的 `_find_new_initializer` 与 TS 的 `_find_declared_type` 是同一个形状：对每个
+    调用点、沿每个祖先 scope 各做一次全子树 DFS。两者只有 `visit`（怎么从节点里取出
+    (名字, 类型)）不同，其余逐行相同，所以表构建与缓存安装只写一份。
+    """
+    cls = getattr(module, cls_name, None)
+    original = getattr(cls, method_name, None) if cls is not None else None
+    if original is None:
+        logger.warning("dsh: 上游 %s.%s 已变，跳过作用域索引补丁", cls_name, method_name)
+        return False
+    if getattr(original, "__dsh_scope_index__", False):
         return True
 
-    def _build_components_from_analysis(self, call_graph_result):
-        result = original(self, call_graph_result)
-        # 索引必须在 original 跑完之后建：它在返回前才把全部组件放进 self.components，
-        # 提前建会漏掉后半段的组件，表现为「有些边解析不出」而不是报错，难以发现。
-        index: dict[str, str] = {}
-        for comp_id, comp_node in self.components.items():
-            name = getattr(comp_node, "name", None)
-            if name and name not in index:
-                index[name] = comp_id
-        self.__dict__["_dsh_name_index"] = index
-        return result
+    cache_attr = f"_dsh_scope_{method_name}"
 
-    _build_components_from_analysis.__dsh_name_index__ = True
-    _build_components_from_analysis.__wrapped__ = original
-    cls._build_components_from_analysis = _build_components_from_analysis
+    def _patched(self, scope_node, identifier: str):
+        cache = self.__dict__.get(cache_attr)
+        if cache is None:
+            cache = {}
+            self.__dict__[cache_attr] = cache
+        key = _scope_key(scope_node)
+        table = cache.get(key)
+        if table is None:
+            table = _collect_first_wins(scope_node, visit_factory(self))
+            cache[key] = table
+        return table.get(identifier)
+
+    _patched.__dsh_scope_index__ = True
+    _patched.__wrapped__ = original
+    setattr(cls, method_name, _patched)
     return True
 
 
-def install() -> bool:
-    """安装全部 graph 段补丁（幂等）。返回是否至少装上了一项。"""
-    global _INSTALLED
+def install() -> dict:
+    """安装全部 graph 段补丁（幂等）。
+
+    返回逐条结果 {补丁名: 是否装上}，而不是「至少装上一条」的布尔值。
+
+    早先的版本返回布尔并由 entry.py 忽略，代价是探针只能断言「总体上装上了」：
+    上游改掉其中一个分析器的结构、那条补丁被跳过时，其余四条仍会让整体返回 True，
+    探针照旧全绿——恰恰是「优化悄悄失效」这种最难发现的情形。逐条返回让
+    probe-graph-patch.py 能对每个补丁单独断言。
+    """
+    global _INSTALLED, _STATUS
     if _INSTALLED:
-        return True
+        return dict(_STATUS)
 
-    from codewiki.src.be.dependency_analyzer import ast_parser
-    from codewiki.src.be.dependency_analyzer.analyzers import javascript, rust, typescript
+    # 本模块的失败姿态是「装不上只是慢」，所以模块消失、类改名这类事故必须在 install
+    # 内部消化成「这一条没装上」，不能让 ImportError/AttributeError 穿出去被 entry.py 的
+    # 宽泛 except 变成整轮失败（也或穿得更远）。
+    try:
+        from codewiki.src.be.dependency_analyzer.analyzers import javascript, rust, typescript
+    except ImportError as exc:
+        logger.warning("dsh: 找不到上游分析器模块（%s），本轮按未打补丁继续", exc)
+        return {}
 
-    done = []
-    if _patch_node_text(javascript.TreeSitterJSAnalyzer, "JS 分析器"):
-        done.append("js-text")
-    if _patch_node_text(typescript.TreeSitterTSAnalyzer, "TS 分析器"):
-        done.append("ts-text")
-    if _patch_js_receiver_lookup(javascript):
-        done.append("js-receiver")
-    if _patch_ts_declared_type(typescript):
-        done.append("ts-declared-type")
-    if _patch_rust_struct_fields(rust):
-        done.append("rust-struct-fields")
-    if _patch_unresolved_callee_lookup(ast_parser):
-        done.append("unresolved-callee-index")
+    status = {
+        "js-text": _guarded(_patch_node_text, javascript, "TreeSitterJSAnalyzer", "JS 分析器"),
+        "ts-text": _guarded(_patch_node_text, typescript, "TreeSitterTSAnalyzer", "TS 分析器"),
+        "js-receiver": _guarded(_patch_js_receiver_lookup, javascript),
+        "ts-declared-type": _guarded(_patch_ts_declared_type, typescript),
+        "rust-struct-fields": _guarded(_patch_rust_struct_fields, rust),
+    }
 
-    if not done:
+    installed = [name for name, ok in status.items() if ok]
+    missed = [name for name, ok in status.items() if not ok]
+    if missed:
+        logger.warning(
+            "dsh: graph 扫描补丁有 %d 条未装上（上游结构变化）：%s；这些路径本轮按未打补丁继续",
+            len(missed),
+            ", ".join(missed),
+        )
+    if not installed:
         logger.warning("dsh: graph 扫描补丁一项都没装上（上游结构变化），本轮按未打补丁继续")
-        return False
+        return status
+
     _INSTALLED = True
-    logger.info("dsh: graph 扫描补丁已安装（%s）", ", ".join(done))
-    return True
+    _STATUS = dict(status)
+    logger.info("dsh: graph 扫描补丁已安装（%s）", ", ".join(installed))
+    return status
