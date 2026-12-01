@@ -6,7 +6,7 @@ description: plugin-orchestration 是 dsh-codewiki 插件的入口与编排层�
 # 插件编排层（plugin-orchestration）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 `plugin-orchestration` 是 `dsh-codewiki` 插件的**入口与编排层**，实现全部位于 `index.js`。它把「一个仓库的整轮 wiki 编译」从一次工具调用变成一条**可观测、可恢复、可取消的后台任务**：注册四个面向模型/用户的能力（`cw`、`codewiki_generate`、`codewiki_update`、`codewiki_progress`）、一个 10 秒节拍的任务状态机、一套会话内容记录、一组仅回环可访问的 HTTP 端点，以及编译产物的自动提交与系统提示注入。
 
@@ -519,15 +519,15 @@ flowchart TD
 | 文章契约与修复流水线 | [文章流水线（article-pipeline）](../Documentation_Generation_Engine/article-pipeline.md) |
 | Python 引擎入口与运行时 | [engine-python-runtime：FSoft 原生引擎的 Python 侧运行时](../Execution_Runtime___Vendored_Engine/engine-python-runtime.md) |
 | 侧边栏面板（消费本模块的 `/api/codewiki/*`） | [ui-client（浏览器半侧客户端）](../ui-client.md) |
-| 安装、bundle patch、环境脚本 | [构建与配置（build-configuration）](../Build___Development_Infrastructure/build-configuration.md) |
+| 安装、bundle patch、环境脚本 | [构建与开发基础设施](../Build___Development_Infrastructure/build-configuration.md) |
 
 ??? abstract "Documented components (8)"
-    - [`addUsage`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
-    - [`apply`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
-    - [`cancel`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
-    - [`jobSummary`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
-    - [`list`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
-    - [`onAbort`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
-    - [`progressView`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
-    - [`reposFileFor`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/index.js) — `index.js`
+    - [`addUsage`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
+    - [`apply`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
+    - [`cancel`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
+    - [`jobSummary`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
+    - [`list`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
+    - [`onAbort`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
+    - [`progressView`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
+    - [`reposFileFor`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/index.js) — `index.js`
 

@@ -3,12 +3,12 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
-    "headCommit": "6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5"
+    "headCommit": "fa93950490d6ca86f13fdd51085db4c4c0f63713"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "9ac5ca5115545b0f62acf9601e77698971a98853",
-    "headCommit": "6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5",
+    "headCommit": "fa93950490d6ca86f13fdd51085db4c4c0f63713",
     "committed": [
       "CHANGELOG.md",
       "docs/fsoft-native-engine.md",
@@ -16,8 +16,10 @@
       "lib/engine/python/entry.py",
       "lib/engine/python/graph_runtime.py",
       "tools/fsoft-engine/probe-graph-patch.py",
+      "tools/fsoft-engine/probe-graph-scan-scaling.py",
       "tools/fsoft-engine/probe-graph-timing.py",
-      "tools/fsoft-engine/test-graph-runtime.py"
+      "tools/fsoft-engine/test-graph-runtime.py",
+      "tools/fsoft-engine/verify-graph-runtime-tests.py"
     ],
     "staged": [],
     "unstaged": [],
@@ -30,11 +32,14 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "incremental",
+  "updateOutcome": "no_change",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4oj6lw-3-native（31 个文件）"
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx4py3vm-4-native（31 个文件）",
+    "Build___Development_Infrastructure.md：校对改写 1 处失效链接（剩余 0 处）",
+    "Build___Development_Infrastructure/build-configuration.md：校对改写 3 处失效链接（剩余 0 处）",
+    "语义校对改写了 2 篇（Build___Development_Infrastructure.md、Build___Development_Infrastructure/build-configuration.md），改后重新判门"
   ],
-  "updatedAt": "2026-12-01T12:45:00.002Z"
+  "updatedAt": "2026-12-01T14:01:28.574Z"
 }

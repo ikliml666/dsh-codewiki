@@ -4,7 +4,6 @@
 
 - [[modules/documentation-generation-engine|Documentation_Generation_Engine 模块概览]]
 - [[modules/execution-runtime-vendored-engine|Execution_Runtime___Vendored_Engine 概览]]
-- [[modules/fsoft-engine-tools|FSoft 引擎工具链（fsoft-engine-tools）]]
 - [[modules/apply-plan|apply-plan 落地器]]
 - [[modules/codewiki-vendor|codewiki-vendor（仓库内 vendored `cw` CLI）]]
 - [[modules/engine-contract-quality|engine-contract-quality：引擎契约与质量裁决层]]
@@ -15,6 +14,7 @@
 - [[modules/engine-runner-process-protocol|engine-runner 进程与协议层]]
 - [[modules/engine-runner|engine-runner：原生引擎执行与裁决编排]]
 - [[modules/engine-state-manifest|engine-state-manifest：引擎清单与跨轮受管状态]]
+- [[modules/fsoft-engine-tools|fsoft-engine-tools]]
 - [[modules/ui-client|ui-client（浏览器半侧客户端）]]
 - [[modules/job-and-state|作业状态与持久化层（job-and-state）]]
 - [[modules/job-orchestration-state-management|作业编排与状态管理（Job Orchestration & State Management）]]
@@ -22,5 +22,5 @@
 - [[modules/engine-runtime-utils|引擎运行时工具层（engine-runtime-utils）]]
 - [[modules/plugin-orchestration|插件编排层（plugin-orchestration）]]
 - [[modules/article-pipeline|文章流水线（article-pipeline）]]
-- [[modules/build-development-infrastructure|构建与开发基础设施（Build___Development_Infrastructure）概述]]
-- [[modules/build-configuration|构建与配置（build-configuration）]]
+- [[modules/build-configuration|构建与开发基础设施]]
+- [[modules/build-development-infrastructure|构建与开发基础设施]]

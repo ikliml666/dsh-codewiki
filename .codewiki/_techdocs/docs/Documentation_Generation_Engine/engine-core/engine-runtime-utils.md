@@ -6,7 +6,7 @@ description: 本模块是 DocumentationGenerationEngine/engine-core 下的最小
 # 引擎运行时工具层（engine-runtime-utils）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 本模块是 `Documentation_Generation_Engine/engine-core` 下的**最小公共底座**，只包含两个文件、两类完全不相干的能力：
 
@@ -330,7 +330,7 @@ sequenceDiagram
 | 状态与清单 | [engine-state-manifest：引擎清单与跨轮受管状态](engine-state-manifest.md) | 受管状态（图/树/metadata）与本模块读取的是同一批文件，但由 `native-state.js` 负责跨轮持久化 |
 | 模型桥 | [引擎外部集成层（模型桥与 TechDocs 回读）](engine-integrations.md) | 无直接依赖 |
 | 上游引擎 | [Execution_Runtime___Vendored_Engine 概览](../../Execution_Runtime___Vendored_Engine.md) | `docs` 树的目录布局（`hierarchical` / `flat`）由 Python 侧 `doc_layout.py` 决定，本模块按 `metadata.layout` 与页名约定读取 |
-| 构建/环境 | [构建与开发基础设施（Build___Development_Infrastructure）概述](../../Build___Development_Infrastructure.md) | `package.json` 的 `engines.node >= 24.9.0` 是本模块的运行时下限；环境脚本 [FSoft 引擎工具链（fsoft-engine-tools）](../../Build___Development_Infrastructure/fsoft-engine-tools.md) 决定引擎侧 Python 是否闭合 |
+| 构建/环境 | [构建与开发基础设施](../../Build___Development_Infrastructure.md) | `package.json` 的 `engines.node >= 24.9.0` 是本模块的运行时下限；环境脚本与探针详见 [构建与开发基础设施](../../Build___Development_Infrastructure.md)，决定引擎侧 Python 是否闭合 |
 
 ---
 
@@ -355,6 +355,6 @@ sequenceDiagram
 - **`isAlive` 无法区分僵尸进程**：僵尸仍返回 `true`，这是刻意的保守选择（仍视为占用，避免在回收未完成时提前判定成功）。
 
 ??? abstract "Documented components (2)"
-    - [`add`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Coutput.js) — `lib\engine\output.js`
-    - [`isAlive`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cprocess-tree.js) — `lib\engine\process-tree.js`
+    - [`add`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Coutput.js) — `lib\engine\output.js`
+    - [`isAlive`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cprocess-tree.js) — `lib\engine\process-tree.js`
 

@@ -30,10 +30,10 @@ nav:
   - Execution_Runtime___Vendored_Engine 概览: Execution_Runtime___Vendored_Engine.md
   - engine-python-runtime：FSoft 原生引擎的 Python 侧运行时: Execution_Runtime___Vendored_Engine/engine-python-runtime.md
   - codewiki-vendor（仓库内 vendored cw CLI）: Execution_Runtime___Vendored_Engine/codewiki-vendor.md
-- 构建与开发基础设施（Build___Development_Infrastructure）概述:
-  - 构建与开发基础设施（Build___Development_Infrastructure）概述: Build___Development_Infrastructure.md
-  - 构建与配置（build-configuration）: Build___Development_Infrastructure/build-configuration.md
-  - FSoft 引擎工具链（fsoft-engine-tools）: Build___Development_Infrastructure/fsoft-engine-tools.md
+- 构建与开发基础设施:
+  - 构建与开发基础设施: Build___Development_Infrastructure.md
+  - 构建与开发基础设施: Build___Development_Infrastructure/build-configuration.md
+  - fsoft-engine-tools: Build___Development_Infrastructure/fsoft-engine-tools.md
 plugins:
 - techdocs-core
 markdown_extensions:

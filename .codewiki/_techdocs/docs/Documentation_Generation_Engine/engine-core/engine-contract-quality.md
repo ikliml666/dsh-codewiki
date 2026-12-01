@@ -6,7 +6,7 @@ description: 本模块是 DocumentationGenerationEngine 中负责「判据」的
 # engine-contract-quality：引擎契约与质量裁决层
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 本模块是 Documentation_Generation_Engine 中负责「**判据**」的那一层：它定义 Node 与 Python 引擎之间的跨进程结果契约，并把引擎交回来的产物裁决成可机读的终态（`done` / `partial` / `failed` / `cancelled`）、阻塞原因与「基线能不能推进」。它本身**不跑引擎、不写文件、不改文章正文**，只做纯数据校验与判定，因此可以被逐条测试钉死。
 
@@ -484,14 +484,14 @@ flowchart TD
 - 产物解析与状态：[引擎运行时工具层（engine-runtime-utils）](engine-runtime-utils.md)、[engine-state-manifest：引擎清单与跨轮受管状态](engine-state-manifest.md)
 - 文章契约与修复：[文章流水线（article-pipeline）](../article-pipeline.md)
 - 引擎运行环境：[engine-python-runtime：FSoft 原生引擎的 Python 侧运行时](../../Execution_Runtime___Vendored_Engine/engine-python-runtime.md)、[codewiki-vendor（仓库内 vendored `cw` CLI）](../../Execution_Runtime___Vendored_Engine/codewiki-vendor.md)
-- 构建与打包：[构建与配置（build-configuration）](../../Build___Development_Infrastructure/build-configuration.md)、[FSoft 引擎工具链（fsoft-engine-tools）](../../Build___Development_Infrastructure/fsoft-engine-tools.md)
+- 构建与打包：[构建与开发基础设施](../../Build___Development_Infrastructure/build-configuration.md)、[fsoft-engine-tools](../../Build___Development_Infrastructure/fsoft-engine-tools.md)
 
 ??? abstract "Documented components (7)"
-    - [`describeEngineResult`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Ccontract.js) — `lib\engine\contract.js`
-    - [`normalizeBlocker`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Ccontract.js) — `lib\engine\contract.js`
-    - [`validateEngineResult`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Ccontract.js) — `lib\engine\contract.js`
-    - [`proofreadPages`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cproofread.js) — `lib\engine\proofread.js`
-    - [`gateNativeOutput`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cquality-gate.js) — `lib\engine\quality-gate.js`
-    - [`toQualityIssues`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cquality-gate.js) — `lib\engine\quality-gate.js`
-    - [`isExternalTarget`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cwiki-links.js) — `lib\engine\wiki-links.js`
+    - [`describeEngineResult`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Ccontract.js) — `lib\engine\contract.js`
+    - [`normalizeBlocker`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Ccontract.js) — `lib\engine\contract.js`
+    - [`validateEngineResult`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Ccontract.js) — `lib\engine\contract.js`
+    - [`proofreadPages`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cproofread.js) — `lib\engine\proofread.js`
+    - [`gateNativeOutput`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cquality-gate.js) — `lib\engine\quality-gate.js`
+    - [`toQualityIssues`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cquality-gate.js) — `lib\engine\quality-gate.js`
+    - [`isExternalTarget`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cwiki-links.js) — `lib\engine\wiki-links.js`
 

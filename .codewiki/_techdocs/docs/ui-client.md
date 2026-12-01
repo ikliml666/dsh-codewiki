@@ -6,7 +6,7 @@ description: 'ui-client 是 @ikliml666/dsh-codewiki 插件的浏览器半侧，�
 # ui-client（浏览器半侧客户端）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 `ui-client` 是 `@ikliml666/dsh-codewiki` 插件的**浏览器半侧**，实现文件只有一个：`client.js`。它通过 `window.__ModuleLoader__.load({ id: '@ikliml666/dsh-codewiki', factory })` 注册到宿主前端的模块加载器，向外提供两个界面挂载点：
 
@@ -423,7 +423,7 @@ sequenceDiagram
 | 任务生命周期、队列、取消、自动调度、`configForms` 服务端命名空间、`/api/codewiki/*` 端点实现 | [作业编排与状态管理（Job Orchestration & State Management）](Job_Orchestration___State_Management.md) |
 | 引擎契约、质量门、增量落地、文章写入集合 | [Documentation_Generation_Engine 模块概览](Documentation_Generation_Engine.md) |
 | 阶段映射表 `stage_map.py`、Python 运行时、vendored codewiki | [Execution_Runtime___Vendored_Engine 概览](Execution_Runtime___Vendored_Engine.md) |
-| 打包（`files`、`exports`、`dsh.client`、`dsh.bundle`）、bundle patch、引擎环境脚本 | [构建与开发基础设施（Build___Development_Infrastructure）概述](Build___Development_Infrastructure.md) |
+| 打包（`files`、`exports`、`dsh.client`、`dsh.bundle`）、bundle patch、引擎环境脚本 | [构建与开发基础设施](Build___Development_Infrastructure.md) |
 
 客户端与宿主半侧的**唯一契约**是 `jobSummary` 的字段形状与上述七个端点的 payload。改动任一侧的字段名都会静默降级（面板显示 `—` 或空），因此两侧必须同步演进。
 
@@ -439,18 +439,18 @@ sequenceDiagram
 6. **组件 id 一致性**：`NS`、`KEY`、`package.json` 的 `name`、`cordis.patch.yml` 的 `id` 必须保持 `codewiki` 语义一致；bundle 装法下 `name` 必须是裸包名（不带子路径），因为 client 半边的激活扫描只认裸包名行。
 
 ??? abstract "Documented components (14)"
-    - [`CodewikiCard`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`CodewikiPanel`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`PanelIcon`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`ReposTab`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`SessionView`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`Skeleton`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`Spark`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`byUpdated`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`en`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`line`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`mount`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`row`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`toOption`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
-    - [`zh`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/client.js) — `client.js`
+    - [`CodewikiCard`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`CodewikiPanel`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`PanelIcon`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`ReposTab`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`SessionView`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`Skeleton`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`Spark`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`byUpdated`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`en`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`line`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`mount`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`row`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`toOption`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
+    - [`zh`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/client.js) — `client.js`
 

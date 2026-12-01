@@ -6,7 +6,7 @@ description: 本页描述 lib/engine/native-run.js 的 runNativeJob：插件生�
 # engine-runner 原生编译流水线
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 本页描述 `lib/engine/native-run.js` 的 `runNativeJob`：插件生产通道中**一次完整编译的编排与裁决**。它把分散在各层的组件（环境清单、Python 引擎、质量门、落地器、跨轮受管状态、模型桥）串成一条不可回退的直线，并给出一个**严格终态**——任何一环没走完，终态都不会被后续步骤洗白成 `done`。
 
@@ -191,7 +191,7 @@ flowchart TB
 
 - 探测失败（解释器缺失 / entry 崩）被收集进 `probeError`，**不塞进 manifest 的 facts**——facts 描述环境事实，不是本次调用的事故。但它必须带出去，否则 doctor 只看到一个空指纹，上层分不清「引擎没装」与「装了但坏了」。
 - `upstreamCommit` 由 `deps.config.upstreamCommit` 覆盖，缺省回落到 `manifest.js` 的显式常量。上游锁是**声明**而不是探测结果，不允许从引擎自报里「学到」。
-- `unhealthy`（pip check 失败）不重试、不装包、不「先跑起来再说」——那是把环境问题伪装成模型问题。修复入口是 `tools/fsoft-engine/setup-env.sh`（见 [构建与配置（build-configuration）](../../../../Build___Development_Infrastructure/build-configuration.md)）。
+- `unhealthy`（pip check 失败）不重试、不装包、不「先跑起来再说」——那是把环境问题伪装成模型问题。修复入口是 `tools/fsoft-engine/setup-env.sh`（见 [构建与开发基础设施](../../../../Build___Development_Infrastructure/build-configuration.md)）。
 
 ### 4.2 首次落锁为什么不在 env 阶段写
 
@@ -777,10 +777,10 @@ sequenceDiagram
 - 产物落盘与残留清理：[apply-plan 落地器](../apply-plan.md)。
 - 文章契约与修复：[文章流水线（article-pipeline）](../../../article-pipeline.md)。
 - Python 对端（`entry.py`、`stage_map.py`）：[engine-python-runtime：FSoft 原生引擎的 Python 侧运行时](../../../../Execution_Runtime___Vendored_Engine/engine-python-runtime.md)。
-- 环境搭建脚本与插件配置：[构建与配置（build-configuration）](../../../../Build___Development_Infrastructure/build-configuration.md)。
+- 环境搭建脚本与插件配置：[构建与开发基础设施](../../../../Build___Development_Infrastructure/build-configuration.md)。
 - 面板与进度展示（消费 `jobSummary` 的 `nativeResult` / `nativeStage`）：[ui-client（浏览器半侧客户端）](../../../../ui-client.md)。
 - 任务存储与终态落账：[作业状态与持久化层（job-and-state）](../../../../Job_Orchestration___State_Management/job-and-state.md)。
 
 ??? abstract "Documented components (1)"
-    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
+    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
 

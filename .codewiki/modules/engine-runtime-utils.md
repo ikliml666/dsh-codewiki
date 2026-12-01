@@ -332,7 +332,7 @@ sequenceDiagram
 | 状态与清单 | [engine-state-manifest](engine-state-manifest.md) | 受管状态（图/树/metadata）与本模块读取的是同一批文件，但由 `native-state.js` 负责跨轮持久化 |
 | 模型桥 | [engine-integrations](engine-integrations.md) | 无直接依赖 |
 | 上游引擎 | [Execution_Runtime___Vendored_Engine](execution-runtime-vendored-engine.md) | `docs` 树的目录布局（`hierarchical` / `flat`）由 Python 侧 `doc_layout.py` 决定，本模块按 `metadata.layout` 与页名约定读取 |
-| 构建/环境 | [Build___Development_Infrastructure](build-development-infrastructure.md) | `package.json` 的 `engines.node >= 24.9.0` 是本模块的运行时下限；环境脚本 [fsoft-engine-tools](fsoft-engine-tools.md) 决定引擎侧 Python 是否闭合 |
+| 构建/环境 | [Build___Development_Infrastructure](build-development-infrastructure.md) | `package.json` 的 `engines.node >= 24.9.0` 是本模块的运行时下限；环境脚本与探针详见 [Build___Development_Infrastructure](build-development-infrastructure.md)，决定引擎侧 Python 是否闭合 |
 
 ---
 

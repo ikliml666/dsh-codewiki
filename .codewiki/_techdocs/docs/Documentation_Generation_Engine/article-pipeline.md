@@ -6,7 +6,7 @@ description: article-pipeline 是 DocumentationGenerationEngine 里最靠近磁�
 # 文章流水线（article-pipeline）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 `article-pipeline` 是 `Documentation_Generation_Engine` 里**最靠近磁盘的那一层**：它不生成内容、不调用模型、不编排阶段，只回答三个问题——「这一轮到底有哪些改动」「这篇文章能不能写进 wiki」「库里已经躺着的坏文章该修还是该删」。三个问题各由一个纯函数模块承担，合起来构成「产物落盘前的最后一道闸门」与「落盘时的变更依据」。
 
@@ -68,7 +68,7 @@ flowchart TD
 
 - **契约只有一份实现**。质量门判「刚渲染出来的页」、落地器判「库里躺着的存量页」必须用同一套口径，否则会出现「门说 defects=0、存量体检说这篇坏了」同时挂在同一个终态里的自相矛盾。两边都 `import` `article-contract.js` 的 `inspectArticle`，并用同一个 `NATIVE_ARTICLE_OPTS`。
 - **链接扫描只有一份规则**。`scanPageLinks` 来自 `lib/engine/wiki-links.js`（见 [engine-contract-quality：引擎契约与质量裁决层](engine-core/engine-contract-quality.md)），契约、校对（`proofread.js`）、门与改写器共用，避免「门判它是死链、改写器却认不出这条链接」。
-- **路径归一只有一份实现**。`toPosix` / `decodeGitPath` 来自 `lib/git-paths.js`（见 [FSoft 引擎工具链（fsoft-engine-tools）](../Build___Development_Infrastructure/fsoft-engine-tools.md)）。
+- **路径归一只有一份实现**。`toPosix` / `decodeGitPath` 来自 `lib/git-paths.js`（见 [fsoft-engine-tools](../Build___Development_Infrastructure/fsoft-engine-tools.md)）。
 
 ---
 
@@ -271,7 +271,7 @@ flowchart TD
 
 ### 4.4 中文路径：`decodeGitPath` 的两层落差
 
-`git` 默认 `core.quotepath=true`，非 ASCII 路径会被输出成 `"a/\344\270\255.md"`（八进制字节转义 + 双引号）。不还原的话 `isWikiProduct` 匹配不上 `.codewiki/`，中文名的 wiki 产物会被当成源码变更塞进 `sourceChanges`，增量 planner 每轮都以为产物是新源码。转义是按**字节**做的，所以「解开转义」必须把字节重新拼成 Buffer 再按 UTF-8 解码（一个中文字符是三个 `\NNN`）。实现见 `lib/git-paths.js`（[FSoft 引擎工具链（fsoft-engine-tools）](../Build___Development_Infrastructure/fsoft-engine-tools.md)）；解码对未转义串是幂等的，所以「调用方已关 quotepath」与「这里再解一层」不冲突。
+`git` 默认 `core.quotepath=true`，非 ASCII 路径会被输出成 `"a/\344\270\255.md"`（八进制字节转义 + 双引号）。不还原的话 `isWikiProduct` 匹配不上 `.codewiki/`，中文名的 wiki 产物会被当成源码变更塞进 `sourceChanges`，增量 planner 每轮都以为产物是新源码。转义是按**字节**做的，所以「解开转义」必须把字节重新拼成 Buffer 再按 UTF-8 解码（一个中文字符是三个 `\NNN`）。实现见 `lib/git-paths.js`（[fsoft-engine-tools](../Build___Development_Infrastructure/fsoft-engine-tools.md)）；解码对未转义串是幂等的，所以「调用方已关 quotepath」与「这里再解一层」不冲突。
 
 ### 4.5 可测性
 
@@ -351,13 +351,13 @@ sequenceDiagram
 - 受管状态与清单（`_native-state`、`engine-lock.json`）：[engine-state-manifest：引擎清单与跨轮受管状态](engine-core/engine-state-manifest.md)
 - 任务与状态管理（job 记录、`update-record` 终态判定）：[作业状态与持久化层（job-and-state）](../Job_Orchestration___State_Management/job-and-state.md)
 - `cw index` 的 frontmatter 解析语义：[codewiki-vendor（仓库内 vendored `cw` CLI）](../Execution_Runtime___Vendored_Engine/codewiki-vendor.md)
-- `git-paths.js` 路径归一与解码：[FSoft 引擎工具链（fsoft-engine-tools）](../Build___Development_Infrastructure/fsoft-engine-tools.md)
+- `git-paths.js` 路径归一与解码：[fsoft-engine-tools](../Build___Development_Infrastructure/fsoft-engine-tools.md)
 
 ??? abstract "Documented components (6)"
-    - [`hasBlockingIssue`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`isWritable`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`issueSummary`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`makeWriteSet`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`assemble`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Carticle-repair.js) — `lib\article-repair.js`
-    - [`collect`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cchange-set.js) — `lib\change-set.js`
+    - [`hasBlockingIssue`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`isWritable`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`issueSummary`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`makeWriteSet`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`assemble`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Carticle-repair.js) — `lib\article-repair.js`
+    - [`collect`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cchange-set.js) — `lib\change-set.js`
 

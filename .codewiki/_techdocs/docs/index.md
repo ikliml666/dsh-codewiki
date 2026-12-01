@@ -6,7 +6,7 @@ description: dsh-codewiki 是 DSH 插件 @ikliml666/dsh-codewiki，目标是把�
 # dsh-codewiki 仓库概览
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 `dsh-codewiki` 是 DSH 插件 `@ikliml666/dsh-codewiki`，目标是把“为仓库生成或更新 CodeWiki”从一次同步调用，变成一条**可观测、可恢复、可取消的后台任务**。插件由宿主 Node 半侧与浏览器半侧组成：前者负责任务编排、引擎裁决、质量门、状态持久化与本机 HTTP 端点；后者提供设置卡片和侧边栏面板。真正的文档理解、聚类与写作由随包分发的 FSoft Python 引擎完成，索引与基线由 Rust `cw` 工具完成，只有经过质量门裁决的产物才会写入目标仓库的 `.codewiki/` 与 `CodeWiki.md`。
 
@@ -113,10 +113,10 @@ sequenceDiagram
 | [作业编排与状态管理（Job Orchestration & State Management）](Job_Orchestration___State_Management.md) | 控制面 | `cw` / `generate` / `update` / `progress` 四个工具、tick 状态机、取消、自动调度、自动提交、本机端点、任务现场持久化 |
 | [Documentation_Generation_Engine 模块概览](Documentation_Generation_Engine.md) | 文档生成内核 | 跨语言协议、`EngineResult` 契约、质量门、受管状态、模型桥、落地与回滚、文章契约 |
 | [Execution_Runtime___Vendored_Engine 概览](Execution_Runtime___Vendored_Engine.md) | 执行运行时 | Python 入口与阶段映射、并行与断点、`cw` 的索引、基线、frontmatter 语义 |
-| [构建与开发基础设施（Build___Development_Infrastructure）概述](Build___Development_Infrastructure.md) | 构建与验收 | `package.json`、`cordis.patch.yml`、venv 构建、`doctor`、无 LLM 探针、路径归一 |
+| [构建与开发基础设施](Build___Development_Infrastructure.md) | 构建与验收 | `package.json`、`cordis.patch.yml`、venv 构建、`doctor`、无 LLM 探针、路径归一 |
 
 ## 构建、运行与验证
 
 `dsh-codewiki` 以 npm 包形态交付，`package.json` 同时声明 Node 入口、`exports["./client"]`、`files` 白名单以及 `dsh.client` / `dsh.bundle` 元数据。部署到 DSH 时，宿主 profile 的 bundle 列表配合 `cordis.patch.yml` 将 `id=codewiki` 插入插件配置；浏览器半侧由 `client.js` 在宿主启动时注册，修改后需要重启 dsh 才能生效。插件不另起独立服务，面板通过仅回环的 `/api/codewiki/*` 访问宿主。
 
-运行前需要准备 Python 引擎环境：`tools/fsoft-engine/setup-env.sh` 以 `set -euo pipefail` 安装依赖快照并以 editable 方式安装引擎，`doctor` 再以只读方式检查 `pip check` 与 `.codewiki/engine-lock.json` 指纹；环境不闭合时任务直接失败为 `engine-missing` / `engine-deps`，不会自动安装依赖。工程验收链为 `setup-env.sh` → `doctor` → `probe-no-llm-graph.py` → 真实编译，前三段不消耗模型额度。构建、配置覆盖、发布白名单与探针细节见 [构建与开发基础设施（Build___Development_Infrastructure）概述](Build___Development_Infrastructure.md)。
+运行前需要准备 Python 引擎环境：`tools/fsoft-engine/setup-env.sh` 以 `set -euo pipefail` 安装依赖快照并以 editable 方式安装引擎，`doctor` 再以只读方式检查 `pip check` 与 `.codewiki/engine-lock.json` 指纹；环境不闭合时任务直接失败为 `engine-missing` / `engine-deps`，不会自动安装依赖。工程验收链为 `setup-env.sh` → `doctor` → `probe-no-llm-graph.py` → 真实编译，前三段不消耗模型额度。构建、配置覆盖、发布白名单与探针细节见 [构建与开发基础设施](Build___Development_Infrastructure.md)。

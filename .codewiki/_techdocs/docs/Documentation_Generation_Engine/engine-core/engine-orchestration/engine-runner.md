@@ -6,7 +6,7 @@ description: engine-runner 是 DocumentationGenerationEngine/engine-core/engine-
 # engine-runner：原生引擎执行与裁决编排
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`6ee2cb70`](https://github.com/ikliml666/dsh-codewiki/commit/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5) on 2026-12-01 with `beam-free`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`fa939504`](https://github.com/ikliml666/dsh-codewiki/commit/fa93950490d6ca86f13fdd51085db4c4c0f63713) on 2026-12-01 with `beam-free`. Check the code before relying on details.
 
 `engine-runner` 是 `Documentation_Generation_Engine/engine-core/engine-orchestration` 下的执行层，负责把「一次 CodeWiki 编译」从一句请求变成**可机读的终态结论**。它只包含两个文件，却承担两类完全不同性质的职责：
 
@@ -257,7 +257,7 @@ FSoft 只从 `<old_commit>..<new_commit>` 取 diff，读的却是工作区文件
 
 180 分钟的来历：真机唯一一次跑完的编译分阶段实测 `articles 66.0min + crosscut 10.0min + review 68.9min + queued 29.2min ≈ 174 分钟`，早期 45 分钟预算会在阶段 3 刚开头（percent 54）被砍掉，一篇都写不出来——那不是编译失败，是预算低于物理耗时。
 
-运行环境约束见 `package.json`：`node >= 24.9.0`、`dsh >= 0.2.0-rc.0`；原生通道需要本机 Python 3.10+ 与闭合依赖环境（修复脚本 `tools/fsoft-engine/setup-env.sh`，见 [构建与开发基础设施（Build___Development_Infrastructure）概述](../../../Build___Development_Infrastructure.md)）。依赖不闭合时以 `engine-deps` 明确失败，绝不「先跑起来再说」。
+运行环境约束见 `package.json`：`node >= 24.9.0`、`dsh >= 0.2.0-rc.0`；原生通道需要本机 Python 3.10+ 与闭合依赖环境（修复脚本 `tools/fsoft-engine/setup-env.sh`，见 [构建与开发基础设施](../../../Build___Development_Infrastructure.md)）。依赖不闭合时以 `engine-deps` 明确失败，绝不「先跑起来再说」。
 
 ---
 
@@ -328,6 +328,6 @@ flowchart LR
 单测还依赖 `client.js` 的两处纯函数式设计：`createProtocolReader` 不碰进程（可逐字节喂，模拟管道任意切分），以及 `DSH_CODEWIKI_ENGINE_SILENCE_MS` 允许把静默阈值压到 30 秒以上便于快速验证。
 
 ??? abstract "Documented components (2)"
-    - [`runEngine`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cclient.js) — `lib\engine\client.js`
-    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/6ee2cb703d495fc7bdaab8ecb6b8da03334eeca5/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
+    - [`runEngine`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cclient.js) — `lib\engine\client.js`
+    - [`noop`](https://github.com/ikliml666/dsh-codewiki/blob/fa93950490d6ca86f13fdd51085db4c4c0f63713/lib%5Cengine%5Cnative-run.js) — `lib\engine\native-run.js`
 

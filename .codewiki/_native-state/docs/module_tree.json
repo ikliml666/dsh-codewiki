@@ -473,7 +473,24 @@
             "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue.push",
             "tools\\fsoft-engine\\probe-no-llm-graph.py::main",
             "tools\\fsoft-engine\\probe-graph-patch.py::main",
-            "tools\\fsoft-engine\\probe-graph-timing.py::main"
+            "tools\\fsoft-engine\\probe-graph-timing.py::main",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_c",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_cpp",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_csharp",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_dart",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_go",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_java",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_js",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_kotlin",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_php",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_ruby",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_rust",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_scala",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_ts",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::_zig",
+            "tools\\fsoft-engine\\probe-graph-scan-scaling.py::main",
+            "tools\\fsoft-engine\\verify-graph-runtime-tests.py::main",
+            "tools\\fsoft-engine\\verify-graph-runtime-tests.py::run_test"
         ],
         "children": {
             "build-configuration": {
