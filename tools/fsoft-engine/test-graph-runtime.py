@@ -208,6 +208,22 @@ class Holder {
 }
 """
 
+# 字段初始化表达式里的调用点**不在任何方法内**，method_node 为 None，键里只有类节点
+# 能区分它属于哪个类。两个类各有同名字段 w、分别指向 A 和 B：键里丢了类节点时，第二个
+# 调用点会复用第一个的答案，把 B.poke 误解析成 A.poke（实测过，见 verify 脚本的对应变异）。
+JAVA_FIELD_INIT = """
+class A { void poke() {} }
+class B { void poke() {} }
+class Holder1 {
+  private A w = new A();
+  private Object v = w.poke();
+}
+class Holder2 {
+  private B w = new B();
+  private Object v = w.poke();
+}
+"""
+
 RUBY_CALLS = """
 class Widget
   def poke; end
@@ -295,6 +311,7 @@ def main(argv: list[str]) -> int:
         six_baseline[lang] = getattr(six_modules[lang], entry)(filename, source, ".")
     six_baseline["cpp-nested"] = cpp.analyze_cpp_file("nested.cpp", CPP_NESTED, ".")
     six_baseline["scala-position"] = scala.analyze_scala_file("position.scala", SCALA_POSITION, ".")
+    six_baseline["java-field-init"] = java.analyze_java_file("fieldinit.java", JAVA_FIELD_INIT, ".")
 
     # ---- 1b. 在 install() 之前挂计数器 ----
     # 补丁在 install() 时把当时的原方法捕获进闭包；事后再改属性打不中它。
@@ -426,6 +443,22 @@ def main(argv: list[str]) -> int:
         {(r.callee, r.call_line) for r in scala_position[1]}
         == {(r.callee, r.call_line) for r in six_baseline["scala-position"][1]},
         f"{[(r.callee, r.call_line) for r in scala_position[1]]}",
+    )
+
+    # 类节点必须进键：两个类各有同名字段 w、分别指向 A 与 B，两处都有调用点。
+    # 键里丢了类节点时第二个会复用第一个的答案（B.poke → A.poke），这是本题最容易
+    # 漏掉的失败形态——它不报错、不改结构，只把一个 callee 悄悄换成另一个。
+    java_field_init = java.analyze_java_file("fieldinit.java", JAVA_FIELD_INIT, ".")
+    _fi_callees = {(r.caller, r.callee, r.call_line) for r in java_field_init[1]}
+    check(
+        "两个类的同名字段各自解析到自己的类型（类节点在缓存键里）",
+        _fi_callees == {(r.caller, r.callee, r.call_line) for r in six_baseline["java-field-init"][1]},
+        f"{sorted(_fi_callees)}",
+    )
+    check(
+        "字段初始化里的两个调用点分别命中 A.poke 与 B.poke",
+        {"A.poke", "B.poke"} <= {c for _, c, _ in _fi_callees},
+        f"{sorted({c for _, c, _ in _fi_callees})}",
     )
 
     # ---- 4. 每条补丁真的减少了它要减少的那件事 ----

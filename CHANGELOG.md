@@ -4,14 +4,34 @@
 
 ### Performance
 
-- **Java** `java.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.50 → 1.01**。
-- **Kotlin** `kotlin.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.65 → 1.01**。
-- **C#** `csharp.py:_find_variable_type`：按 `(最近方法/构造器/局部函数节点, 最近类型节点, 变量名)` 记忆化；k **1.52 → 0.97**。
-- **C++** `cpp.py:_find_variable_type`：按 `(最内层 compound_statement/field_declaration_list/translation_unit, 变量名)` 记忆化完整祖先链结果；k **1.63 → 0.95**。
-- **Scala** `scala.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名, 同名声明位置桶)` 记忆化，位置边界本身也按前三项缓存；k **1.73 → 0.93**。
-- **Ruby** `ruby.py:_receiver_class`：按 `(最近 method/singleton_method 节点, 变量名)` 记忆化；k **1.86 → 0.93**。
+- **Java** `java.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.47 → 1.04**。
+- **Kotlin** `kotlin.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.60 → 0.96**。
+- **C#** `csharp.py:_find_variable_type`：按 `(最近方法/构造器/局部函数节点, 最近类型节点, 变量名)` 记忆化；k **1.50 → 0.95**。
+- **C++** `cpp.py:_find_variable_type`：按 `(最内层 compound_statement/field_declaration_list/translation_unit, 变量名)` 记忆化完整祖先链结果；k **1.65 → 0.96**。
+- **Scala** `scala.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名, 同名声明位置桶)` 记忆化，位置边界本身也按前三项缓存；k **1.70 → 0.86**。
+- **Ruby** `ruby.py:_receiver_class`：按 `(最近 method/singleton_method 节点, 变量名)` 记忆化；k **1.85 → 1.12**。
 
-六组实测均来自同一次 `probe-graph-scan-scaling.py` 运行，100 调用用例的热点命中均为 100；回归测试由 26 项增至 46 项，变异由 7 条增至 12 条且全部变红。
+前后两端都是本机实跑：修复前用 `probe-graph-scan-scaling.py --no-patch`，修复后用默认模式，
+14 种语言各一次完整运行。100 调用用例的热点命中均为 100（JS 为 200——一处调用点会问两次）。
+
+**缓存键不是统一的，这六处的语义各不相同**，照抄 JS 的 scope 表会算错：
+
+| 语言 | 答案由什么决定 | 依据 |
+| --- | --- | --- |
+| Java / Kotlin / C# | 最近方法节点 + 最近类节点 + 变量名 | 方法层失败会继续查类成员，两层都要进键 |
+| C++ | 最内层 block + 变量名 | `cpp.py:538-549` 沿整条祖先链逐层搜、首个命中即返回 |
+| Scala | 方法 + 类 + 变量名 + **同名声明位置桶** | `scala.py:585-587` 只搜调用点**之前**的声明 |
+| Ruby | 最近 method 节点 + 变量名 | `ruby.py:860-865` 从方法根正序 DFS，调用点位置不参与 |
+
+Scala 与 C++ 是最容易错的两处：前者若只按方法缓存，会把"声明前解析到类字段"的答案错误复用到
+声明之后；后者若只按 `function_definition` 缓存，内层块的同名声明会污染外层。
+
+类节点必须在键里这件事单独说明：方法内的调用点由方法节点唯一确定所属类，类节点在那里冗余；
+唯一需要它的是**调用点不在任何方法内**（字段初始化表达式），此时只能靠类节点区分类。实测把它
+从键里去掉，Java 的 `B.poke` 被解析成 `A.poke`——不报错、不改结构、不改边数，只把一个 callee
+悄悄换掉，是本题最难发现的失败形态。`test-graph-runtime.py` 的 `JAVA_FIELD_INIT` 专为它而设。
+
+回归测试由 26 项增至 **48 项**，变异由 7 条增至 **13 条**且全部变红；产物指纹两端一致（C1–C5 全 true）。
 
 ### graph 段去掉三处重复计算（本仓 74.6 s → 1.4 s，53.7×）
 

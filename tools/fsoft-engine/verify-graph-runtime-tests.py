@@ -59,6 +59,15 @@ MUTATIONS = [
         "        return original(self, node, variable_name, *args)",
     ),
     (
+        # 只删方法节点或只删类节点都测不出来：方法内的调用点由方法节点唯一确定所属类，
+        # 类节点在那里是冗余的。能暴露的只有「调用点不在任何方法内」——字段初始化表达式。
+        # 那时 method_node 为 None，键里再没有类节点，两个类的同名同字段就互相串味
+        # （实测：B.poke 被解析成 A.poke）。
+        "Java 变量类型键里丢掉类节点",
+        "        class_node = _nearest_node(node, class_types)",
+        "        class_node = None",
+    ),
+    (
         "C++ 变量类型不缓存",
         "        if key not in cache:\n            cache[key] = original(self, node, variable_name)\n        return cache[key]",
         "        return original(self, node, variable_name)",

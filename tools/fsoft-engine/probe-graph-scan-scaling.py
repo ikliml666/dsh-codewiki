@@ -275,6 +275,11 @@ def main(argv: list[str]) -> int:
     p.add_argument("--lang", action="append", choices=sorted(LANGS),
                    help="只测这些语言（可重复）；省略则全部")
     p.add_argument("--json", action="store_true", help="只输出 JSON")
+    p.add_argument(
+        "--no-patch",
+        action="store_true",
+        help="不安装 graph 补丁，量「修复前」的原始曲线",
+    )
     args = p.parse_args(argv)
 
     fsoft_src = Path(args.fsoft_src).resolve()
@@ -283,12 +288,22 @@ def main(argv: list[str]) -> int:
         return 3
     sys.path.insert(0, str(fsoft_src))
     sys.path.insert(0, str(REPO_ROOT / "lib" / "engine" / "python"))
-    from graph_runtime import install as install_graph_runtime
 
-    patch_status = install_graph_runtime()
-    if not all(patch_status.values()):
-        print(json.dumps({"ok": False, "error": f"graph 补丁未全部安装：{patch_status}"}, ensure_ascii=False))
-        return 3
+    # 默认装补丁，量的是「现在这条路有多快」；--no-patch 量的是「修复前」。
+    # 两条曲线都要能复现：文档里「修复前 k=1.86 → 修复后 k=0.93」这种对比，两端
+    # 必须来自同一条命令的同一种模式，否则数字之间没有可比性。
+    if not args.no_patch:
+        from graph_runtime import install as install_graph_runtime
+
+        patch_status = install_graph_runtime()
+        if not all(patch_status.values()):
+            print(
+                json.dumps(
+                    {"ok": False, "error": f"graph 补丁未全部安装：{patch_status}"},
+                    ensure_ascii=False,
+                )
+            )
+            return 3
 
     import importlib
 
