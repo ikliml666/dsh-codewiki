@@ -336,6 +336,9 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 | `analyzers/rust.py` 的 `_struct_field_type` | 按 `(owner, field)` 记忆化 | 该补丁跳过，Rust 恢复每 `self.field.m()` 从文件根整树 DFS |
 | `ast_parser.py:171-176`（未打补丁，仅登记） | 预建名字索引可省掉 O(未解析×组件) | 无影响（本层刻意不做，理由见 `graph_runtime` 的 docstring） |
 
+改这五个锚点之外的语言分析器（Java/Kotlin/C#/C++/Scala/Ruby）不会让任何补丁失效——本层
+没有为它们写补丁，那六处的超线性重复计算仍未修（`docs/graph-scan-hotspots.md` 有实测数据）。
+
 ### 回滚
 
 编译不涉及数据结构迁移，回滚只有一件事：把引擎锁与受管状态一起清掉再重编。
