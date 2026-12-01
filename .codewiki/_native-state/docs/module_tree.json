@@ -395,7 +395,13 @@
             "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr",
             "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr.encode",
             "tools\\fsoft-engine\\test-graph-runtime.py::_reset_encodes",
-            "tools\\fsoft-engine\\test-graph-runtime.py::main"
+            "tools\\fsoft-engine\\test-graph-runtime.py::main",
+            "lib\\engine\\python\\graph_runtime.py::_patch_cpp_variable_type",
+            "lib\\engine\\python\\graph_runtime.py::_patch_csharp_variable_type",
+            "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
+            "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
+            "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
+            "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type"
         ],
         "children": {
             "engine-python-runtime": {
@@ -440,7 +446,13 @@
                     "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr",
                     "tools\\fsoft-engine\\test-graph-runtime.py::CountingStr.encode",
                     "tools\\fsoft-engine\\test-graph-runtime.py::_reset_encodes",
-                    "tools\\fsoft-engine\\test-graph-runtime.py::main"
+                    "tools\\fsoft-engine\\test-graph-runtime.py::main",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_cpp_variable_type",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_csharp_variable_type",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
+                    "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type"
                 ],
                 "children": {}
             },

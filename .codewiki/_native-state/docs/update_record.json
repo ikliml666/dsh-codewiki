@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-12-01T22:55:06+0800",
-  "finished_at": "2026-12-01T22:55:07+0800",
-  "outcome": "no_change",
+  "started_at": "2026-12-01T23:23:27+0800",
+  "finished_at": "2026-12-01T23:23:30+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -24,57 +24,222 @@
     }
   },
   "revision": {
-    "old_commit": "fa93950490d6ca86f13fdd51085db4c4c0f63713",
-    "new_commit": "f473472ab11a2793eb6460c119f07d1ee9b23f4f",
+    "old_commit": "f473472ab11a2793eb6460c119f07d1ee9b23f4f",
+    "new_commit": "20e8982645da2bc9c92db4307c17c601b6394a3c",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
     "counts": {
-      "added": 0,
+      "added": 8,
       "deleted": 0,
       "interface": 0,
-      "body": 0,
+      "body": 3,
       "edge": 0,
       "renamed": 0
     },
-    "added": [],
+    "added": [
+      "lib\\engine\\python\\graph_runtime.py::_nearest_node",
+      "lib\\engine\\python\\graph_runtime.py::_patch_cpp_variable_type",
+      "lib\\engine\\python\\graph_runtime.py::_patch_csharp_variable_type",
+      "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
+      "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
+      "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
+      "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type",
+      "lib\\engine\\python\\graph_runtime.py::_patch_scoped_variable_type"
+    ],
     "deleted": [],
     "interface": [],
-    "body": [],
+    "body": [
+      "lib\\engine\\python\\graph_runtime.py::install",
+      "tools\\fsoft-engine\\probe-graph-scan-scaling.py::main",
+      "tools\\fsoft-engine\\test-graph-runtime.py::main"
+    ],
     "edge": [],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "renamed": {},
+    "removed": [],
+    "routing": [
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_cpp_variable_type",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "7 tracked components in file"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_csharp_variable_type",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "8 tracked components in file"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "9 tracked components in file"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "10 tracked components in file"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "11 tracked components in file"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type",
+        "rule": "1:same_file",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "12 tracked components in file"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_nearest_node",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "lib\\engine\\python\\graph_runtime.py::_patch_scoped_variable_type",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      }
+    ],
+    "orphans": [],
+    "deleted_nodes": [],
+    "created_leaves": [],
+    "growth": {
+      "Execution_Runtime___Vendored_Engine/engine-python-runtime": 0.1304
+    },
+    "growth_flagged": []
+  },
   "reclustered": [],
-  "reports": {},
+  "reports": {
+    "Execution_Runtime___Vendored_Engine/engine-python-runtime": {
+      "leaf_path": [
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
+      ],
+      "mode": "edit",
+      "own": [
+        "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::install",
+        "lib\\engine\\python\\graph_runtime.py::_patch_cpp_variable_type",
+        "tools\\fsoft-engine\\test-graph-runtime.py::main",
+        "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
+        "lib\\engine\\python\\graph_runtime.py::_patch_csharp_variable_type"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [
+        "lib\\engine\\python\\graph_runtime.py::_patch_scoped_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::_nearest_node"
+      ],
+      "refch": [],
+      "entered": [
+        "lib\\engine\\python\\graph_runtime.py::_patch_cpp_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::_patch_csharp_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
+        "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
+        "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type"
+      ],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-python-runtime"
+    },
+    "Build___Development_Infrastructure": {
+      "leaf_path": [
+        "Build___Development_Infrastructure"
+      ],
+      "mode": "edit",
+      "own": [
+        "tools\\fsoft-engine\\probe-graph-scan-scaling.py::main"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [],
+      "refch": [],
+      "entered": [],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "Build___Development_Infrastructure"
+    }
+  },
   "ownership": [],
-  "active": [],
+  "active": [
+    {
+      "leaf": "Execution_Runtime___Vendored_Engine/engine-python-runtime",
+      "page": "engine-python-runtime",
+      "mode": "edit",
+      "order": 0
+    },
+    {
+      "leaf": "Build___Development_Infrastructure",
+      "page": "Build___Development_Infrastructure",
+      "mode": "edit",
+      "order": 1
+    }
+  ],
   "write_sets": {},
-  "fallback": {},
+  "fallback": {
+    "r_leaf": 0.125,
+    "r_tree": 0.0,
+    "n_active": 2,
+    "n_leaves": 16,
+    "n_structural": 0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3,
+    "fired": false
+  },
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
   "write_set_violations": [],
   "stale_scan": {},
   "calls": [],
-  "detector_notes": [],
+  "detector_notes": [
+    "补齐 2 个未归属文件到已有叶子：tools\\fsoft-engine\\probe-graph-scan-scaling.py, tools\\fsoft-engine\\verify-graph-runtime-tests.py"
+  ],
   "errors": [],
-  "wall_seconds": 0.06,
-  "usage_report": {
-    "schema_version": 2,
-    "scope": "this run only (modules resumed from disk cost nothing)",
-    "currency": "USD",
-    "cost_status": "complete",
-    "incomplete": false,
-    "unknown_usage_calls": 0,
-    "n_calls": 0,
-    "totals": {
-      "cost_usd": 0.0
-    },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
-  },
-  "run_id": "1dad5a30-ddf6-4445-bfc0-bf7c1582cd05"
+  "wall_seconds": 3.08,
+  "usage_report": null,
+  "run_id": "9e07736f-80e8-4eb3-8495-9830f06992b4"
 }
