@@ -115,6 +115,124 @@ impl Holder {
 """
 
 
+JAVA_CALLS = """
+class Widget { void poke() {} }
+class Holder {
+  void run() {
+    Widget w = new Widget();
+    w.poke();
+    w.poke();
+    w.poke();
+    w.poke();
+  }
+}
+"""
+
+KOTLIN_CALLS = """
+class Widget { fun poke() {} }
+class Holder {
+  fun run() {
+    val w = Widget()
+    w.poke()
+    w.poke()
+    w.poke()
+    w.poke()
+  }
+}
+"""
+
+CSHARP_CALLS = """
+class Widget { void Poke() {} }
+class Holder {
+  void Run() {
+    var w = new Widget();
+    w.Poke();
+    w.Poke();
+    w.Poke();
+    w.Poke();
+  }
+}
+"""
+
+CPP_CALLS = """
+class Widget { public: void poke() {} };
+class Holder {
+  void run() {
+    Widget w;
+    w.poke();
+    w.poke();
+    w.poke();
+    w.poke();
+  }
+};
+"""
+
+CPP_NESTED = """
+class Outer { public: void poke() {} };
+class Inner { public: void poke() {} };
+void run() {
+  Outer w;
+  w.poke();
+  {
+    Inner w;
+    w.poke();
+  }
+}
+"""
+
+SCALA_CALLS = """
+class Widget { def poke(): Unit = {} }
+class Holder {
+  def run(): Unit = {
+    val w = new Widget()
+    w.poke()
+    w.poke()
+    w.poke()
+    w.poke()
+  }
+}
+"""
+
+# 同名局部声明之前应命中类字段，之后才命中局部变量。只按方法节点缓存会把
+# 第一次的结果错用于后一个调用点。
+SCALA_POSITION = """
+class FieldType { def poke(): Unit = {} }
+class LocalType { def poke(): Unit = {} }
+class Holder {
+  val w: FieldType = new FieldType()
+  def run(): Unit = {
+    w.poke()
+    val w = new LocalType()
+    w.poke()
+  }
+}
+"""
+
+RUBY_CALLS = """
+class Widget
+  def poke; end
+end
+class Holder
+  def run
+    w = Widget.new
+    w.poke
+    w.poke
+    w.poke
+    w.poke
+  end
+end
+"""
+
+SIX_LANG_CASES = (
+    ("java-variable-type", "java", "analyze_java_file", "TreeSitterJavaAnalyzer", "_find_variable_type", "h.java", JAVA_CALLS),
+    ("kotlin-variable-type", "kotlin", "analyze_kotlin_file", "TreeSitterKotlinAnalyzer", "_find_variable_type", "h.kt", KOTLIN_CALLS),
+    ("csharp-variable-type", "csharp", "analyze_csharp_file", "TreeSitterCSharpAnalyzer", "_find_variable_type", "h.cs", CSHARP_CALLS),
+    ("cpp-variable-type", "cpp", "analyze_cpp_file", "TreeSitterCppAnalyzer", "_find_variable_type", "h.cpp", CPP_CALLS),
+    ("scala-variable-type", "scala", "analyze_scala_file", "TreeSitterScalaAnalyzer", "_find_variable_type", "h.scala", SCALA_CALLS),
+    ("ruby-receiver-class", "ruby", "analyze_ruby_file", "TreeSitterRubyAnalyzer", "_receiver_class", "h.rb", RUBY_CALLS),
+)
+
+
 class CountingStr(str):
     """str 子类，记录 `encode` 被调用了多少次。
 
@@ -146,7 +264,18 @@ def main(argv: list[str]) -> int:
     sys.path.insert(0, args.fsoft_src)
 
     import graph_runtime
-    from codewiki.src.be.dependency_analyzer.analyzers import javascript, rust, typescript
+    from codewiki.src.be.dependency_analyzer.analyzers import (
+        csharp,
+        cpp,
+        java,
+        javascript,
+        kotlin,
+        ruby,
+        rust,
+        scala,
+        typescript,
+    )
+    six_modules = {"java": java, "kotlin": kotlin, "csharp": csharp, "cpp": cpp, "scala": scala, "ruby": ruby}
 
     # ---- 1. 未打补丁时的基线：先量出「不做任何优化」的数字 ----
     print("\n[1] 未打补丁的基线（这些数字是后面断言的分母）")
@@ -161,6 +290,11 @@ def main(argv: list[str]) -> int:
         "sample.ts", TS_ANNOTATED, "."
     )
     base_rust_nodes, base_rust_rels = rust.analyze_rust_file("sample.rs", RUST_STRUCT, ".")
+    six_baseline = {}
+    for _, lang, entry, _, _, filename, source in SIX_LANG_CASES:
+        six_baseline[lang] = getattr(six_modules[lang], entry)(filename, source, ".")
+    six_baseline["cpp-nested"] = cpp.analyze_cpp_file("nested.cpp", CPP_NESTED, ".")
+    six_baseline["scala-position"] = scala.analyze_scala_file("position.scala", SCALA_POSITION, ".")
 
     # ---- 1b. 在 install() 之前挂计数器 ----
     # 补丁在 install() 时把当时的原方法捕获进闭包；事后再改属性打不中它。
@@ -185,6 +319,18 @@ def main(argv: list[str]) -> int:
         return _orig_struct_field_type(self, root, owner, field_name)
 
     rust.TreeSitterRustAnalyzer._struct_field_type = counting_struct_field_type
+
+    six_scans = {lang: 0 for _, lang, *_ in SIX_LANG_CASES}
+    for _, lang, _, class_name, method_name, _, _ in SIX_LANG_CASES:
+        cls = getattr(six_modules[lang], class_name)
+        original = getattr(cls, method_name)
+        # 优化正确时首次推断仍要调用它；用真实返回值而不是固定替身，同时验证
+        # 这条接缝在补丁异常自愈后也能继续提供原始行为。
+        def counting_original(self, *args, __original=original, __lang=lang, **kwargs):
+            six_scans[__lang] += 1
+            return __original(self, *args, **kwargs)
+
+        setattr(cls, method_name, counting_original)
 
     # ---- 2. 逐条补丁各自装上 ----
     print("\n[2] 逐条补丁的安装状态")
@@ -257,6 +403,31 @@ def main(argv: list[str]) -> int:
         f"{sorted(redecl_targets)}",
     )
 
+    for _, lang, entry, _, _, filename, source in SIX_LANG_CASES:
+        patched = getattr(six_modules[lang], entry)(filename, source, ".")
+        expected = six_baseline[lang][1]
+        check(
+            f"{lang} 调用关系与未打补丁一致",
+            [(r.caller, r.callee, r.call_line) for r in patched[1]]
+            == [(r.caller, r.callee, r.call_line) for r in expected],
+            f"{[(r.caller, r.callee) for r in patched[1]]}",
+        )
+
+    cpp_nested = cpp.analyze_cpp_file("nested.cpp", CPP_NESTED, ".")
+    check(
+        "C++ 嵌套块保留同名变量的内外层类型",
+        {(r.callee, r.call_line) for r in cpp_nested[1]}
+        == {(r.callee, r.call_line) for r in six_baseline["cpp-nested"][1]},
+        f"{[(r.callee, r.call_line) for r in cpp_nested[1]]}",
+    )
+    scala_position = scala.analyze_scala_file("position.scala", SCALA_POSITION, ".")
+    check(
+        "Scala 同名局部声明前的调用仍解析为类字段",
+        {(r.callee, r.call_line) for r in scala_position[1]}
+        == {(r.callee, r.call_line) for r in six_baseline["scala-position"][1]},
+        f"{[(r.callee, r.call_line) for r in scala_position[1]]}",
+    )
+
     # ---- 4. 每条补丁真的减少了它要减少的那件事 ----
     print("\n[4] 补丁真的起了作用（不是装上了但空转）")
     _reset_encodes()
@@ -311,6 +482,16 @@ def main(argv: list[str]) -> int:
         rust_scans == 1,
         f"3 次 self.inner.poke() 触发 {rust_scans} 次扫描",
     )
+    for patch_name, lang, entry, _, _, filename, source in SIX_LANG_CASES:
+        six_scans[lang] = 0
+        getattr(six_modules[lang], entry)(filename, source, ".")
+        scans = six_scans[lang]
+        check(
+            f"{patch_name} 同一方法四个调用点只推断一次",
+            scans == 1,
+            f"实际触发原热点 {scans} 次（下界 1、上界 1）",
+        )
+
     # ---- 5. 补丁装不上时的失败姿态：不许抛，只许「这条没有」 ----
     print("\n[5] 锚点缺失时的失败姿态（只许变慢，不许把编译打挂）")
     # 三条都验：只删 JS 类的话，TS 与 Rust 的守护从装上到失效都不会变红。

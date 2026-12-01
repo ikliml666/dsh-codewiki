@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### Performance
+
+- **Java** `java.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.50 → 1.01**。
+- **Kotlin** `kotlin.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.65 → 1.01**。
+- **C#** `csharp.py:_find_variable_type`：按 `(最近方法/构造器/局部函数节点, 最近类型节点, 变量名)` 记忆化；k **1.52 → 0.97**。
+- **C++** `cpp.py:_find_variable_type`：按 `(最内层 compound_statement/field_declaration_list/translation_unit, 变量名)` 记忆化完整祖先链结果；k **1.63 → 0.95**。
+- **Scala** `scala.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名, 同名声明位置桶)` 记忆化，位置边界本身也按前三项缓存；k **1.73 → 0.93**。
+- **Ruby** `ruby.py:_receiver_class`：按 `(最近 method/singleton_method 节点, 变量名)` 记忆化；k **1.86 → 0.93**。
+
+六组实测均来自同一次 `probe-graph-scan-scaling.py` 运行，100 调用用例的热点命中均为 100；回归测试由 26 项增至 46 项，变异由 7 条增至 12 条且全部变红。
+
 ### graph 段去掉三处重复计算（本仓 74.6 s → 1.4 s，53.7×）
 
 准备阶段慢的根因不是并行度不够。graph 段（`DependencyGraphBuilder.build_dependency_graph`）

@@ -54,6 +54,31 @@ MUTATIONS = [
         "        return original(self, root, owner, field_name)",
     ),
     (
+        "Java 变量类型不缓存",
+        "        if key not in cache:\n            cache[key] = original(self, node, variable_name, *args)\n        return cache[key]",
+        "        return original(self, node, variable_name, *args)",
+    ),
+    (
+        "C++ 变量类型不缓存",
+        "        if key not in cache:\n            cache[key] = original(self, node, variable_name)\n        return cache[key]",
+        "        return original(self, node, variable_name)",
+    ),
+    (
+        "Scala 变量类型不缓存",
+        "        if key not in cache:\n            cache[key] = original(self, node, variable_name)\n        return cache[key]\n\n    _find_variable_type.__dsh_scala_variable_type__ = True",
+        "        return original(self, node, variable_name)\n\n    _find_variable_type.__dsh_scala_variable_type__ = True",
+    ),
+    (
+        "Scala 同名声明位置索引不缓存",
+        "            indexes[scope_key] = boundaries",
+        "            pass  # mutated",
+    ),
+    (
+        "Ruby 接收者类型不缓存",
+        "        if key not in cache:\n            cache[key] = original(self, call_node, receiver_name)\n        return cache[key]",
+        "        return original(self, call_node, receiver_name)",
+    ),
+    (
         "install() 退回「至少装上一条」的布尔",
         "    installed = [name for name, ok in status.items() if ok]",
         "    installed = [name for name, ok in status.items() if ok]\n    return bool(installed)",

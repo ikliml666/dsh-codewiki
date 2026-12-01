@@ -334,10 +334,17 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 | `analyzers/javascript.py` 的 `_find_new_initializer` | 按 scope 建 new 初始化器表 | 该补丁跳过，JS 恢复每调用点全子树 DFS |
 | `analyzers/typescript.py` 的 `_find_declared_type` | 按 scope 建类型声明表 | 同上，TS 侧 |
 | `analyzers/rust.py` 的 `_struct_field_type` | 按 `(owner, field)` 记忆化 | 该补丁跳过，Rust 恢复每 `self.field.m()` 从文件根整树 DFS |
+| `analyzers/java.py:498` 的 `_find_variable_type` | 按方法、类、变量名记忆化局部与字段类型 | 该补丁跳过，Java 恢复每调用点重复搜索方法及类 |
+| `analyzers/kotlin.py:441` 的 `_find_variable_type` | 按方法、类、变量名记忆化局部、参数与属性类型 | 该补丁跳过，Kotlin 恢复每调用点重复搜索 |
+| `analyzers/csharp.py:639` 的 `_find_variable_type` | 按方法、最近类型、变量名记忆化 | 该补丁跳过，C# 恢复参数、局部、字段与属性重复搜索 |
+| `analyzers/cpp.py:537` 的 `_find_variable_type` | 按最内层块、变量名缓存完整祖先链结果 | 该补丁跳过，C++ 恢复逐层祖先 DFS |
+| `analyzers/scala.py:562` 的 `_find_variable_type` | 按方法、类、变量名及同名声明位置桶缓存 | 该补丁跳过，Scala 恢复按调用点位置重复搜索 |
+| `analyzers/ruby.py:857` 的 `_receiver_class` | 按最近方法、变量名缓存 `Const.new` 推断 | 该补丁跳过，Ruby 恢复每调用点方法子树 DFS |
 | `ast_parser.py:171-176`（未打补丁，仅登记） | 预建名字索引可省掉 O(未解析×组件) | 无影响（本层刻意不做，理由见 `graph_runtime` 的 docstring） |
 
-改这五个锚点之外的语言分析器（Java/Kotlin/C#/C++/Scala/Ruby）不会让任何补丁失效——本层
-没有为它们写补丁，那六处的超线性重复计算仍未修（`docs/graph-scan-hotspots.md` 有实测数据）。
+六个新增语言锚点均已由 `PATCH_NAMES` 与测试逐条覆盖；记忆化缓存只挂在单文件分析器实例上。
+C++ 必须按最内层块区分祖先链，Scala 必须保留调用点相对同名声明的位置；上游若改变这些语义，
+不仅要复核锚点存在，还要重跑 C++ 嵌套块与 Scala 声明前后两个行为用例。
 
 ### 回滚
 

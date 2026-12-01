@@ -282,6 +282,13 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"ok": False, "error": f"{fsoft_src} 下没有 codewiki/ 包"}, ensure_ascii=False))
         return 3
     sys.path.insert(0, str(fsoft_src))
+    sys.path.insert(0, str(REPO_ROOT / "lib" / "engine" / "python"))
+    from graph_runtime import install as install_graph_runtime
+
+    patch_status = install_graph_runtime()
+    if not all(patch_status.values()):
+        print(json.dumps({"ok": False, "error": f"graph 补丁未全部安装：{patch_status}"}, ensure_ascii=False))
+        return 3
 
     import importlib
 

@@ -1,4 +1,4 @@
-"""原生依赖图扫描的三处热点修复（插件侧运行时补丁，不改第三方源码）。
+"""原生依赖图扫描的热点修复（插件侧运行时补丁，不改第三方源码）。
 
 ## 要解决的问题
 
@@ -140,6 +140,12 @@ PATCH_NAMES = (
     "js-receiver",
     "ts-declared-type",
     "rust-struct-fields",
+    "java-variable-type",
+    "kotlin-variable-type",
+    "csharp-variable-type",
+    "cpp-variable-type",
+    "scala-variable-type",
+    "ruby-receiver-class",
 )
 
 _INSTALLED = False
@@ -370,6 +376,215 @@ def _patch_rust_struct_fields(cls) -> bool:
     return True
 
 
+def _nearest_node(node, types):
+    current = node.parent
+    while current is not None and current.type not in types:
+        current = current.parent
+    return current
+
+
+def _patch_scoped_variable_type(cls, method_types, class_types, marker: str) -> bool:
+    """记忆化 Java/Kotlin/C# 的方法与最近类两层类型推断。
+
+    原实现先找最近方法，查参数与局部声明；未命中后找最近类，查构造参数与
+    字段/属性（java.py:499-559、kotlin.py:446-537、csharp.py:641-682）。调用点位置
+    不参与选择，因此键是两个祖先节点身份加变量名。方法为 None 时类键仍能区分
+    同文件的多个顶层类。top_level_nodes 在三个上游函数体里都未被读取，不进键。
+    """
+    method_name = "_find_variable_type"
+    original = getattr(cls, method_name, None)
+    if original is None:
+        logger.warning("dsh: %s 没有 %s，跳过变量类型记忆化", cls.__name__, method_name)
+        return False
+    if getattr(original, marker, False):
+        return True
+    cache_attr = f"_dsh_{cls.__name__}_variable_type"
+
+    def _find_variable_type(self, node, variable_name, *args):
+        cache = self.__dict__.get(cache_attr)
+        if cache is None:
+            cache = {}
+            self.__dict__[cache_attr] = cache
+        method_node = _nearest_node(node, method_types)
+        class_node = _nearest_node(node, class_types)
+        key = (
+            _scope_key(method_node) if method_node is not None else None,
+            _scope_key(class_node) if class_node is not None else None,
+            variable_name,
+        )
+        if key not in cache:
+            cache[key] = original(self, node, variable_name, *args)
+        return cache[key]
+
+    setattr(_find_variable_type, marker, True)
+    setattr(
+        cls,
+        method_name,
+        _self_healing(cls, method_name, _find_variable_type, original, f"{cls.__name__} 变量类型记忆化"),
+    )
+    return True
+
+
+def _patch_java_variable_type(cls) -> bool:
+    return _patch_scoped_variable_type(
+        cls,
+        ("method_declaration", "constructor_declaration"),
+        ("class_declaration",),
+        "__dsh_java_variable_type__",
+    )
+
+
+def _patch_kotlin_variable_type(cls) -> bool:
+    return _patch_scoped_variable_type(
+        cls,
+        ("function_declaration",),
+        ("class_declaration", "object_declaration"),
+        "__dsh_kotlin_variable_type__",
+    )
+
+
+def _patch_csharp_variable_type(cls) -> bool:
+    from codewiki.src.be.dependency_analyzer.analyzers.csharp import _TYPE_DECLS
+
+    return _patch_scoped_variable_type(
+        cls,
+        ("method_declaration", "constructor_declaration", "local_function_statement"),
+        _TYPE_DECLS,
+        "__dsh_csharp_variable_type__",
+    )
+
+
+def _patch_cpp_variable_type(cls) -> bool:
+    """按 (最内层块, 变量名) 记忆化 C++ 的一次完整祖先链推断。
+
+    cpp.py:538-549 从调用点沿每层 compound_statement/field_declaration_list/
+    translation_unit 查变量，并在 function_definition 查参数，首个命中即返回。
+    最内层块决定整条祖先链；同一块内答案一致，内层块的同名声明不会污染外层。
+    首次调用原实现，既保持搜索顺序，也保证热点调用次数有真实下界。
+    """
+    method_name = "_find_variable_type"
+    original = getattr(cls, method_name, None)
+    if original is None:
+        logger.warning("dsh: C++ 分析器没有 _find_variable_type，跳过变量类型记忆化")
+        return False
+    if getattr(original, "__dsh_cpp_variable_type__", False):
+        return True
+
+    def _find_variable_type(self, node, variable_name: str):
+        cache = self.__dict__.get("_dsh_cpp_variable_types")
+        if cache is None:
+            cache = {}
+            self.__dict__["_dsh_cpp_variable_types"] = cache
+        block = _nearest_node(node, ("compound_statement", "field_declaration_list", "translation_unit"))
+        key = (_scope_key(block) if block is not None else None, variable_name)
+        if key not in cache:
+            cache[key] = original(self, node, variable_name)
+        return cache[key]
+
+    _find_variable_type.__dsh_cpp_variable_type__ = True
+    cls._find_variable_type = _self_healing(
+        cls, method_name, _find_variable_type, original, "C++ 变量类型逐层记忆化"
+    )
+    return True
+
+
+def _patch_scala_variable_type(cls) -> bool:
+    """按 (方法, 类, 变量名, 位置桶) 缓存 Scala 类型推断。
+
+    scala.py:567-581 先查方法参数；:583-603 只查 start_byte 小于调用点的直接
+    局部声明；:605-635 再查最近类参数与字段。声明边界切分位置桶，同桶答案一致；
+    只按方法缓存会把局部声明前的类字段错误复用到声明之后。
+    """
+    from codewiki.src.be.dependency_analyzer.analyzers.scala import (
+        _METHOD_DEFINITION_NODES,
+        _TYPE_DEFINITION_NODES,
+    )
+
+    method_name = "_find_variable_type"
+    original = getattr(cls, method_name, None)
+    if original is None:
+        logger.warning("dsh: Scala 分析器没有 _find_variable_type，跳过变量类型记忆化")
+        return False
+    if getattr(original, "__dsh_scala_variable_type__", False):
+        return True
+
+    def _find_variable_type(self, node, variable_name: str):
+        cache = self.__dict__.get("_dsh_scala_variable_types")
+        if cache is None:
+            cache = {}
+            self.__dict__["_dsh_scala_variable_types"] = cache
+        method_node = _nearest_node(node, _METHOD_DEFINITION_NODES)
+        class_node = _nearest_node(node, _TYPE_DEFINITION_NODES)
+        scope_key = (
+            _scope_key(method_node) if method_node is not None else None,
+            _scope_key(class_node) if class_node is not None else None,
+            variable_name,
+        )
+        indexes = self.__dict__.get("_dsh_scala_declaration_indexes")
+        if indexes is None:
+            indexes = {}
+            self.__dict__["_dsh_scala_declaration_indexes"] = indexes
+        if scope_key not in indexes:
+            boundaries = []
+            if method_node is not None:
+                body = method_node.child_by_field_name("body")
+                if body is not None and body.type == "block":
+                    # 同名声明边界每个 (方法, 类, 变量) 只提取一次。
+                    boundaries = [
+                        child.start_byte
+                        for child in body.children
+                        if child.type in ("val_definition", "var_definition")
+                        and self._field_text(child, "pattern") == variable_name
+                    ]
+            indexes[scope_key] = boundaries
+        bucket = sum(boundary < node.start_byte for boundary in indexes[scope_key])
+        key = (*scope_key, bucket)
+        if key not in cache:
+            cache[key] = original(self, node, variable_name)
+        return cache[key]
+
+    _find_variable_type.__dsh_scala_variable_type__ = True
+    cls._find_variable_type = _self_healing(
+        cls, method_name, _find_variable_type, original, "Scala 变量类型位置索引"
+    )
+    return True
+
+
+def _patch_ruby_receiver_class(cls) -> bool:
+    """按 (最近 method/singleton_method, 变量名) 缓存 Ruby 构造器推断。
+
+    ruby.py:860-865 的方法祖先查找是调用点唯一上下文，随后
+    _find_new_assignment 总是从同一个方法根做正序递归 DFS；调用点位置不参与。
+    """
+    method_name = "_receiver_class"
+    original = getattr(cls, method_name, None)
+    if original is None:
+        logger.warning("dsh: Ruby 分析器没有 _receiver_class，跳过接收者类型记忆化")
+        return False
+    if getattr(original, "__dsh_ruby_receiver_class__", False):
+        return True
+
+    def _receiver_class(self, call_node, receiver_name: str):
+        scope_node = _nearest_node(call_node, ("method", "singleton_method"))
+        if scope_node is None:
+            return None
+        cache = self.__dict__.get("_dsh_ruby_receiver_classes")
+        if cache is None:
+            cache = {}
+            self.__dict__["_dsh_ruby_receiver_classes"] = cache
+        key = (_scope_key(scope_node), receiver_name)
+        if key not in cache:
+            cache[key] = original(self, call_node, receiver_name)
+        return cache[key]
+
+    _receiver_class.__dsh_ruby_receiver_class__ = True
+    cls._receiver_class = _self_healing(
+        cls, method_name, _receiver_class, original, "Ruby 接收者类型记忆化"
+    )
+    return True
+
+
+
 def _guarded_install(patch_fn, module, class_name: str, *args) -> bool:
     """把「补丁函数可能抛」收敛成「这一条没装上」。
 
@@ -449,7 +664,17 @@ def install() -> dict:
     # 内部消化成「这一条没装上」，不能让 ImportError/AttributeError 穿出去被 entry.py 的
     # 宽泛 except 变成整轮失败（也或穿得更远）。
     try:
-        from codewiki.src.be.dependency_analyzer.analyzers import javascript, rust, typescript
+        from codewiki.src.be.dependency_analyzer.analyzers import (
+            csharp,
+            cpp,
+            java,
+            javascript,
+            kotlin,
+            ruby,
+            rust,
+            scala,
+            typescript,
+        )
     except ImportError as exc:
         logger.warning("dsh: 找不到上游分析器模块（%s），本轮按未打补丁继续", exc)
         return {}
@@ -466,6 +691,22 @@ def install() -> dict:
         ),
         "rust-struct-fields": _guarded_install(
             _patch_rust_struct_fields, rust, "TreeSitterRustAnalyzer"
+        ),
+        "java-variable-type": _guarded_install(
+            _patch_java_variable_type, java, "TreeSitterJavaAnalyzer"
+        ),
+        "kotlin-variable-type": _guarded_install(
+            _patch_kotlin_variable_type, kotlin, "TreeSitterKotlinAnalyzer"
+        ),
+        "csharp-variable-type": _guarded_install(
+            _patch_csharp_variable_type, csharp, "TreeSitterCSharpAnalyzer"
+        ),
+        "cpp-variable-type": _guarded_install(_patch_cpp_variable_type, cpp, "TreeSitterCppAnalyzer"),
+        "scala-variable-type": _guarded_install(
+            _patch_scala_variable_type, scala, "TreeSitterScalaAnalyzer"
+        ),
+        "ruby-receiver-class": _guarded_install(
+            _patch_ruby_receiver_class, ruby, "TreeSitterRubyAnalyzer"
         ),
     }
 
