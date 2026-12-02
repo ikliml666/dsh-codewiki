@@ -2,14 +2,44 @@
 
 ## 未发布
 
+### Architecture
+
+**FSoft Python 引擎源码进仓库（`vendor/fsoft-codewiki`），运行期补丁层退役。**
+
+此前引擎以 editable 方式装在 gitignore 的 `.probe-fsoft/src`，因此性能修复只能写成运行期
+补丁层 `lib/engine/python/graph_runtime.py`（11 条补丁，728 行）。补丁层有两个固有代价：
+
+1. **「装不上」与「已修好」两种状态在运行期混在一起**。补丁按方法名 `getattr` 找锚点，
+   上游改名后它静默不装、图仍然正确只是慢——这个失效模式只能靠专门的探针发现。
+2. **源码修好后补丁会再包一层**。实测：11 条补丁在已修复的源码上全部「安装成功」，
+   同一份记忆化被叠成两层缓存。产物指纹一致（`73c13b9e890c331d`），但白付一层调用。
+
+现在修复是 `vendor/fsoft-codewiki` 里的普通代码（见该目录 `FORK.md`），editable 安装直接
+用那份源码，`graph_runtime.py` 与其配套的两个测试脚本一并删除。实测同一份源码两种形态：
+补丁版 1.36 s / 源码版 1.27 s，产物逐项相同。
+
+**顺带修掉一个隐式耦合**：源码分析面的排除规则（`vendor/`、`.codewiki/`、孤立 gitlink）
+原先长在 `entry.py` 里。而 `entry.py` 是协议入口，**模块顶层就把 `sys.stdout` 换成协议
+守卫**，任何 `from entry import source_exclude_patterns` 的调用方 import 瞬间自己的 stdout
+也会被换掉——探针的 `print(json)` 全进 stderr，父进程读不到，表现为「构建没有输出 JSON」。
+规则抽到 `lib/engine/python/source_surface.py`，两件事解耦；`entry.py` 保留 re-export。
+
+`vendor/` 必须在分析面之外：它是 tracked 且非 gitlink，`use_gitignore` 与
+`dangling_gitlink_patterns` 都挡不住。实测不排除时本仓依赖图从 556 个组件膨胀到 2188 个
+（146 个上游文件被当成项目源码）——正是 0.16.3 那次 45 分钟零产出事故的形态。
+排除由 `source_surface.VENDOR_PATTERNS` 负责，换 vendor 目录时要同步。
+
 ### Performance
 
-- **Java** `java.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.47 → 1.04**。
-- **Kotlin** `kotlin.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.60 → 0.96**。
-- **C#** `csharp.py:_find_variable_type`：按 `(最近方法/构造器/局部函数节点, 最近类型节点, 变量名)` 记忆化；k **1.50 → 0.95**。
-- **C++** `cpp.py:_find_variable_type`：按 `(最内层 compound_statement/field_declaration_list/translation_unit, 变量名)` 记忆化完整祖先链结果；k **1.65 → 0.96**。
-- **Scala** `scala.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名, 同名声明位置桶)` 记忆化，位置边界本身也按前三项缓存；k **1.70 → 0.86**。
-- **Ruby** `ruby.py:_receiver_class`：按 `(最近 method/singleton_method 节点, 变量名)` 记忆化；k **1.85 → 1.12**。
+> 这些修复现在**直接改在** `vendor/fsoft-codewiki` 的源码里（原来在运行期补丁层，
+> 见上面的 Architecture 段）。k 值用同一台机、同一天、同一构造重测。
+
+- **Java** `java.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.57 → 1.10**。
+- **Kotlin** `kotlin.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名)` 记忆化；k **1.63 → 1.03**。
+- **C#** `csharp.py:_find_variable_type`：按 `(最近方法/构造器/局部函数节点, 最近类型节点, 变量名)` 记忆化；k **1.53 → 1.00**。
+- **C++** `cpp.py:_find_variable_type`：按 `(最内层 compound_statement/field_declaration_list/translation_unit, 变量名)` 记忆化完整祖先链结果；k **1.63 → 0.95**。
+- **Scala** `scala.py:_find_variable_type`：按 `(最近方法节点, 最近类节点, 变量名, 同名声明位置桶)` 记忆化，位置边界本身也按前三项缓存；k **1.74 → 0.95**。
+- **Ruby** `ruby.py:_receiver_class`：按 `(最近 method/singleton_method 节点, 变量名)` 记忆化；k **1.85 → 1.03**。
 
 前后两端都是本机实跑：修复前用 `probe-graph-scan-scaling.py --no-patch`，修复后用默认模式，
 14 种语言各一次完整运行。100 调用用例的热点命中均为 100（JS 为 200——一处调用点会问两次）。
@@ -31,7 +61,10 @@ Scala 与 C++ 是最容易错的两处：前者若只按方法缓存，会把"�
 从键里去掉，Java 的 `B.poke` 被解析成 `A.poke`——不报错、不改结构、不改边数，只把一个 callee
 悄悄换掉，是本题最难发现的失败形态。`test-graph-runtime.py` 的 `JAVA_FIELD_INIT` 专为它而设。
 
-回归测试由 26 项增至 **48 项**，变异由 7 条增至 **13 条**且全部变红；产物指纹两端一致（C1–C5 全 true）。
+源码化之前这些修复由 `graph_runtime` 的运行期补丁承载，配有 48 项断言与 13 条变异；补丁层
+退役后那套测试随补丁一并删除，验收改为两份源码树的**端到端对比**
+（`probe-graph-patch.py`：C1–C4 产物一致 + C5 两份源码确实不同）与**调用点级比对**
+（`probe-graph-callsites.py`：逐条 `(caller, callee, call_line)`）。
 
 ### graph 段去掉三处重复计算（本仓 74.6 s → 1.4 s，53.7×）
 
@@ -53,16 +86,19 @@ Scala 与 C++ 是最容易错的两处：前者若只按方法缓存，会把"�
 遍历顺序与分支优先级原样保留（LIFO 栈使重复声明命中后者；TS 中 new 表达式优先于类型标注），
 因此产物不变。按补丁逐条消融（`Wxxy-CampusLogin`，2807 组件 / 8201 条关系）：
 
-| 已装补丁 | 耗时 | 本步贡献 |
+| 已装修复 | 耗时 | 本步贡献 |
 | --- | --- | --- |
 | 无 | 21.54 s | — |
 | ① 预编码 | 13.78 s | 7.76 s |
 | ① + scope 记忆化 | 5.27 s | 8.51 s |
 | ① + ② + ③ Rust 字段记忆化 | 5.16 s | 0.11 s |
 
-本仓库全装后 73.87 s → 1.41 s（52.4×），两端产物指纹 `b59d837690e4a5b1` 一致；
-`openrevo`（2597 组件）5.48 s → 3.54 s、`Wxxy-CampusLogin`（2807 组件）21.5 s → 5.2 s，
-C1–C4 判据（组件集 / dependsOn / 组件元数据 / 叶子集）逐项相同。
+（那三轮是在补丁层上逐条消融量出来的，消融手表现出来已随补丁层删除；数字保留作为
+「哪一处贡献最大」的历史依据。）
+
+当前口径——两份源码树端到端对比（`probe-graph-patch.py`）：本仓 65.0 s → 1.1 s（59.1×），
+两端产物指纹一致、C1–C4 逐项相同；`openrevo`（2597 组件）5.48 s → 3.54 s、
+`Wxxy-CampusLogin`（2807 组件）21.5 s → 5.2 s。
 
 （本仓的绝对耗时随源码行数变化——每加一版文档，被分析的源文件就多几个，所以不同轮次
 的读数会有 ±5 s 的漂移。判断收益看**比值**与指纹，不要拿不同轮次的绝对值互相比较。）
@@ -73,14 +109,14 @@ C1–C4 判据（组件集 / dependsOn / 组件元数据 / 叶子集）逐项相
 **真实仓库实测**（`probe-graph-patch.py`，组件级 C1–C5 + 内容指纹）：本仓 77.7 s → 1.3 s（60.7×）、
 `Wxxy-CampusLogin`（2807 组件）22.4 s → 5.1 s（4.4×）、`bing_app_reader`（836 组件）
 11.6 s → 1.1 s（11.0×）、`java课设`（798 组件）1.9 s → 0.7 s（2.8×）。
-`Wxxy-CampusHub` 只有 1.14×，因为它本来就没有这些热点（组件少、调用链浅），不是补丁失效；
+`Wxxy-CampusHub` 只有 1.14×，因为它本来就没有这些热点（组件少、调用链浅），不是修复缺失；
 加速比在 0.9–1.2 区间的仓库单次读数有 ±10% 抖动，必须重复测量再下结论。
 
 新增 `tools/fsoft-engine/probe-graph-callsites.py`：组件级比对抓不到「某个 callee 被换成另一个但
 同属一个组件」（本轮的类节点串味就是此形态），这个探针下沉到 relationship 级逐条比
 `(caller, callee, call_line)`。七个真实仓库（合计 26,880 条关系）全部 0 差异。
 
-**并行实测（回答「能不能上多线程」）**：补丁后逐文件分析占 57%–81%，且当前是串行循环，所以直接量了
+**并行实测（回答「能不能上多线程」）**：修复后逐文件分析占 57%–81%，且当前是串行循环，所以直接量了
 一次（`probe-graph-parallel.py`，`Wxxy-CampusLogin`，463 个文件 / 2422 函数）：
 
 | 方式 | 1 | 2 | 4 | 8 workers |
@@ -126,6 +162,10 @@ JS 3.6%（TypeScript 32%、Rust 26%）；另有 `1/java课设` 含 106 个 `.jav
 
 ### graph 段补丁的失败姿态修正（静默丢图 → 自愈退场）
 
+> **历史条目**：补丁层已退役（见本文档顶部 Architecture 段），下面两节记录的是它存在期间
+> 修掉的缺陷。这些教训对现在的源码形态仍然成立——「上游 `except Exception` 会把补丁的异常
+> 吞成空结果」这件事，正是把修复放进源码、而不是包在外面的理由之一。
+
 上一轮自述的「装不上只是慢，图仍然正确」**不成立**，本轮修正。上游的逐文件入口是
 宽泛的 `except Exception: return [], []`（`javascript.py:858-860` 等），而补丁闭包依赖
 上游的内部方法（`_find_child_by_type`、`_get_node_text`、`children`）——上游给这些方法
@@ -146,6 +186,9 @@ JS 3.6%（TypeScript 32%、Rust 26%）；另有 `1/java课设` 含 106 个 `.jav
   「装过了吗」判据永远为假，重复 `install()` 每轮多叠一层包装（实测 3 次叠 3 层）。
 
 ### graph 段补丁的自动化回归测试 + 逐条安装断言
+
+> **历史条目**：这些断言与变异脚本已随补丁层一起删除；现在由 `probe-graph-patch.py`
+> （端到端产物对比）与 `probe-graph-callsites.py`（调用点级比对）承担同等职责。
 
 新增 `tools/fsoft-engine/test-graph-runtime.py`（26 项断言，单文件零依赖，秒级，退出码即结论）
 与 `tools/fsoft-engine/verify-graph-runtime-tests.py`（7 条变异，逐条验证测试会变红）。

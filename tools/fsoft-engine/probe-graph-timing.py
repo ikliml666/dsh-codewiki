@@ -1,17 +1,20 @@
-#!/usr/bin/env python3
 """在任意仓库上单独测量 graph 段耗时（不依赖 DSH、不需要模型）。
 
 用途：判断某个语言的分析器在**真实仓库**上的实际开销，而不用整轮编译。
-和 probe-graph-patch.py 的分工：那个验「补丁对不对」，这个量「谁慢」。
+和 probe-graph-patch.py 的分工：那个前后对比，这个量「谁慢」。
 
 用法：
 
-    python tools/fsoft-engine/probe-graph-timing.py \
-        --fsoft-src ../.probe-fsoft/src --patch \
-        --repo "../Wxxy-CampusLogin" --out /tmp/gt
+    # 测插件实际使用的引擎（仓库内 vendor 的源码，已含修复）
+    python tools/fsoft-engine/probe-graph-timing.py \n        --fsoft-src ../vendor/fsoft-codewiki \n        --repo "../Wxxy-CampusLogin" --out /tmp/gt
 
-`--patch` 装插件侧的 graph_runtime 补丁；不传则测原始上游。
-`--per-language` 额外按语言汇总每个文件的解析耗时（只统计最慢的 15 个文件）。
+    # 测未修复的上游快照，用于「修复前」读数
+    python tools/fsoft-engine/probe-graph-timing.py \n        --fsoft-src ../.probe-fsoft/src \n        --repo "../Wxxy-CampusLogin"
+
+耗时差异全部来自 --fsoft-src 指向哪份源码：vendor 那份含记忆化修复，
+.probe-fsoft/src 是逐字节一致的上游快照。此前靠 --patch 在运行期打补丁来切换，
+补丁层退役后不再需要那个开关。
+--per-language 额外按语言汇总每个文件的解析耗时（只统计最慢的 N 个文件）。
 """
 from __future__ import annotations
 
@@ -33,7 +36,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--fsoft-src", required=True, help="FSoft 源码根目录（其下应有 codewiki/ 包）")
     p.add_argument("--repo", required=True, help="被测量的仓库")
     p.add_argument("--out", default=None, help="工作目录（默认系统临时目录）")
-    p.add_argument("--patch", action="store_true", help="安装插件侧 graph_runtime 补丁后再测")
     p.add_argument("--per-language", action="store_true", help="按语言汇总单文件解析耗时")
     p.add_argument("--top", type=int, default=15, help="--per-language 时列出最慢的 N 个文件")
     return p.parse_args(argv)
@@ -53,23 +55,12 @@ def main(argv: list[str] | None = None) -> int:
         return 3
 
     sys.path.insert(0, fsoft_src)
-    if args.patch:
-        plugin_python = HERE.parent.parent / "lib" / "engine" / "python"
-        if not (plugin_python / "graph_runtime.py").is_file():
-            print(json.dumps({"ok": False, "error": f"找不到 graph_runtime.py：{plugin_python}"}, ensure_ascii=False))
-            return 3
-        sys.path.insert(0, str(plugin_python))
 
     per_file: list[tuple[float, str, str]] = []
 
     try:
         from codewiki.src.config import Config
         from codewiki.src.be.dependency_analyzer import DependencyGraphBuilder
-
-        if args.patch:
-            from graph_runtime import install as install_graph_runtime
-
-            install_graph_runtime()
 
         if args.per_language:
             # 每文件计时靠包一层 _analyze_code_file。这层包装挂在全局测量路径上，
@@ -107,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         result = {
             "ok": True,
             "repo": repo,
-            "patched": bool(args.patch),
+            "engine_source": "vendor" if "vendor" in fsoft_src.replace("\\", "/") else "upstream",
             "seconds": seconds,
             "components": len(components),
             "leaf_nodes": len(leaf_nodes),

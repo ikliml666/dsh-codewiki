@@ -1,8 +1,12 @@
-#!/usr/bin/env python3
-"""验收探针：graph 段性能补丁在**真实上游源码树**上的正确性与收益。
+"""验收探针：graph 段性能修复的**正确性与收益**（真实仓库，不花模型费）。
 
-这个探针测的是 `lib/engine/python/graph_runtime.py` 的补丁，不是算法本身：
-它把同一个仓库的依赖图构建跑两遍——一次用未打补丁的上游分析器，一次用它——
+修复已经落进仓库内 vendor 的 FSoft 源码（vendor/fsoft-codewiki，见其 FORK.md），
+不再在运行期打补丁。所以「修复前 / 修复后」由**两份源码树**对比得出：
+
+  --fsoft-src       修复后的源码（默认 ../vendor/fsoft-codewiki）
+  --baseline-src    修复前的源码（默认 ../.probe-fsoft/src，逐字节一致的上游快照）
+
+它把同一个仓库的依赖图构建跑两遍——一次用 baseline 源码，一次用修复后源码——
 然后逐项比对两份图，最后打印耗时。
 
 判据（全部必须为真，否则退出码 2）：
@@ -10,26 +14,23 @@
   C2 每个组件的 dependsOn 集合完全相同
   C3 每个组件的 component_type / relative_path 完全相同
   C4 叶子节点集合完全相同
-  C5 十一条补丁**各自**都装上了（不是"至少装上一条"）
+  C5 两份源码确实是不同的代码（防呆：若两份 diff 为空，耗时差异没有意义）
 
 输出一份 JSON 到 stdout；退出码 0=全过，2=判据未过，3=异常。
 
 用法：
 
-    # 直接对当前仓库跑（补丁与未打补丁各一遍）
-    python tools/fsoft-engine/probe-graph-patch.py \
-        --fsoft-src ../.probe-fsoft/src \
-        --repo . \
-        --out /tmp/graph-patch
-
-`--repo` 默认是当前目录；`--out` 是工作目录（依赖图落在这里，不进仓库）。
+    python tools/fsoft-engine/probe-graph-patch.py --repo . --out /tmp/graph-patch
 """
+
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -40,8 +41,23 @@ HERE = Path(__file__).parent
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
+    # 内部用的子进程模式：只跑一次构建并打印 JSON（见 _build_in_subprocess）。
+    if "--self-build" in argv:
+        payload = json.loads(argv[argv.index("--self-build") + 1])
+        sys.path.insert(0, payload["fsoft_src"])
+        print(json.dumps(_build(payload["repo"], payload["out_root"], payload["tag"]), ensure_ascii=False))
+        raise SystemExit(0)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--fsoft-src", required=True, help="FSoft 源码根目录（其下应有 codewiki/ 包）")
+    p.add_argument(
+        "--fsoft-src",
+        default=str(HERE.parent.parent / "vendor" / "fsoft-codewiki"),
+        help="修复后的源码根（默认 <repo>/vendor/fsoft-codewiki）",
+    )
+    p.add_argument(
+        "--baseline-src",
+        default=str(HERE.parent.parent / ".probe-fsoft" / "src"),
+        help="修复前的源码根（默认 <repo>/.probe-fsoft/src，上游快照）",
+    )
     p.add_argument("--repo", default=".", help="被分析的仓库（默认当前目录）")
     p.add_argument("--out", default=None, help="工作目录（默认系统临时目录下的随机目录）")
     return p.parse_args(argv)
@@ -51,6 +67,16 @@ def _build(repo: str, out_root: str, tag: str) -> dict:
     """在指定的 fsoft 源码树上构建一次依赖图，返回可比对的快照。"""
     from codewiki.src.config import Config
     from codewiki.src.be.dependency_analyzer import DependencyGraphBuilder
+
+    # 必须与真实入口用同一套排除清单（vendor/、.codewiki/、孤立 gitlink）。
+    # 不传则 vendor 里那份第三方源码会被当成项目源码分析——本仓实测从 595 个组件
+    # 膨胀到 2188 个，耗时与图结构都不是线上看到的那个。
+    # 从 source_surface 取而不是从 entry 取：entry 在模块顶层劫持 sys.stdout，
+    # import 它会把本探针自己的 print 也吞掉（输出全进 stderr）。
+    plugin_python = str(HERE.parent.parent / "lib" / "engine" / "python")
+    if plugin_python not in sys.path:
+        sys.path.append(plugin_python)
+    from source_surface import source_exclude_patterns
 
     out = os.path.join(out_root, tag)
     cfg = Config(
@@ -65,6 +91,7 @@ def _build(repo: str, out_root: str, tag: str) -> dict:
         main_model="unused",
         cluster_model="unused",
         use_gitignore=True,
+        agent_instructions={"exclude_patterns": source_exclude_patterns(repo)},
     )
     started = time.time()
     components, leaf_nodes = DependencyGraphBuilder(cfg).build_dependency_graph()
@@ -97,49 +124,85 @@ def _build(repo: str, out_root: str, tag: str) -> dict:
     }
 
 
+def _build_in_subprocess(fsoft_src: str, repo: str, out_root: str, tag: str) -> dict:
+    """在独立解释器里跑一次 `_build`，把结果作为 JSON 取回来。
+
+    必须换进程：`codewiki` 一旦被 import 就进了 sys.modules，同一进程里再改
+    sys.path 也不会换实现。两次构建要用两份不同的源码，只能各起一个进程。
+    """
+    payload = json.dumps({"fsoft_src": fsoft_src, "repo": repo, "out_root": out_root, "tag": tag})
+    proc = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "--self-build", payload],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=3600,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"{tag} 构建失败（退出码 {proc.returncode}）：{(proc.stderr or proc.stdout or '')[-1500:]}"
+        )
+    line = next((ln for ln in reversed(proc.stdout.splitlines()) if ln.startswith("{")), "")
+    if not line:
+        raise RuntimeError(f"{tag} 构建没有输出 JSON：{(proc.stdout or '')[-800:]}")
+    return json.loads(line)
+
+
+def _sources_differ(left: str, right: str) -> bool:
+    """两份源码树里的分析器是否真的不同（比较关键文件的字节长度与内容哈希）。"""
+    names = (
+        "codewiki/src/be/dependency_analyzer/analyzers/javascript.py",
+        "codewiki/src/be/dependency_analyzer/analyzers/typescript.py",
+        "codewiki/src/be/dependency_analyzer/analyzers/rust.py",
+        "codewiki/src/be/dependency_analyzer/ast_parser.py",
+    )
+    for name in names:
+        a = Path(left) / name
+        b = Path(right) / name
+        if not a.is_file() or not b.is_file():
+            continue
+        if a.read_bytes() != b.read_bytes():
+            return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     fsoft_src = str(Path(args.fsoft_src).resolve())
     repo = str(Path(args.repo).resolve())
     out_root = str(Path(args.out).resolve()) if args.out else tempfile.mkdtemp(prefix="dsh-graph-patch-")
 
-    if not (Path(fsoft_src) / "codewiki").is_dir():
-        print(json.dumps({"ok": False, "error": f"--fsoft-src 下没有 codewiki/ 包：{fsoft_src}"}, ensure_ascii=False))
-        return 3
+    baseline_src = str(Path(args.baseline_src).resolve())
+    for label, path in (("--fsoft-src", fsoft_src), ("--baseline-src", baseline_src)):
+        if not (Path(path) / "codewiki").is_dir():
+            print(json.dumps({"ok": False, "error": f"{label} 下没有 codewiki/ 包：{path}"}, ensure_ascii=False))
+            return 3
     if not Path(repo).is_dir():
         print(json.dumps({"ok": False, "error": f"--repo 不存在：{repo}"}, ensure_ascii=False))
         return 3
-
-    # 插件侧的运行期补丁目录必须在 sys.path 上：被验收的对象就是它
-    # （lib/engine/python/graph_runtime.py），而不是 FSoft 源码树里的任何东西。
-    plugin_python = HERE.parent.parent / "lib" / "engine" / "python"
-    if not (plugin_python / "graph_runtime.py").is_file():
-        print(json.dumps({"ok": False, "error": f"找不到 graph_runtime.py：{plugin_python}"}, ensure_ascii=False))
-        return 3
-    sys.path.insert(0, str(plugin_python))
-    sys.path.insert(0, fsoft_src)
     Path(out_root).mkdir(parents=True, exist_ok=True)
 
-    result: dict = {"ok": False, "checks": {}, "fsoft_src": fsoft_src, "repo": repo, "out": out_root}
+    result: dict = {
+        "ok": False,
+        "checks": {},
+        "fsoft_src": fsoft_src,
+        "baseline_src": baseline_src,
+        "repo": repo,
+        "out": out_root,
+    }
     try:
-        # 基线：不装补丁，直接在未修改的分析器上跑一遍。
-        baseline = _build(repo, out_root, "baseline")
+        # 两次构建必须跑在两个**独立进程**里：同一进程内先 import 哪份源码，第二份就
+        # 再也不会被加载（sys.modules 已缓存 `codewiki`）。早先靠补丁只改方法实现绕开
+        # 了这点，现在两边的差异在源码里，必须真的换解释器。
+        baseline = _build_in_subprocess(baseline_src, repo, out_root, "baseline")
+        patched = _build_in_subprocess(fsoft_src, repo, out_root, "patched")
 
-        # 装补丁后在同一进程里再跑一遍。补丁只替换方法实现、不改任何状态，
-        # 所以两次构建之间不需要重开进程；tree-sitter 的解析器缓存与实例无关。
-        from graph_runtime import PATCH_NAMES, install as install_graph_runtime
-
-        # C5 逐条断言：每条补丁各自装上才算过。早先这里断言的是 install() 的布尔返回，
-        # 而它「至少装上一条」就算 True——某一条因上游改名被跳过时探针照旧全绿，
-        # 正好漏掉「优化悄悄失效」这种最难察觉的情形。
-        status = install_graph_runtime()
-        result["patches"] = status
-        result["checks"]["C5_patch_installed"] = all(status.get(name) for name in PATCH_NAMES)
-        missing_patches = [name for name in PATCH_NAMES if not status.get(name)]
-        if missing_patches:
-            result["missing_patches"] = missing_patches
-
-        patched = _build(repo, out_root, "patched")
+        # C5 防呆：两份源码必须真的不同，否则耗时差异无从谈起（比如误把两边指到同一处）。
+        differs = _sources_differ(baseline_src, fsoft_src)
+        result["checks"]["C5_sources_differ"] = differs
+        if not differs:
+            result["note"] = "两份 --fsoft-src 内容相同，耗时应近似相等"
 
         base_snap = baseline["snapshot"]
         patched_snap = patched["snapshot"]

@@ -80,11 +80,13 @@
 
 - [[codewiki-upstream]] — `vendor/codewiki`（MIT），基线 commit `64323823`。上游技能正文只存在于 `vendor/codewiki/skills/`，插件不注册技能；`cw` 工具暴露子命令白名单，`setup`/`uninstall` 的语义是给 Claude Code / Codex / qmd 装 hook，与 dsh 无关
 - 宿主模型目录（`llm.listProviders` / `llm.listModels` / `llm.resolveModel`）— 设置页的 provider/model 级联与思考档位都从这里读，单 provider 失败不拖累整份目录
-- FSoft 上游（`.probe-fsoft/src`，冻结快照）— `entry.py` 通过 editable 安装调用；并行能力在运行期注入
+- FSoft 上游（`vendor/fsoft-codewiki`，MIT，fork 自 `FSoft-AI4Code/CodeWiki` 的 `7fcf9354`）— `entry.py` 通过 editable 安装调用；性能修复与并行能力都在源码里，见该目录 `FORK.md`。原始上游快照仍在 `.probe-fsoft/src`，只用于「修复前」对照测量
+- 源码分析面的排除清单（`vendor/`、`.codewiki/`、孤立 gitlink）在 `lib/engine/python/source_surface.py`。**不要从 `entry.py` import 它**：`entry.py` 模块顶层会劫持 `sys.stdout`，调用方的输出会被吞掉
 
 ## Known Issues
 
 - **插件与客户端都不热加载**：改 `index.js` 或 profile patch 后需重启 dsh；`client.js` 的 `dsh.client` 声明变了也要重启才会送进浏览器。只有 `config` 的值是热读的。
+- **`vendor/fsoft-codewiki` 必须在源码分析面之外**：它是 tracked 且非 gitlink，`use_gitignore` 与 `dangling_gitlink_patterns` 都挡不住，只靠 `source_surface.VENDOR_PATTERNS` 排除。不排除时本仓依赖图从 556 个组件膨胀到 2188 个（146 个上游文件被当成项目源码），恢复 0.16.3 那次 45 分钟零产出事故。
 - **上游升级要按 `docs/fsoft-native-engine.md` 的步骤走**：四处最容易悄悄改掉的位置（`config.py` 的 exclude/artifact 开关、`doc_generator.py` 的 config 读取、`repo_analyzer.py` 的排除、`doc_generator.py` 的 `_last_update_record` 字段）都要复核，否则增量判定会静默失效。
 - **增量档位不可配**：`DEFAULT_UPDATE_OPTIONS` 恒为 `rung: '3'`，上游 `UpdateOptions` 的阈值（`tau_ren`/`tau_nb`/`tau_grow`/`k_hop`/`tau_full`/`tau_tree`/`use_routing_agent`/`use_stale_scan` 等）没有暴露到设置页。rung 3 单模块内的方法级新增不触发重写，属上游行为。
 - **artifact 页从未真正命中**：artifact 分析与依赖图节点是通的（本仓实测 3 个 artifact 节点、`artifact_index.json` 3083 tokens），但文件太少，`ensure_artifact_module` 的占比阈值未触发建独立模块，因此 `pageKind: 'artifact'` 这条映射分支在本仓库没有实证样本。

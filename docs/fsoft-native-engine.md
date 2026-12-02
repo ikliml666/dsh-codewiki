@@ -265,13 +265,17 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 
 ### 升级步骤
 
-1. 在 `.probe-fsoft/src` 里 `git fetch && git checkout <新 commit>`，记下
-   `git rev-parse HEAD` 与 `git log -1 --format=%ci`。
+1. 更新**两份**源码：
+   - `vendor/fsoft-codewiki`（线上用的那份）：用新 commit 的文件覆盖，再按下面的
+     「性能修复的位置」表**重放魔改**，最后 `pip install --no-deps -e vendor/fsoft-codewiki`。
+   - `.probe-fsoft/src`（对照用的上游快照）：`git fetch && git checkout <新 commit>`。
+   记下 `git rev-parse HEAD` 与 `git log -1 --format=%ci`。两份必须是同一个 commit。
 2. 重解依赖：正常解析必然 `ResolutionImpossible`（`openai` / `pydantic-ai-slim` /
    `pydantic` 约束互相打架），必须用 `python make_locked_requirements.py` 重新生成
    `locked-requirements.txt`，再 `pip install --no-deps -r locked-requirements.txt
    -c constraints.txt`，最后 `pip check` 必须零破损。
-3. 跑 `tools/fsoft-engine/setup-env.sh` 从零重建 venv 复核（脚本就是这条流程的固化）。
+3. 跑 `tools/fsoft-engine/setup-env.sh ../.probe-fsoft/venv ../vendor/fsoft-codewiki`
+   从零重建 venv 复核（脚本就是这条流程的固化；注意第二个参数是 vendor 那份，不是快照）。
 4. **入口面对上游 API 的假设集中在 `lib/engine/python/entry.py` 与 `stage_map.py`
    两个文件**，升级时先看这两处。可执行的复核手段：
    - `pip check` 必须零破损；
@@ -280,7 +284,7 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
    - 跑 `install_full_runtime(1)` / `install_incremental_runtime()`，两处源码锚点不命中
      会直接抛「源码锚点不匹配，拒绝安装运行时适配」；
    - 跑 no-LLM 依赖图探针（不花模型费，只验引擎能算图）：
-     `PYTHONIOENCODING=utf-8 <venv>/Scripts/python.exe tools/fsoft-engine/probe-no-llm-graph.py --fsoft-src .probe-fsoft/src`，
+     `PYTHONIOENCODING=utf-8 <venv>/Scripts/python.exe tools/fsoft-engine/probe-no-llm-graph.py --fsoft-src vendor/fsoft-codewiki`，
      输出 `"ok": true` 且 R1–R5 五条判据全 `true` 才算过。
 5. 跑真实编译：全量 → committed stale → 未提交 → 重命名 → 删除 → 取消 → 失败 →
    无变化轮。至少要有全量 + committed stale + 无变化轮三条的真机输出，否则不算验证过。
@@ -324,27 +328,44 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 | `codewiki/src/be/dependency_analyzer/analysis/repo_analyzer.py:290-291/370-403` | `user_exclude_patterns` 合并、`_matches_any` 支持目录整段匹配 | 排除写成 `.codewiki` 但只按文件名匹配，挡不住子树 |
 | `codewiki/cli/adapters/doc_generator.py:487-518` | `_last_update_record` 的 `outcome`（`incremental`/`no_change`/`full_fallback`）与 `pages_written`/`pages_removed` | 增量决议与孤儿页判定全部失准 |
 
-以下锚点由 `lib/engine/python/graph_runtime.py` 的运行期补丁依赖（最后一行为上游 PR 的改动，
-本层未实现，仅登记备查）。这类失效**不会**报错，只会让 graph 段退回原速——所以每次升级后
-跑一次 `tools/fsoft-engine/test-graph-runtime.py`，它的第 2 节会逐条报告哪个锚点没对上：
+### 性能修复的位置：vendor 源码，不是运行期补丁
 
-| 上游位置 | 补丁做什么 | 破了会怎样 |
+graph 段的重复计算修复**直接改在** `vendor/fsoft-codewiki` 的源码里（见该目录 `FORK.md`）。
+这批改动曾经是运行期补丁层（`lib/engine/python/graph_runtime.py`），已退役——理由与那套
+失效模式写在该模块的历史记录与 `CHANGELOG.md` 的 Architecture 段。
+
+升级上游时，`vendor/fsoft-codewiki` 会被新版本的源码覆盖，**魔改必须重放**。哪些文件被改过：
+
+| 文件 | 改动 | 丢了会怎样 |
 | --- | --- | --- |
-| `analyzers/javascript.py`、`typescript.py` 的 `_get_node_text` | 每份 content 只编码一次 | 该补丁跳过，JS/TS 恢复「每次取文本重编整文件」 |
-| `analyzers/javascript.py` 的 `_find_new_initializer` | 按 scope 建 new 初始化器表 | 该补丁跳过，JS 恢复每调用点全子树 DFS |
-| `analyzers/typescript.py` 的 `_find_declared_type` | 按 scope 建类型声明表 | 同上，TS 侧 |
-| `analyzers/rust.py` 的 `_struct_field_type` | 按 `(owner, field)` 记忆化 | 该补丁跳过，Rust 恢复每 `self.field.m()` 从文件根整树 DFS |
-| `analyzers/java.py:498` 的 `_find_variable_type` | 按方法、类、变量名记忆化局部与字段类型 | 该补丁跳过，Java 恢复每调用点重复搜索方法及类 |
-| `analyzers/kotlin.py:441` 的 `_find_variable_type` | 按方法、类、变量名记忆化局部、参数与属性类型 | 该补丁跳过，Kotlin 恢复每调用点重复搜索 |
-| `analyzers/csharp.py:639` 的 `_find_variable_type` | 按方法、最近类型、变量名记忆化 | 该补丁跳过，C# 恢复参数、局部、字段与属性重复搜索 |
-| `analyzers/cpp.py:537` 的 `_find_variable_type` | 按最内层块、变量名缓存完整祖先链结果 | 该补丁跳过，C++ 恢复逐层祖先 DFS |
-| `analyzers/scala.py:562` 的 `_find_variable_type` | 按方法、类、变量名及同名声明位置桶缓存 | 该补丁跳过，Scala 恢复按调用点位置重复搜索 |
-| `analyzers/ruby.py:857` 的 `_receiver_class` | 按最近方法、变量名缓存 `Const.new` 推断 | 该补丁跳过，Ruby 恢复每调用点方法子树 DFS |
-| `ast_parser.py:171-176`（未打补丁，仅登记） | 预建名字索引可省掉 O(未解析×组件) | 无影响（本层刻意不做，理由见 `graph_runtime` 的 docstring） |
+| `analyzers/javascript.py`、`analyzers/typescript.py` | `__init__` 预编码 `_content_bytes`，`_get_node_text` 用它 | JS/TS 恢复「每次取文本重编整文件」；本仓实测该项独占过 53.4 s |
+| `analyzers/javascript.py` `_find_new_initializer` | 按 scope 建 `_new_initializers` 表 | JS 恢复每调用点全子树 DFS（k 回到 2.1） |
+| `analyzers/typescript.py` `_find_declared_type` | 按 scope 建 `_declared_types` 表 | 同上，TS 侧 |
+| `analyzers/rust.py` `_struct_field_type` | 按 `(owner, field)` 记忆化，遍历抽成 `_scan_struct_field_type` | Rust 恢复每 `self.field.m()` 从文件根整树 DFS |
+| `analyzers/java.py` `_find_variable_type` | `(方法, 类, 变量名)` 记忆化，原逻辑移入 `_resolve_variable_type` | Java 恢复每调用点重复搜索方法及类成员 |
+| `analyzers/kotlin.py` `_find_variable_type` | 同上 | Kotlin 恢复每调用点重复搜索 |
+| `analyzers/csharp.py` `_find_variable_type` | 同上（方法/构造器/局部函数 × 类型声明） | C# 恢复参数、局部、字段与属性重复搜索 |
+| `analyzers/cpp.py` `_find_variable_type` | `(最内层块, 变量名)` 记忆化 | C++ 恢复逐层祖先 DFS |
+| `analyzers/scala.py` `_find_variable_type` | `(方法, 类, 变量名, 声明位置桶)`，边界列表按前三项再缓存 | Scala 恢复按调用点位置重复搜索；**且会算错**（声明前的类字段答案被复用到声明后） |
+| `analyzers/ruby.py` `_receiver_class` | `(最近 method, 变量名)` 记忆化 | Ruby 恢复每调用点方法子树 DFS |
+| `analyzers/scope_cache.py` | **新增文件**：`scope_key` / `nearest_node` / `memoize` | 上面六处 import 全部失败 |
+| `ast_parser.py` `_build_components_from_analysis` | 预建 `first_component_by_name` 索引 | 每个未解析 callee 遍历全部组件 |
 
-六个新增语言锚点均已由 `PATCH_NAMES` 与测试逐条覆盖；记忆化缓存只挂在单文件分析器实例上。
-C++ 必须按最内层块区分祖先链，Scala 必须保留调用点相对同名声明的位置；上游若改变这些语义，
-不仅要复核锚点存在，还要重跑 C++ 嵌套块与 Scala 声明前后两个行为用例。
+升级后跑这两条（都不花模型费，退出码必须 0）：
+
+```bash
+PYTHONIOENCODING=utf-8 .probe-fsoft/venv/Scripts/python.exe \
+  tools/fsoft-engine/probe-graph-patch.py --repo . --out /tmp/gp
+PYTHONIOENCODING=utf-8 .probe-fsoft/venv/Scripts/python.exe \
+  tools/fsoft-engine/probe-graph-callsites.py . vendor/fsoft-codewiki
+```
+
+第一条比 `--baseline-src`（默认 `.probe-fsoft/src`）与 `--fsoft-src`（默认 vendor）两份源码的
+产物与耗时；第二条下沉到 relationship 级，抓「组件级指纹看不出 callee 被换掉」那类回归。
+
+六个语言的缓存键互不相同，原因见 `docs/graph-scan-hotspots.md`：C++ 必须按最内层块区分
+祖先链，Scala 必须保留调用点相对同名声明的位置。上游若改变这些语义，不仅要复核锚点存在，
+还要重跑 C++ 嵌套块与 Scala 声明前后两个行为用例。
 
 ### 回滚
 

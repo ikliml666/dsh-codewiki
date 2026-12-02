@@ -52,18 +52,12 @@ def main(argv):
     p.add_argument("--fsoft-src", required=True)
     p.add_argument("--repo", required=True)
     p.add_argument("--workers", default="1,2,4,8")
-    p.add_argument("--patch", action="store_true", help="安装 graph 补丁后再测")
     a = p.parse_args(argv)
 
     fsoft = str(Path(a.fsoft_src).resolve())
     repo = str(Path(a.repo).resolve())
     sys.path.insert(0, fsoft)
     sys.path.insert(0, str(Path(__file__).parent.parent.parent / "lib" / "engine" / "python"))
-
-    if a.patch:
-        import graph_runtime
-
-        graph_runtime.install()
 
     # 复用上游的文件发现，保证文件集与真实构建一致
     from codewiki.src.be.dependency_analyzer.analysis.analysis_service import AnalysisService
@@ -89,7 +83,6 @@ def main(argv):
 
     out = {
         "repo": repo,
-        "patched": a.patch,
         "files": len(tasks),
         "by_language": {
             lang: sum(1 for _, l in files if l == lang) for lang in ("javascript", "typescript", "rust")

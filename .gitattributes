@@ -1,0 +1,9 @@
+# vendored 上游源码保持逐字节原样。
+#
+# `git diff --check` 会把上游自带的 trailing whitespace / 末尾空行报成问题，但这里
+# **不该去修**：vendor/fsoft-codewiki 的价值在于「与上游某个 commit 逐文件一致，差异只有
+# 我们主动重放的魔改」。顺手清理空白会让 `diff -r .probe-fsoft/src vendor/fsoft-codewiki`
+# 出现成百行噪音，把真正要看的那几处修复淹掉——升级上游时也就无法判断哪些差异是我们改的。
+#
+# 所以对整个 vendor 目录关掉空白检查；本仓库自己的代码仍然正常检查。
+vendor/** -whitespace

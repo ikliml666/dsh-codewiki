@@ -13,7 +13,10 @@
 # 加约束文件是防止清单里某些未钉死的间接依赖被 pip 升级跑偏。
 #
 # 用法：bash tools/fsoft-engine/setup-env.sh <目标目录> <FSoft 源码根> [python 可执行文件]
-#   例：bash tools/fsoft-engine/setup-env.sh ../.probe-fsoft/venv ../.probe-fsoft/src
+#   例（正常：装仓库内 vendor 的那份，含本仓库的修复）
+#     bash tools/fsoft-engine/setup-env.sh ../.probe-fsoft/venv ../vendor/fsoft-codewiki
+#   例（对照：装未修改的上游快照，只用于量「修复前」）
+#     bash tools/fsoft-engine/setup-env.sh /tmp/venv-upstream ../.probe-fsoft/src
 #
 # 注意：本脚本只在插件仓库**之外**建环境，不把 venv 提进 git，也不碰 DSH 进程的 Python。
 set -euo pipefail

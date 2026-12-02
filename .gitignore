@@ -1,5 +1,10 @@
 node_modules/
 vendor/codewiki/target/
+# vendored 的 FSoft Python 引擎是同仓库维护的真源码（见其 FORK.md），
+# 但它的构建残留不进库。
+vendor/fsoft-codewiki/**/__pycache__/
+vendor/fsoft-codewiki/**/*.pyc
+vendor/fsoft-codewiki/*.egg-info/
 *.log
 
 # cw 二进制备份（丢失源码的最后产物，安全网）

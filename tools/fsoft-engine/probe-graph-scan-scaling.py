@@ -21,10 +21,18 @@
 
 用法：
 
+    # 修复后（默认指向仓库内 vendor 的源码）
+    python tools/fsoft-engine/probe-graph-scan-scaling.py
+    # 修复前（上游快照）
     python tools/fsoft-engine/probe-graph-scan-scaling.py --fsoft-src .probe-fsoft/src
-    python tools/fsoft-engine/probe-graph-scan-scaling.py --fsoft-src .probe-fsoft/src --lang rust --json
+
+    # 单语言 / JSON
+    python tools/fsoft-engine/probe-graph-scan-scaling.py --lang rust --json
 
 退出码 0 = 全部跑完；3 = 环境问题（源码树不存在等）。
+
+**两条曲线必须各自说明来源**：默认源（vendor）量的是修复后，`.probe-fsoft/src`
+（上游快照）量的是修复前。跨轮对比时两端要用同一种构造与同一份源码，否则数字没有可比性。
 """
 from __future__ import annotations
 
@@ -270,7 +278,7 @@ LANGS = {
 
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--fsoft-src", default=str(REPO_ROOT / ".probe-fsoft" / "src"),
+    p.add_argument("--fsoft-src", default=str(REPO_ROOT / "vendor" / "fsoft-codewiki"),
                    help="FSoft 源码根目录（其下应有 codewiki/ 包）")
     p.add_argument("--lang", action="append", choices=sorted(LANGS),
                    help="只测这些语言（可重复）；省略则全部")
@@ -289,21 +297,22 @@ def main(argv: list[str]) -> int:
     sys.path.insert(0, str(fsoft_src))
     sys.path.insert(0, str(REPO_ROOT / "lib" / "engine" / "python"))
 
-    # 默认装补丁，量的是「现在这条路有多快」；--no-patch 量的是「修复前」。
-    # 两条曲线都要能复现：文档里「修复前 k=1.86 → 修复后 k=0.93」这种对比，两端
-    # 必须来自同一条命令的同一种模式，否则数字之间没有可比性。
-    if not args.no_patch:
-        from graph_runtime import install as install_graph_runtime
-
-        patch_status = install_graph_runtime()
-        if not all(patch_status.values()):
-            print(
-                json.dumps(
-                    {"ok": False, "error": f"graph 补丁未全部安装：{patch_status}"},
-                    ensure_ascii=False,
-                )
+    # 修复已经在仓库内 vendor 的源码里，所以「修复前 / 修复后」不再由运行期补丁
+    # 切换，而是由 --fsoft-src 指向哪份源码决定：
+    #   默认（../vendor/fsoft-codewiki）= 修复后
+    #   --no-patch 会提醒你改指向 .probe-fsoft/src（逐字节一致的上游快照）
+    if args.no_patch and "vendor" in fsoft_src.as_posix():
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "error": "要量「修复前」，请把 --fsoft-src 指向 .probe-fsoft/src"
+                    "（上游快照）；vendor 那份已含修复。",
+                },
+                ensure_ascii=False,
             )
-            return 3
+        )
+        return 3
 
     import importlib
 

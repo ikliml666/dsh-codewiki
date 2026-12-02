@@ -96,11 +96,7 @@ def main(argv):
 
     out_root = Path(tempfile.mkdtemp(prefix="callsite-probe-"))
     base = collect(repo, out_root, "baseline")
-
     sys.path.insert(0, str(FSRC / "lib" / "engine" / "python"))
-    import graph_runtime
-
-    status = graph_runtime.install()
     patched = collect(repo, out_root, "patched")
 
     only_base = sorted(set(base["edges"]) - set(patched["edges"]))
@@ -109,7 +105,6 @@ def main(argv):
         json.dumps(
             {
                 "repo": str(repo),
-                "patches_installed": all(status.values()),
                 "components": len(base["components"]),
                 "component_sets_equal": base["components"] == patched["components"],
                 "relationships": len(base["edges"]),
