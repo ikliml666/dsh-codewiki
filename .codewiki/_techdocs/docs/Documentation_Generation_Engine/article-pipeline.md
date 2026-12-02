@@ -6,7 +6,7 @@ description: article-pipeline 是 DocumentationGenerationEngine 里最靠近磁�
 # 文章流水线（article-pipeline）
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`52d3c187`](https://github.com/ikliml666/dsh-codewiki/commit/52d3c18729dece512646882b2ccf59f2c59fbc42) on 2026-12-02 with `beam-contributor`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`4b05f657`](https://github.com/ikliml666/dsh-codewiki/commit/4b05f657dbe9ace81176ac29fdd4287e203d6342) on 2026-12-02 with `beam-contributor`. Check the code before relying on details.
 
 `article-pipeline` 是 `Documentation_Generation_Engine` 里**最靠近磁盘的那一层**：它不生成内容、不调用模型、不编排阶段，只回答三个问题——「这一轮到底有哪些改动」「这篇文章能不能写进 wiki」「库里已经躺着的坏文章该修还是该删」。三个问题各由一个纯函数模块承担，合起来构成「产物落盘前的最后一道闸门」与「落盘时的变更依据」。
 
@@ -354,10 +354,10 @@ sequenceDiagram
 - `git-paths.js` 路径归一与解码：[fsoft-engine-tools](../Build___Development_Infrastructure/fsoft-engine-tools.md)
 
 ??? abstract "Documented components (6)"
-    - [`hasBlockingIssue`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`isWritable`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`issueSummary`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`makeWriteSet`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Carticle-contract.js) — `lib\article-contract.js`
-    - [`assemble`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Carticle-repair.js) — `lib\article-repair.js`
-    - [`collect`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cchange-set.js) — `lib\change-set.js`
+    - [`hasBlockingIssue`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`isWritable`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`issueSummary`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`makeWriteSet`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Carticle-contract.js) — `lib\article-contract.js`
+    - [`assemble`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Carticle-repair.js) — `lib\article-repair.js`
+    - [`collect`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cchange-set.js) — `lib\change-set.js`
 

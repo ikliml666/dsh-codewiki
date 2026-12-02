@@ -2,31 +2,25 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "8f159a5f3beab81c4e065afc13d603f59ab95812",
-    "headCommit": "eba8961ecee2af8bb1fe3a653658c3e98a082507"
+    "baseCommit": "eba8961ecee2af8bb1fe3a653658c3e98a082507",
+    "headCommit": "4b05f657dbe9ace81176ac29fdd4287e203d6342"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "8f159a5f3beab81c4e065afc13d603f59ab95812",
-    "headCommit": "eba8961ecee2af8bb1fe3a653658c3e98a082507",
+    "baseCommit": "eba8961ecee2af8bb1fe3a653658c3e98a082507",
+    "headCommit": "4b05f657dbe9ace81176ac29fdd4287e203d6342",
     "committed": [
       "CHANGELOG.md",
-      "docs/graph-scan-hotspots.md",
-      "tools/fsoft-engine/probe-graph-callsites.py",
-      "tools/fsoft-engine/probe-graph-parallel.py"
-    ],
-    "staged": [],
-    "unstaged": [
       "docs/graph-scan-hotspots.md"
     ],
+    "staged": [],
+    "unstaged": [],
     "untracked": [],
     "deleted": [],
     "renamed": [],
     "reason": ""
   },
-  "unconsumed": [
-    "docs/graph-scan-hotspots.md"
-  ],
+  "unconsumed": [],
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
@@ -34,9 +28,8 @@
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "工作区未提交改动已合成临时 commit 52d3c18729de（1 个文件，不挂 ref）：本轮记账指向它，下一轮增量据此对齐",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx5hf96p-1-native（31 个文件）",
-    "本轮把 2 个未提交源码改动一并写进产物（快照 52d3c18729de）：docs/graph-scan-hotspots.md、lib/engine/python/graph_runtime.py"
+    "持久化基线 8f159a5 与本次 cw 基线 eba8961 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mx5hfz21-2-native（31 个文件）"
   ],
-  "updatedAt": "2026-12-02T02:03:50.108Z"
+  "updatedAt": "2026-12-02T02:04:22.904Z"
 }

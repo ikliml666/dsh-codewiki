@@ -6,7 +6,7 @@ description: 本模块是插件在编译执行期真正“动手”的那一层�
 # Execution_Runtime___Vendored_Engine 概览
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`52d3c187`](https://github.com/ikliml666/dsh-codewiki/commit/52d3c18729dece512646882b2ccf59f2c59fbc42) on 2026-12-02 with `beam-contributor`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`4b05f657`](https://github.com/ikliml666/dsh-codewiki/commit/4b05f657dbe9ace81176ac29fdd4287e203d6342) on 2026-12-02 with `beam-contributor`. Check the code before relying on details.
 
 本模块是插件在**编译执行期**真正“动手”的那一层：一半是运行在独立子进程里的 Python 引擎适配层，另一半是随包分发的 Rust `cw` 命令行工具。它不实现任何文档理解算法——依赖图、模块聚类、文章写作与增量 diff 全部交给 vendored 的上游 FSoft 引擎；`cw` 只负责“文件系统 + git + YAML”这一层确定性操作。本模块的职责是让这两者**安全、可观测、可裁决地**接入宿主 Node 侧：把一次编译变成可翻译的协议流，把产物变成可索引、可记账的库。
 
@@ -108,55 +108,55 @@ flowchart LR
 - **vendor 目录不可被上游覆盖**：`codewiki-vendor` 相对上游只有两处 fork（wiki 内化到仓库内、相对路径统一 `/`），覆盖会退回中心制并让 `cw index` 报 `No wiki found`。
 
 ??? abstract "Documented components (55)"
-    - [`_ProtocolOnly`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Centry.py) — `lib\engine\python\entry.py`
-    - [`_popen_init_utf8`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Centry.py) — `lib\engine\python\entry.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Centry.py) — `lib\engine\python\entry.py`
-    - [`run_leaf_agents`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfsoft_runtime.py) — `lib\engine\python\fsoft_runtime.py`
-    - [`_SharedTreeIO`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`articles_ceiling`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
-    - [`file_owner`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Ctree_coverage.py) — `lib\engine\python\tree_coverage.py`
-    - [`project_name`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/vendor%5Ccodewiki%5Csrc%5Cconfig.rs) — `vendor\codewiki\src\config.rs`
-    - [`ArticleFrontmatter`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/vendor%5Ccodewiki%5Csrc%5Cfrontmatter.rs) — `vendor\codewiki\src\frontmatter.rs`
-    - [`Cli`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
-    - [`capitalize`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
-    - [`WikiMeta`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/vendor%5Ccodewiki%5Csrc%5Cmeta.rs) — `vendor\codewiki\src\meta.rs`
-    - [`claude_home`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/vendor%5Ccodewiki%5Csrc%5Csetup.rs) — `vendor\codewiki\src\setup.rs`
-    - [`configure_full_runtime`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`current_concurrency`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`_merge_tree`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`write_tree_exclusive`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`_node_at`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`_run_module`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`_walk`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`_run_parallel`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`_install_shared_tree_io`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`install_full_runtime`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
-    - [`is_incremental`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
-    - [`articles_percent`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
-    - [`map_stage`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
-    - [`percent_of`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
-    - [`ChannelBreaker`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cchannel_breaker.py) — `lib\engine\python\channel_breaker.py`
-    - [`_line_count`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
-    - [`_is_full_read`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
-    - [`_placeholder`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
-    - [`compact_messages`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
-    - [`_replace_content`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
-    - [`_scope_key`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_patch_node_text`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_collect_first_wins`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_patch_js_receiver_lookup`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_patch_ts_declared_type`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_patch_rust_struct_fields`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_patch_unresolved_callee_lookup`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`install`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`check`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
-    - [`CountingStr`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
-    - [`CountingStr.encode`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
-    - [`_reset_encodes`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
-    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
-    - [`_patch_cpp_variable_type`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_patch_csharp_variable_type`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
-    - [`_patch_java_variable_type`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_ProtocolOnly`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Centry.py) — `lib\engine\python\entry.py`
+    - [`_popen_init_utf8`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Centry.py) — `lib\engine\python\entry.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Centry.py) — `lib\engine\python\entry.py`
+    - [`run_leaf_agents`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfsoft_runtime.py) — `lib\engine\python\fsoft_runtime.py`
+    - [`_SharedTreeIO`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`articles_ceiling`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
+    - [`file_owner`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Ctree_coverage.py) — `lib\engine\python\tree_coverage.py`
+    - [`project_name`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/vendor%5Ccodewiki%5Csrc%5Cconfig.rs) — `vendor\codewiki\src\config.rs`
+    - [`ArticleFrontmatter`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/vendor%5Ccodewiki%5Csrc%5Cfrontmatter.rs) — `vendor\codewiki\src\frontmatter.rs`
+    - [`Cli`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
+    - [`capitalize`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/vendor%5Ccodewiki%5Csrc%5Cmain.rs) — `vendor\codewiki\src\main.rs`
+    - [`WikiMeta`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/vendor%5Ccodewiki%5Csrc%5Cmeta.rs) — `vendor\codewiki\src\meta.rs`
+    - [`claude_home`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/vendor%5Ccodewiki%5Csrc%5Csetup.rs) — `vendor\codewiki\src\setup.rs`
+    - [`configure_full_runtime`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`current_concurrency`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`_merge_tree`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`write_tree_exclusive`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`_node_at`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`_run_module`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`_walk`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`_run_parallel`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`_install_shared_tree_io`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`install_full_runtime`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cfull_parallel_runtime.py) — `lib\engine\python\full_parallel_runtime.py`
+    - [`is_incremental`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
+    - [`articles_percent`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
+    - [`map_stage`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
+    - [`percent_of`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cstage_map.py) — `lib\engine\python\stage_map.py`
+    - [`ChannelBreaker`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cchannel_breaker.py) — `lib\engine\python\channel_breaker.py`
+    - [`_line_count`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
+    - [`_is_full_read`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
+    - [`_placeholder`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
+    - [`compact_messages`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
+    - [`_replace_content`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Chistory_compaction.py) — `lib\engine\python\history_compaction.py`
+    - [`_scope_key`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_patch_node_text`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_collect_first_wins`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_patch_js_receiver_lookup`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_patch_ts_declared_type`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_patch_rust_struct_fields`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_patch_unresolved_callee_lookup`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`install`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`check`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
+    - [`CountingStr`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
+    - [`CountingStr.encode`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
+    - [`_reset_encodes`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
+    - [`main`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/tools%5Cfsoft-engine%5Ctest-graph-runtime.py) — `tools\fsoft-engine\test-graph-runtime.py`
+    - [`_patch_cpp_variable_type`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_patch_csharp_variable_type`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
+    - [`_patch_java_variable_type`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/lib%5Cengine%5Cpython%5Cgraph_runtime.py) — `lib\engine\python\graph_runtime.py`
     - … and 5 more
 

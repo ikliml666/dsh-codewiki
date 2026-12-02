@@ -6,7 +6,7 @@ description: 本页介绍 dsh-codewiki 插件的构建、打包、安装与运�
 # 构建与开发基础设施
 
 !!! info "Generated documentation"
-    This page was written by CodeWiki from the source code at commit [`52d3c187`](https://github.com/ikliml666/dsh-codewiki/commit/52d3c18729dece512646882b2ccf59f2c59fbc42) on 2026-12-02 with `beam-contributor`. Check the code before relying on details.
+    This page was written by CodeWiki from the source code at commit [`4b05f657`](https://github.com/ikliml666/dsh-codewiki/commit/4b05f657dbe9ace81176ac29fdd4287e203d6342) on 2026-12-02 with `beam-contributor`. Check the code before relying on details.
 
 本页介绍 dsh-codewiki 插件的构建、打包、安装与运行时配置基础设施。
 
@@ -45,7 +45,7 @@ description: 本页介绍 dsh-codewiki 插件的构建、打包、安装与运�
 - [fsoft-engine-tools](fsoft-engine-tools.md)
 
 ??? abstract "Documented components (3)"
-    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/cordis.patch.yml) — `cordis.patch.yml`
-    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/package.json) — `package.json`
-    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/52d3c18729dece512646882b2ccf59f2c59fbc42/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
+    - [`cordis.patch.yml`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/cordis.patch.yml) — `cordis.patch.yml`
+    - [`package.json`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/package.json) — `package.json`
+    - [`setup-env.sh`](https://github.com/ikliml666/dsh-codewiki/blob/4b05f657dbe9ace81176ac29fdd4287e203d6342/tools/fsoft-engine/setup-env.sh) — `tools/fsoft-engine/setup-env.sh`
 
