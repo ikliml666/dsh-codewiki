@@ -1,3 +1,13 @@
+# 这份清单按 `pip freeze` 逐行落盘，不是从 pyproject 重新解析——上游依赖集直接解析必然
+# ResolutionImpossible，只能这样装。副作用是：pyproject 声明了、而某次 freeze 时恰好没装的
+# 包不会被写进来。
+#
+# 以下三条是 2026-12 从零重建时补的，此前缺失导致 `pip check` 在**任何**源码上都失败
+# （上游快照同样失败，与本仓改动无关）。版本取自当时的已验证环境，装完 `pip check` 干净：
+#   coding-agent-wrapper==0.1.9   引擎的 agent 包装层，pyproject 直接依赖
+#   typer==0.27.3                 coding-agent-wrapper 的运行时依赖（pip check 报的就是它）
+#   shellingham==1.5.4            typer 的运行时依赖
+# 升级上游时如果 pyproject 变了，这三条要跟着复核。
 aiofile==3.12.3
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
@@ -133,9 +143,6 @@ sniffio==1.3.1
 sse-starlette==3.6.0
 starlette==1.10.0
 tenacity==9.1.4
-# typer 是 coding-agent-wrapper 的运行时依赖；漏掉它 pip check 会在从零重建时报
-# 「coding-agent-wrapper requires typer」。这份清单按 pip freeze 逐行落盘，不是重新解析，
-# 所以 pyproject 声明了而 freeze 时恰好没装的包必须手工补进来。
 typer==0.27.3
 tiktoken==0.14.0
 tokenizers==0.23.3

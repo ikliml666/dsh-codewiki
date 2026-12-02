@@ -2,6 +2,26 @@
 
 ## 未发布
 
+### Fixed
+
+**退役补丁层时丢掉的两处覆盖，评审发现后已补回。**
+
+1. **调用点级探针是恒真的**。`probe-graph-callsites.py` 原先在**同一个进程**里连跑两次
+   `collect()`，靠在两次之间往 `sys.path` 插插件目录来切换实现。补丁层还在时那样可行，
+   补丁层删除后 `codewiki` 第一次 import 已进 `sys.modules`，第二次改 `sys.path` 完全不生效
+   ——baseline 与 patched 跑的是同一份源码，「0 差异」因此**必然**成立。改为两份源码各起一个
+   子进程，并加 `_sources_differ()` 防呆（两份源码相同直接退出码 3）。文档里三行「关系级
+   0 差异」已用修好的探针重测（2047 / 1365 / 2475 条关系，均 0 差异）。
+2. **行为回归测试被一并删掉，没有迁移**。`test-graph-runtime.py`（48 项）与
+   `verify-graph-runtime-tests.py`（13 条变异）里有一半不是在测补丁，而是在测「优化后的
+   分析器与本该等价的语义」——Java 类节点进键、Scala 位置桶、C++ 最内层块、JS 重复声明
+   顺序、TS 里 new 优先于类型标注。这些语义在 vendor 源码里同样必须成立，删掉等于在源码化
+   过程中丢了覆盖。新的 `test-vendored-analyzers.py` 把它拿回来：14 条用例在
+   `.probe-fsoft/src` 与 `vendor/fsoft-codewiki` 上各跑一个子进程，逐项比组件集与
+   `(caller, callee, call_line)`；`verify-vendored-analyzers.py` 做 6 条定点变异，
+   全部变红。不写死期望值，是因为那样要先相信自己对的产物判断是对的——而上一轮已经证明过
+   这种自信会错（把 Ruby 判成「线性、无此问题」只是因为用例没触发热点）。
+
 ### Architecture
 
 **FSoft Python 引擎源码进仓库（`vendor/fsoft-codewiki`），运行期补丁层退役。**

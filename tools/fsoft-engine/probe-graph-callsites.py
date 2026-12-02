@@ -14,19 +14,49 @@
 截获真实入口传进去的 `call_graph_result["relationships"]`。因此这是一次正常的
 `build_dependency_graph`，只是顺手把中间产物留了一份。
 
+## 两份源码必须跑在两个进程里
+
+`codewiki` 一旦被 import 就进了 `sys.modules`，同一进程里再改 `sys.path` 也不会换实现。
+所以基线（`--baseline-src`）与被测（`--fsoft-src`）各起一个解释器。
+
+这条不是洁癖：此前这里图省事，只在第二次 collect 前往 sys.path 里插了插件目录。补丁层
+还在时那样能切换实现，补丁层删除后两次 collect 其实是同一份源码——两侧「0 差异」因此
+必然成立，等于什么都没验。现在两侧各起子进程，而且会显式检查两份源码确实不同。
+
 用法：
 
-    python tools/fsoft-engine/probe-graph-callsites.py <被测仓库> <fsoft-src>
+    # 默认：上游快照 vs 仓库内 vendor 源码
+    python tools/fsoft-engine/probe-graph-callsites.py <被测仓库>
 
-退出码 0 = 边集完全相同；1 = 有差异（会打印样本）。
+    # 显式指定两份源码
+    python tools/fsoft-engine/probe-graph-callsites.py <被测仓库> \
+        --fsoft-src vendor/fsoft-codewiki --baseline-src .probe-fsoft/src
+
+退出码 0 = 边集完全相同；1 = 有差异（会打印样本）；3 = 环境问题或两份源码相同。
 """
+import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-FSRC = Path(__file__).parent.parent.parent
+REPO_ROOT = Path(__file__).parent.parent.parent
+
+
+def _exclude_patterns(repo):
+    """与真实入口同一套排除清单（vendor/、.codewiki/、孤立 gitlink）。
+
+    从 source_surface 取而不是从 entry 取：entry 在模块顶层劫持 sys.stdout，
+    import 它会把本探针自己的 print 也吞掉。
+    """
+    plugin_python = str(REPO_ROOT / "lib" / "engine" / "python")
+    if plugin_python not in sys.path:
+        sys.path.append(plugin_python)
+    from source_surface import source_exclude_patterns
+
+    return source_exclude_patterns(repo)
 
 
 def collect(repo, out_root, tag):
@@ -58,6 +88,7 @@ def collect(repo, out_root, tag):
             main_model="unused",
             cluster_model="unused",
             use_gitignore=True,
+            agent_instructions={"exclude_patterns": _exclude_patterns(repo)},
         )
         comps, _ = DependencyGraphBuilder(cfg).build_dependency_graph()
     finally:
@@ -86,40 +117,126 @@ def collect(repo, out_root, tag):
     }
 
 
+def _collect_in_subprocess(fsoft_src, repo, out_root, tag):
+    """在独立解释器里跑一次 collect，把结果作为 JSON 取回来。
+
+    必须换进程：codewiki 进了 sys.modules 之后，同一进程里改 sys.path 不会换实现。
+    """
+    payload = json.dumps({"fsoft_src": fsoft_src, "repo": repo, "out_root": out_root, "tag": tag})
+    proc = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "--self-collect", payload],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=3600,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"{tag} 采集失败（退出码 {proc.returncode}）：{(proc.stderr or proc.stdout or chr(39)+chr(39))[-1500:]}"
+        )
+    line = next((ln for ln in reversed(proc.stdout.splitlines()) if ln.startswith("{")), "")
+    if not line:
+        raise RuntimeError(f"{tag} 采集没有输出 JSON：{(proc.stdout or chr(39)+chr(39))[-800:]}")
+    return json.loads(line)
+
+
+def _sources_differ(left, right):
+    """两份源码树里的分析器是否真的不同（比较关键文件内容）。"""
+    names = (
+        "codewiki/src/be/dependency_analyzer/analyzers/javascript.py",
+        "codewiki/src/be/dependency_analyzer/analyzers/typescript.py",
+        "codewiki/src/be/dependency_analyzer/analyzers/rust.py",
+        "codewiki/src/be/dependency_analyzer/ast_parser.py",
+    )
+    for name in names:
+        a = Path(left) / name
+        b = Path(right) / name
+        if not a.is_file() or not b.is_file():
+            continue
+        if a.read_bytes() != b.read_bytes():
+            return True
+    return False
+
+
 def main(argv):
-    if len(argv) != 3:
-        print("用法: probe-graph-callsites.py <被测仓库> <fsoft-src>", file=sys.stderr)
-        return 2
-    repo = Path(argv[1]).resolve()
-    fsoft = Path(argv[2]).resolve()
-    sys.path.insert(0, str(fsoft))
+    if "--self-collect" in argv:
+        payload = json.loads(argv[argv.index("--self-collect") + 1])
+        sys.path.insert(0, payload["fsoft_src"])
+        result = collect(Path(payload["repo"]), payload["out_root"], payload["tag"])
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument("repo", help="被测仓库")
+    p.add_argument(
+        "--fsoft-src",
+        default=str(REPO_ROOT / "vendor" / "fsoft-codewiki"),
+        help="被测源码（默认仓库内 vendor 的源码）",
+    )
+    p.add_argument(
+        "--baseline-src",
+        default=str(REPO_ROOT / ".probe-fsoft" / "src"),
+        help="基线源码（默认上游快照）",
+    )
+    p.add_argument("--json", action="store_true", help="只输出 JSON")
+    args = p.parse_args(argv)
+
+    repo = Path(args.repo).resolve()
+    fsoft = Path(args.fsoft_src).resolve()
+    baseline = Path(args.baseline_src).resolve()
+    for label, path in (("--fsoft-src", fsoft), ("--baseline-src", baseline)):
+        if not (path / "codewiki").is_dir():
+            print(json.dumps({"ok": False, "error": f"{label} 下没有 codewiki/ 包：{path}"}, ensure_ascii=False))
+            return 3
+    if not repo.is_dir():
+        print(json.dumps({"ok": False, "error": f"仓库不存在：{repo}"}, ensure_ascii=False))
+        return 3
+
+    # 防呆：两份源码必须真的不同，否则「0 差异」只是同一份代码跑了两遍。
+    if not _sources_differ(str(baseline), str(fsoft)):
+        print(
+            json.dumps(
+                {"ok": False, "error": "两份源码内容相同——两侧会得到同一结果，这个比对没有意义"},
+                ensure_ascii=False,
+            )
+        )
+        return 3
 
     out_root = Path(tempfile.mkdtemp(prefix="callsite-probe-"))
-    base = collect(repo, out_root, "baseline")
-    sys.path.insert(0, str(FSRC / "lib" / "engine" / "python"))
-    patched = collect(repo, out_root, "patched")
+    try:
+        base = _collect_in_subprocess(str(baseline), str(repo), str(out_root), "baseline")
+        patched = _collect_in_subprocess(str(fsoft), str(repo), str(out_root), "patched")
+    except Exception as exc:  # noqa: BLE001 — 采集失败是环境问题
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        return 3
 
-    only_base = sorted(set(base["edges"]) - set(patched["edges"]))
-    only_patched = sorted(set(patched["edges"]) - set(base["edges"]))
-    print(
-        json.dumps(
-            {
-                "repo": str(repo),
-                "components": len(base["components"]),
-                "component_sets_equal": base["components"] == patched["components"],
-                "relationships": len(base["edges"]),
-                "relationship_sets_equal": base["edges"] == patched["edges"],
-                "only_in_baseline": len(only_base),
-                "only_in_patched": len(only_patched),
-                "sample_baseline_only": only_base[:5],
-                "sample_patched_only": only_patched[:5],
-            },
-            ensure_ascii=False,
-            indent=1,
-        )
-    )
-    return 0 if base["edges"] == patched["edges"] else 1
+    base_edges = {tuple(e) for e in base["edges"]}
+    patched_edges = {tuple(e) for e in patched["edges"]}
+    only_base = sorted(base_edges - patched_edges)
+    only_patched = sorted(patched_edges - base_edges)
+    comps_equal = base["components"] == patched["components"]
+
+    result = {
+        "ok": bool(comps_equal and not only_base and not only_patched),
+        "sources_differ": True,
+        "component_sets_equal": comps_equal,
+        "relationship_sets_equal": not only_base and not only_patched,
+        "relationships": len(patched_edges),
+        "only_in_baseline": len(only_base),
+        "only_in_patched": len(only_patched),
+        "samples_only_in_baseline": only_base[:5],
+        "samples_only_in_patched": only_patched[:5],
+    }
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=1))
+    else:
+        for k, v in result.items():
+            print(f"{k}: {v}")
+    return 0 if result["ok"] else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main(sys.argv[1:]))

@@ -244,12 +244,15 @@ tree-sitter 语言包。这笔成本不随任务量摊薄——1 个 worker 跑�
 
 | 仓库 | 组件 | 修复前 | 修复后 | 加速比 | 产物一致 |
 | --- | --- | --- | --- | --- | --- |
-| `dsh-codewiki` | 556 | 65.04 s | 1.10 s | 59.1× | C1–C5 全 true，指纹同 |
+| `dsh-codewiki` | 570 | 65.04 s | 1.10 s | 59.1× | C1–C5 全 true，指纹同 |
 | `dsh-codewiki`（上一轮口径） | 624 | 77.69 s | 1.28 s | 60.7× | C1–C5 全 true，指纹同 |
 | `Wxxy-CampusLogin` | 2807 | 22.37 s | 5.13 s | 4.36× | C1–C5 全 true，指纹同 |
-| `bing_app_reader` | 836 | 11.58 s | 1.05 s | 11.0× | 关系级 0 差异 |
-| `java课设` | 798 | 1.87 s | 0.67 s | 2.79× | 关系级 0 差异 |
-| `Wxxy-CampusHub` | — | 1.98 s | 1.75 s | 1.14× | 关系级 0 差异 |
+| `bing_app_reader` | 836 | 11.58 s | 1.05 s | 11.0× | 关系级 0 差异（2047 条） |
+| `java课设` | 798 | 1.87 s | 0.67 s | 2.79× | 关系级 0 差异（1365 条） |
+| `Wxxy-CampusHub` | — | 1.98 s | 1.75 s | 1.14× | 关系级 0 差异（2475 条） |
+
+表中「关系级 0 差异」三行是用**修好之后**的 `probe-graph-callsites.py` 重测的——旧版两侧
+跑同一份源码，那些「0 差异」是恒真的，已作废。
 
 「修复前」= `.probe-fsoft/src`（上游快照），「修复后」= `vendor/fsoft-codewiki`。
 本仓两行口径不同是因为组件数变了（源码改动本身会改变被分析文件数）；判断收益看比值与指纹，
@@ -266,9 +269,36 @@ tree-sitter 语言包。这笔成本不随任务量摊薄——1 个 worker 跑�
 形态（`B.poke` → `A.poke`，不报错、不改结构、不改边数）。`probe-graph-callsites.py` 下沉到
 relationship 级逐条比 `(caller, callee, call_line)`，退出码 0 = 完全一致。
 
-它被验证过**不是恒绿**：在最小 Java 样例（两个类各有同名字段、字段初始化里调用方法）上故意
-去掉缓存键里的类节点，探针立刻报 `relationship_sets_equal: false`、`only_in_baseline=1 / only_in_patched=1`、
-退出码 1；还原后恢复 0/0、退出码 0。
+### 这个探针曾经是恒绿的（已修）
+
+第一版在**同一个进程**里连跑两次 `collect()`：先在 sys.path 插入基线源码，再插入插件目录。
+补丁层还在时那样确实能切换实现，但补丁层退役后，`codewiki` 第一次 import 已经进了
+`sys.modules`，第二次改 sys.path 根本不生效——两侧跑的是同一份源码，于是「0 差异」**必然**
+成立，等于什么都没验。
+
+现在两侧各起一个子进程，并且 `main()` 里先用 `_sources_differ()` 确认两份源码确实不同，
+相同就直接退出码 3 并说明「这个比对没有意义」。防呆本身也验过：
+`--fsoft-src vendor/fsoft-codewiki --baseline-src vendor/fsoft-codewiki` 会报
+`两份源码内容相同` 并退出 3。
+
+它也验证过**不是恒绿**：在最小 Java 样例（两个类各有同名字段、字段初始化里调用方法）上故意
+去掉缓存键里的类节点，探针报 `relationship_sets_equal: false`、`only_in_baseline=1 / only_in_patched=1`，
+样本精确指出 `Holder2 → B.poke` 被换成 `Holder2 → A.poke`；还原后恢复 0/0、退出码 0。
+
+### 行为回归：`test-vendored-analyzers.py`
+
+补丁层退役时，`test-graph-runtime.py`（48 项断言）与 `verify-graph-runtime-tests.py`（13 条变异）
+被一起删掉了。但那批测试有一半**不是在测补丁**，而是在测「优化后的分析器与本该等价的语义」：
+Java 类节点进键、Scala 位置桶、C++ 最内层块、JS 重复声明顺序、TS 里 new 优先于类型标注。
+这些语义在 vendor 源码里同样必须成立，删掉等于在源码化过程中丢了覆盖。
+
+`test-vendored-analyzers.py` 把它们拿回来，但不写死期望值——那样要先相信自己对的产物判断是
+对的，而上一轮已经证明过这种自信会错（把 Ruby 判成「线性、无此问题」只是因为用例没触发热点）。
+改为**以 `.probe-fsoft/src`（上游快照）为参照**：同一批用例在两份源码上各跑一个子进程，
+在父进程逐项比组件集与 `(caller, callee, call_line)`。两边不同，一定是优化改坏了语义。
+
+14 条用例覆盖六种语言的键语义，全部一致。`verify-vendored-analyzers.py` 对 vendor 源码做 6 条
+定点变异，每条对应一个真实失败形态，全部变红才算有区分力。
 
 **覆盖边界要说清**：真实仓库里 `method_node is None` 的调用点确实存在（`Wxxy-CampusLogin` 有 10 次，
 均为 Kotlin 的 `context`/`activity`/`java` 这类变量），但没有出现「同一文件两个类里同名变量指向不同

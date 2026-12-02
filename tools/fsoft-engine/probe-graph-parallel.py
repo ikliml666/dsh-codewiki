@@ -7,6 +7,13 @@
 只测 JS/TS/Rust 三个语言：它们的 analyze_*_file 是纯函数（返回 functions/relationships，
 不读写分析器实例的跨文件状态），因此可安全并行。Python/Dart/Go/Lean 有跨文件状态
 （_python_project_modules / _dart_directives / _go_visible / _reset_lean_state），不在此列。
+
+## 这是性能探针，不是正确性探针
+
+`_parse_one` 把读文件与分析异常都吞成返回值 0 条函数（为了量完整个仓库而不是在第一个坏文件
+上崩掉），因此结果里的 `results_match` **只能说明两边解析出的函数数一致，不能作为产物
+正确的证据**。正确性由 `probe-graph-patch.py`（C1–C5 + 指纹）与 `probe-graph-callsites.py`
+（relationship 级）负责。
 """
 import argparse
 import json
