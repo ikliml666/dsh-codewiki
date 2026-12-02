@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-12-01T23:55:07+0800",
-  "finished_at": "2026-12-01T23:55:07+0800",
-  "outcome": "no_change",
+  "started_at": "2026-12-02T10:00:30+0800",
+  "finished_at": "2026-12-02T10:00:42+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -24,57 +24,139 @@
     }
   },
   "revision": {
-    "old_commit": "9715367b89e60b80bb1b6ca22f3d1c53fdb4fdf8",
-    "new_commit": "8f159a5f3beab81c4e065afc13d603f59ab95812",
+    "old_commit": "8f159a5f3beab81c4e065afc13d603f59ab95812",
+    "new_commit": "257343c9ac54933708ea8dd65e6e1fc4a3438241",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
     "counts": {
-      "added": 0,
+      "added": 4,
       "deleted": 0,
       "interface": 0,
       "body": 0,
       "edge": 0,
       "renamed": 0
     },
-    "added": [],
+    "added": [
+      "tools\\fsoft-engine\\probe-graph-callsites.py::collect",
+      "tools\\fsoft-engine\\probe-graph-callsites.py::main",
+      "tools\\fsoft-engine\\probe-graph-parallel.py::_parse_one",
+      "tools\\fsoft-engine\\probe-graph-parallel.py::main"
+    ],
     "deleted": [],
     "interface": [],
     "body": [],
     "edge": [],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "renamed": {},
+    "removed": [],
+    "routing": [
+      {
+        "component_id": "tools\\fsoft-engine\\probe-graph-callsites.py::main",
+        "rule": "3:neighbor_majority",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "1/1 neighbours (1.00)"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\probe-graph-parallel.py::main",
+        "rule": "3:neighbor_majority",
+        "leaf_path": [
+          "Execution_Runtime___Vendored_Engine",
+          "engine-python-runtime"
+        ],
+        "new_leaf": false,
+        "detail": "1/1 neighbours (1.00)"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\probe-graph-callsites.py::collect",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      },
+      {
+        "component_id": "tools\\fsoft-engine\\probe-graph-parallel.py::_parse_one",
+        "rule": "untracked",
+        "leaf_path": null,
+        "new_leaf": false,
+        "detail": "not a selected leaf node"
+      }
+    ],
+    "orphans": [],
+    "deleted_nodes": [],
+    "created_leaves": [],
+    "growth": {
+      "Execution_Runtime___Vendored_Engine/engine-python-runtime": 0.0417
+    },
+    "growth_flagged": []
+  },
   "reclustered": [],
-  "reports": {},
+  "reports": {
+    "Execution_Runtime___Vendored_Engine/engine-python-runtime": {
+      "leaf_path": [
+        "Execution_Runtime___Vendored_Engine",
+        "engine-python-runtime"
+      ],
+      "mode": "edit",
+      "own": [
+        "tools\\fsoft-engine\\probe-graph-callsites.py::main",
+        "tools\\fsoft-engine\\probe-graph-parallel.py::main"
+      ],
+      "adopted": {},
+      "up": [],
+      "context": [
+        "tools\\fsoft-engine\\probe-graph-callsites.py::collect",
+        "tools\\fsoft-engine\\probe-graph-parallel.py::_parse_one"
+      ],
+      "refch": [],
+      "entered": [
+        "tools\\fsoft-engine\\probe-graph-callsites.py::main",
+        "tools\\fsoft-engine\\probe-graph-parallel.py::main"
+      ],
+      "left": [],
+      "children_added": [],
+      "children_removed": [],
+      "reclustered": false,
+      "page": "engine-python-runtime"
+    }
+  },
   "ownership": [],
-  "active": [],
+  "active": [
+    {
+      "leaf": "Execution_Runtime___Vendored_Engine/engine-python-runtime",
+      "page": "engine-python-runtime",
+      "mode": "edit",
+      "order": 0
+    }
+  ],
   "write_sets": {},
-  "fallback": {},
+  "fallback": {
+    "r_leaf": 0.0625,
+    "r_tree": 0.0,
+    "n_active": 1,
+    "n_leaves": 16,
+    "n_structural": 0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3,
+    "fired": false
+  },
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
   "write_set_violations": [],
   "stale_scan": {},
   "calls": [],
-  "detector_notes": [],
+  "detector_notes": [
+    "补齐 2 个未归属文件到已有叶子：tools\\fsoft-engine\\probe-graph-scan-scaling.py, tools\\fsoft-engine\\verify-graph-runtime-tests.py"
+  ],
   "errors": [],
-  "wall_seconds": 0.06,
-  "usage_report": {
-    "schema_version": 2,
-    "scope": "this run only (modules resumed from disk cost nothing)",
-    "currency": "USD",
-    "cost_status": "complete",
-    "incomplete": false,
-    "unknown_usage_calls": 0,
-    "n_calls": 0,
-    "totals": {
-      "cost_usd": 0.0
-    },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
-  },
-  "run_id": "c1721963-594e-4f0f-bb96-ad2fc6c3a410"
+  "wall_seconds": 11.97,
+  "usage_report": null,
+  "run_id": "1fa37bab-303e-4d8f-b93e-61ab4446c8bd"
 }

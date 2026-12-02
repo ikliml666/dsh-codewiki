@@ -401,7 +401,9 @@
             "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
             "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
             "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
-            "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type"
+            "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type",
+            "tools\\fsoft-engine\\probe-graph-callsites.py::main",
+            "tools\\fsoft-engine\\probe-graph-parallel.py::main"
         ],
         "children": {
             "engine-python-runtime": {
@@ -452,7 +454,9 @@
                     "lib\\engine\\python\\graph_runtime.py::_patch_java_variable_type",
                     "lib\\engine\\python\\graph_runtime.py::_patch_kotlin_variable_type",
                     "lib\\engine\\python\\graph_runtime.py::_patch_ruby_receiver_class",
-                    "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type"
+                    "lib\\engine\\python\\graph_runtime.py::_patch_scala_variable_type",
+                    "tools\\fsoft-engine\\probe-graph-callsites.py::main",
+                    "tools\\fsoft-engine\\probe-graph-parallel.py::main"
                 ],
                 "children": {}
             },

@@ -16,6 +16,8 @@ source_files:
   - lib/engine/python/history_compaction.py
   - lib/engine/python/graph_runtime.py
   - tools/fsoft-engine/test-graph-runtime.py
+  - tools/fsoft-engine/probe-graph-callsites.py
+  - tools/fsoft-engine/probe-graph-parallel.py
 tags: []
 generated_by: fsoft-native
 fsoft_page: Execution_Runtime___Vendored_Engine.md
