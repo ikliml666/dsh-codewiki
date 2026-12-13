@@ -22,6 +22,43 @@
    全部变红。不写死期望值，是因为那样要先相信自己对的产物判断是对的——而上一轮已经证明过
    这种自信会错（把 Ruby 判成「线性、无此问题」只是因为用例没触发热点）。
 
+### Compatibility
+
+**DSH 0.3.0 适配：面板六个端点从 401 恢复，工具契约与客户端在 0.3.0-rc.1 上实测通过。**
+
+0.3.0 起 `WebRoute.auth` 省略即按 `'required'` 处理（`packages/host/webserver/src/index.ts`
+的 `authPolicy`：`auth ?? 'required'`），请求先过 `webserver/authorize` 找 Peer。插件的
+`/api/codewiki/*` 六个端点是自己注册的裸 HTTP 路由，面板用 `fetch` 调它们、不带任何凭据，
+因此全部被 401 挡掉——面板既不显示任务，也提交不了编译。真机复现（0.3.0-rc.1，
+`E:\software\deepseek-harness` HEAD `4a2fe02`）：`GET /api/codewiki/jobs` 无论带不带 URL 上的
+web token 都是 `401 unauthorized`，而同一进程的 `/api/codewiki/models`（走宿主 llm 服务）同样 401，
+说明拦在路由层而不是业务层。
+
+修复是给六个注册显式声明 `auth: 'anonymous'`。访问边界没有因此放宽：修复后逐个实测
+`jobs` / `repos` / `logs` / `models` / `model-efforts` 全部 `200`，`control`（`POST {"action":"refresh"}`）
+也是 `200`；而带非回环 `Host` 头的同一请求仍是 `403`（handler 里的 `isLoopbackRequest` 判定），
+0.3.0 的 `connection` 监听器还会先做一层 Host/Origin 栅栏。0.2.2 侧没有这层概念——它的
+`WebRoute` 只有 `kind`/`path`/`handler`，`register()` 只按 kind/path 入表，因此多一个键无副作用。
+
+同一轮在 0.3.0 上核对并实测的其余契约点（均无需改动）：
+
+- 工具注册：0.3.0 的 `assertToolDefinition` 是内部函数、不对插件导出，因此按它的判据逐条核对
+  （`output.render` 为函数、`execute` 为 async、`timeoutMs` 为正数、非保留名 `run_code`），并用它
+  确实导出的 `assertSupportedJsonSchema` 校验四个工具的输出 schema——全部通过。
+- `ctx.agents` / `ctx.llm` / `ctx.inject` / `ctx.effect` / `agent/created` / `systemPrompt`：
+  0.3.0 均保留；提醒注入与官方 `file-reference-local` 的写法一致。
+- 客户端：`slots` / `locale` / `configForms` 服务与 `plugins.item`、`main`、`sidebar.panellist`
+  槽位保留，`<包>/client` 与裸包名在模块表里归一（`stripClientSuffix`），根导入仍解析。
+  无头 Chrome 实测 0.3.0 页面：侧栏 CodeWiki 条目渲染，面板拉到任务与仓库总览，控制台零错误。
+- `engines.dsh` 保持不带下界以外的约束：0.3.0 的判定用 `includePrerelease`，`>=0.2.0-rc.0`
+  对 `0.3.0-rc.1` 成立，不会被 bundle 层跳过。
+
+一处**未能**在本机验证：该机的 0.3.0 客户端是本地构建（`0.3.0-rc.1-4a2fe02-dirty`），
+`@deepseek-ai/dsh-client-ui-plugin-manager` 激活失败（`require("@deepseek-ai/dsh-plugin-manager/grammar")
+missed the module table`），插件管理页整页起不来，所以 `plugins.item` 的设置卡片没有可见入口可测。
+这是该构建产物自身的外部依赖漂移，与本插件无关；卡片注册参数与 0.3.0 官方插件页传入的
+`{ view: 'summary' | 'page', form }` 一致。
+
 ### Architecture
 
 **FSoft Python 引擎源码进仓库（`vendor/fsoft-codewiki`），运行期补丁层退役。**

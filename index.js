@@ -2625,6 +2625,11 @@ export function installWebServer(ctx, service, extra = {}) {
   ctx.inject(['webServer'], (rc) => {
     const ws = rc?.webServer ?? rc
     if (!ws || typeof ws.register !== 'function') return
+    // 路由鉴权策略必须显式声明：0.3.0 起省略即按「需要认证」处理，请求得先在宿主侧找到
+    // 已认证的对端。面板取数走的是自己注册的裸 HTTP 路由 + 浏览器 fetch，没有那条通道的
+    // 凭据，于是六个端点全部被 401 挡掉——表现为面板既看不到任务也提交不了编译。
+    // 这些端点只服务本机面板，访问边界一向由下面的 guard 负责（非回环写 403），故显式声明
+    // anonymous；更早的宿主没有这个概念，多一个键无副作用。
     const guard = (req, res) => {
       if (isLoopbackRequest(req)) return true
       writeJson(res, 403, { error: 'loopback only' })
@@ -2633,6 +2638,7 @@ export function installWebServer(ctx, service, extra = {}) {
     ws.register({
       kind: 'exact',
       path: '/api/codewiki/jobs',
+      auth: 'anonymous',
       handler: (req, res) => {
         if (!guard(req, res)) return
         try {
@@ -2673,6 +2679,7 @@ export function installWebServer(ctx, service, extra = {}) {
     ws.register({
       kind: 'exact',
       path: '/api/codewiki/repos',
+      auth: 'anonymous',
       handler: async (req, res) => {
         if (!guard(req, res)) return
         try {
@@ -2779,6 +2786,7 @@ export function installWebServer(ctx, service, extra = {}) {
     ws.register({
       kind: 'exact',
       path: '/api/codewiki/logs',
+      auth: 'anonymous',
       handler: (req, res) => {
         if (!guard(req, res)) return
         try {
@@ -2809,6 +2817,7 @@ export function installWebServer(ctx, service, extra = {}) {
     ws.register({
       kind: 'exact',
       path: '/api/codewiki/models',
+      auth: 'anonymous',
       handler: async (req, res) => {
         if (!guard(req, res)) return
         try {
@@ -2828,6 +2837,7 @@ export function installWebServer(ctx, service, extra = {}) {
     ws.register({
       kind: 'exact',
       path: '/api/codewiki/model-efforts',
+      auth: 'anonymous',
       handler: async (req, res) => {
         if (!guard(req, res)) return
         try {
@@ -2849,6 +2859,7 @@ export function installWebServer(ctx, service, extra = {}) {
     ws.register({
       kind: 'exact',
       path: '/api/codewiki/control',
+      auth: 'anonymous',
       handler: async (req, res) => {
         if (!guard(req, res)) return
         if (req.method !== 'POST') { writeJson(res, 405, { error: 'POST only' }); return }
