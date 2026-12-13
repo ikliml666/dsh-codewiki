@@ -1,6 +1,6 @@
 {
     "token_budget": 200000,
-    "tokens_used": 3230,
+    "tokens_used": 3311,
     "caps": {
         "per_file_bytes": 16384,
         "per_class_files": 40,
@@ -12,7 +12,7 @@
             "files": [
                 {
                     "path": "package.json",
-                    "bytes": 1805,
+                    "bytes": 1742,
                     "truncated": false,
                     "loaded": true,
                     "units": []
@@ -38,7 +38,7 @@
             "files": [
                 {
                     "path": "tools/fsoft-engine/setup-env.sh",
-                    "bytes": 3827,
+                    "bytes": 4066,
                     "truncated": false,
                     "loaded": true,
                     "units": []
