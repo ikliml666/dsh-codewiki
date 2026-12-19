@@ -188,7 +188,7 @@ try {
     assert.ok(r.notes.some((n) => n.includes('scope="full" 绕过')))
     assert.ok(r.notes.some((n) => n.includes('面板')))
   })
-  await checkAsync('首次编译：无 userQuestions 服务 → 不提交并提示先问用户', async () => {
+  await checkAsync('首次编译：无 userQuestions 服务 → 不提交并给出替代路径', async () => {
     const env = makeEnv({ noAsk: true })
     const r = await env.tool.execute({ cwd: repo }, env.exec)
     assert.equal(r.submitted, false)
@@ -282,7 +282,7 @@ try {
         return null
       },
     }
-    const helpers = createDialogHelpers(ctx, {})
+    const helpers = createDialogHelpers(ctx, { pendingConfirm: [], excludeVersion: 0 })
     const svc = { findActive: () => null, submit: async () => { throw new Error('should not submit') } }
     const tool = generateToolDefinition(cfg, svc, helpers)
     const r = await tool.execute({ cwd: repo, unexclude: true }, { agent: { id: 'a' } })

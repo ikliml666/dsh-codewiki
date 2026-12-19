@@ -2835,7 +2835,7 @@ export function installWebServer(ctx, service, extra = {}) {
           // （如 worktree 任务开始/收尾）或排除状态刚被工具改动时必须立即反映，不吃 30s 陈旧缓存。
           const p = wsFilterPaths()
           const active = service.list().filter((j) => !JOB_TERMINAL.has(j.stage)).map((j) => path.normalize(String(j.cwd ?? ''))).sort()
-          return [...(p ? [...p].sort() : []), ...active, `exclude:${schedState.excludeVersion ?? 0}`].join('|')
+          return [...(p ? [...p].sort() : []), ...active, `exclude:${schedState.excludeVersion}`].join('|')
         })()
         if (!reposCache || reposCache.sig !== wsSig || Date.now() - reposCacheAt > 30000) {
           const c = liveConfig(config ?? {})
@@ -3267,7 +3267,7 @@ function installUpdateReminder(ctx, config) {
 // 排除清单走宿主 configEditor（与设置页/面板同一个 excludePaths 配置项，volatile 热生效）。
 // 两者都是可选服务：缺失时工具走明确降级路径，不阻塞插件加载。
 // ---------------------------------------------------------------------------
-export function createDialogHelpers(ctx, schedState = {}) {
+export function createDialogHelpers(ctx, schedState) {
   let userQuestionsRef = null
   let configEditorRef = null
   if (typeof ctx?.inject === 'function') {
@@ -3314,9 +3314,9 @@ export function createDialogHelpers(ctx, schedState = {}) {
   }
   const onExcludeChanged = ({ cwd, action }) => {
     if (action === 'exclude') {
-      schedState.pendingConfirm = (schedState.pendingConfirm ?? []).filter((p) => normPathKey(p.cwd) !== normPathKey(cwd))
+      schedState.pendingConfirm = schedState.pendingConfirm.filter((p) => normPathKey(p.cwd) !== normPathKey(cwd))
     }
-    schedState.excludeVersion = (schedState.excludeVersion ?? 0) + 1
+    schedState.excludeVersion += 1
   }
   return { askUser, editExcludePaths, onExcludeChanged }
 }
