@@ -83,12 +83,14 @@ function makeRuntime() {
 const PRIMITIVE_NAMES = ['Switch', 'Button', 'Input', 'Tag', 'MarkdownText', 'SegmentedTabs']
 
 // 加载真实 client.js，借 apply(ctx) 捕获设置页组件 CodewikiCard。
-function loadCard({ config, providers, effortsByModel, effortsError }) {
+function loadCard({ config, providers, effortsByModel, effortsError, effortsPending }) {
   const runtime = makeRuntime()
   const primitives = {}
   for (const name of PRIMITIVE_NAMES) primitives[name] = () => null
-  const fetchImpl = async (url) => {
+  const fetchImpl = (url) => {
     const u = new URL(String(url), 'http://localhost')
+    // 挂起模型档位请求，用来观察加载中状态；其余接口照常即时返回。
+    if (u.pathname === '/api/codewiki/model-efforts' && effortsPending) return new Promise(() => {})
     let body
     if (u.pathname === '/api/codewiki/models') {
       body = { ok: true, providers }
@@ -99,7 +101,7 @@ function loadCard({ config, providers, effortsByModel, effortsError }) {
     } else {
       body = { ok: true }
     }
-    return { ok: true, status: 200, json: async () => body }
+    return Promise.resolve({ ok: true, status: 200, json: async () => body })
   }
   let exported = null
   const sandbox = {
@@ -184,7 +186,18 @@ function stageSelects(tree) {
   })
 }
 
-const hintTexts = (tree) => findAll(tree, hasProp('data-dscw-hint')).map((n) => String(n.props.children ?? '')).join(' | ')
+const hintsOf = (node) => findAll(node, hasProp('data-dscw-hint')).map((n) => String(n.props.children ?? '')).join(' | ')
+
+// 按环节设档位的字段容器：紧跟 label 文本为 effortByStage 的那个兄弟 div。
+// 提示断言限定在这个字段内，主「思考程度」下拉的同名提示不能替它作证。
+function effortByStageField(tree) {
+  for (const parent of findAll(tree, (n) => Array.isArray(n.props?.children))) {
+    const kids = parent.props.children
+    const i = kids.findIndex((k) => k && k.type === 'label' && k.props?.children === 'effortByStage')
+    if (i >= 0) return kids[i + 1]
+  }
+  return null
+}
 
 const provider = (models) => [{ id: 'workbuddy', name: 'WorkBuddy', models }]
 const MODELS = provider([{ id: 'hy4flash-free', name: 'Hy4 flash · x0.00' }])
@@ -282,9 +295,39 @@ await check('档位读取失败时按环节显示错误提示而非兜底下拉'
   })
   const tree = await settle(runtime, Card)
   assert.equal(stageSelects(tree), null, '读取失败时不应出现按环节下拉')
-  const hints = hintTexts(tree)
+  const field = effortByStageField(tree)
+  assert.ok(field, '未找到按环节字段')
+  const hints = hintsOf(field)
   // t() 在此替身里返回 key 本身（真实词典会把 {error} 替换成 catalog down），断言 key 即可。
-  assert.ok(hints.includes('batchReasoningEffortError'), `缺少错误提示：${hints.slice(0, 300)}`)
+  assert.ok(hints.includes('batchReasoningEffortError'), `按环节字段缺少错误提示：${hints.slice(0, 300)}`)
+  assert.ok(hints.includes('effortByStageHint'), '按环节说明文案应保留')
+})
+
+await check('档位读取中时按环节显示读取提示而非兜底下拉', async () => {
+  const { runtime, Card } = loadCard({
+    config: { ...baseConfig },
+    providers: MODELS,
+    effortsByModel: {},
+    effortsPending: true,
+  })
+  const tree = await settle(runtime, Card)
+  assert.equal(stageSelects(tree), null, '读取中不应出现按环节下拉')
+  const field = effortByStageField(tree)
+  assert.ok(field, '未找到按环节字段')
+  assert.ok(hintsOf(field).includes('batchReasoningEffortLoading'), `按环节字段缺少读取提示：${hintsOf(field).slice(0, 300)}`)
+})
+
+await check('未选提供商时按环节显示与主下拉一致的提示', async () => {
+  const { runtime, Card } = loadCard({
+    config: { ...baseConfig, batchProvider: '', batchModel: '', effortByStage: {} },
+    providers: MODELS,
+    effortsByModel: {},
+  })
+  const tree = await settle(runtime, Card)
+  assert.equal(stageSelects(tree), null, '未选提供商不应出现按环节下拉')
+  const field = effortByStageField(tree)
+  assert.ok(field, '未找到按环节字段')
+  assert.ok(hintsOf(field).includes('batchReasoningEffortNone'), `按环节字段缺少未选提供商提示：${hintsOf(field).slice(0, 300)}`)
 })
 
 await check('主「思考程度」与按环节下拉的模型档位集合一致', async () => {

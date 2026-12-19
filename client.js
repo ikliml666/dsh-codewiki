@@ -995,12 +995,20 @@ window.__ModuleLoader__.load({
           }
           const effortsState = useEfforts(draft?.batchProvider, draft?.batchModel)
 
+          // 模型档位不可直接列出时的提示（未选提供商 / 读取中 / 读取失败）。
+          // 主「思考程度」与「按环节设档位」共用，避免两处文案与错误插值分叉。
+          const effortHint = (status) => {
+            if (status === 'unset') return t('batchReasoningEffortNone')
+            if (status === 'loading') return t('batchReasoningEffortLoading')
+            return t('batchReasoningEffortError').replace('{error}', effortsState.error)
+          }
+
           // 思考档位的唯一选项来源：「思考程度」与「按环节设档位」共用同一份目录结果。
           // 所选模型声明了档位（efforts 非空）就只列这些；只有未声明时才退回通用档位，
           // 否则按环节下拉会混进模型并不支持的档位（如只声明 high 的模型仍列出 off/xhigh）。
           const effortChoices = (() => {
             const p = String(draft?.batchProvider ?? '').trim()
-            const efforts = Array.isArray(effortsState.efforts) ? effortsState.efforts : []
+            const efforts = effortsState.efforts
             if (!p) return { status: 'unset', efforts }
             if (effortsState.loading && !efforts.length) return { status: 'loading', efforts }
             if (effortsState.error) return { status: 'error', efforts }
@@ -1010,7 +1018,7 @@ window.__ModuleLoader__.load({
 
           // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型
           // 与旧档位、目录里的模型下拉、档位来自 model-efforts 端点。
-          const modelTrio = ({ pKey, mKey, eKey, state, providerPlaceholder }) => {
+          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder }) => {
             const currentProvider = String(draft[pKey] ?? '').trim()
             const entry = Array.isArray(catalog) ? catalog.find((p) => p?.id === currentProvider) : null
             const models = entry?.models
@@ -1072,9 +1080,9 @@ window.__ModuleLoader__.load({
               el('label', null, t(eKey)),
               el('div', { 'data-dscw-field': '' },
                 (() => {
-                  if (effortChoices.status === 'unset') return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortNone'))
-                  if (effortChoices.status === 'loading') return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortLoading'))
-                  if (effortChoices.status === 'error') return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortError').replace('{error}', effortsState.error))
+                  if (effortChoices.status !== 'catalog' && effortChoices.status !== 'generic') {
+                    return el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
+                  }
                   if (effortChoices.status === 'generic') {
                     // 目录未声明可选档位：不再锁死「默认」，给通用档位手动选；
                     // 选了模型不支持的值由 llmChat 兜底剥档重试，不会失败
@@ -1102,8 +1110,8 @@ window.__ModuleLoader__.load({
                       value: current,
                       onChange: (e) => setPath(eKey, e.target.value),
                     },
-                      el('option', { value: '' }, state.defaultEffort
-                        ? `${t('batchReasoningEffortModel')}（${state.defaultEffort}）`
+                      el('option', { value: '' }, effortsState.defaultEffort
+                        ? `${t('batchReasoningEffortModel')}（${effortsState.defaultEffort}）`
                         : t('batchReasoningEffortModel')),
                       ...(known ? [] : [el('option', { key: '__custom', value: current }, current)]),
                       efforts.map((e) => el('option', { key: e.id, value: e.id }, labelOf(e))),
@@ -1401,7 +1409,7 @@ window.__ModuleLoader__.load({
                 el('div', { 'data-dscw-head': '' }, el('h4', null, t('secCompile'))),
                 el('div', { 'data-dscw-hint': '' }, t('secCompileHint')),
                 el('div', { 'data-dscw-grid': '' },
-                  ...modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', state: effortsState, providerPlaceholder: 'workbuddy' }),
+                  ...modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', providerPlaceholder: 'workbuddy' }),
                   el('label', null, t('requestLimit')),
                   el('div', { 'data-dscw-field': '' },
                     el(Input, {
@@ -1437,13 +1445,9 @@ window.__ModuleLoader__.load({
                   // 留空 = 用上面的 batchReasoningEffort 兜底；整组都留空时配置里就是空对象。
                   el('label', null, t('effortByStage')),
                   el('div', { 'data-dscw-field': '' },
-                    effortChoices.status === 'unset'
-                      ? el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortNone'))
-                      : effortChoices.status === 'loading'
-                        ? el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortLoading'))
-                        : effortChoices.status === 'error'
-                          ? el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortError').replace('{error}', effortsState.error))
-                          : (() => {
+                    effortChoices.status !== 'catalog' && effortChoices.status !== 'generic'
+                      ? el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
+                      : (() => {
                               // 目录声明了档位就只列目录档位；未声明（efforts 为空）才退回通用档位，
                               // 与上面的「思考程度」下拉保持同一套选项，不再无条件追加通用档位。
                               // 目录档位是 { id, name, description } 对象（见 index.js resolveModelEfforts），
