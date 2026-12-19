@@ -17,6 +17,12 @@
 
 ### Fixed
 
+**设置页「按环节设档位」的选项跟随当前所选模型。**
+
+- 之前四个环节下拉无条件追加 `GENERIC_EFFORTS`（off/low/medium/high/xhigh/max），模型目录只声明 `high`（如 WorkBuddy 的 Hy4 flash）时仍能选出模型不支持的档位；目录读取中/失败时也没有与主「思考程度」下拉同步。现在两处共用同一份 `effortChoices` 判定：模型声明了档位就只列目录档位（旧配置里不在目录的当前值保留为选项，避免静默丢弃），未声明才退回通用档位，读取中/失败显示相同提示。
+- 验证：`node tools/verify-effort-options.mjs` 用微型 React hooks 运行时渲染真实 `client.js` 设置页组件，8 项全过（模型声明 high、声明 low/high、未声明、旧配置保留、读取失败/读取中/未选提供商提示、主下拉与按环节集合一致）；同一脚本对旧版 `client.js` 8 项中 7 项失败（退出码 1）。`node --check client.js`、`node --check tools/verify-effort-options.mjs` 通过。
+- 未做重启 dsh 后的插件页实测：本会话无法访问 DSH 宿主地址（wincu 策略拒绝）；按 README 要求的实测需刷新/重启宿主后人工确认。
+
 **退役补丁层时丢掉的两处覆盖，评审发现后已补回。**
 
 1. **调用点级探针是恒真的**。`probe-graph-callsites.py` 原先在**同一个进程**里连跑两次
