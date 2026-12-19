@@ -35,6 +35,8 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 - 单篇文章失败只记账不中断；只要有任何必需文章没写成、有未映射变更、或质量闸门拦下文章，终态就是 `partial`。
 - 请求并发分两档独立限流，两池同时推进；`serialProjects` 开启时同一时刻只推进一个仓库，其余进 `queued` 排队。
 - 编译产物由插件自动提交（`autoCommit`）。编译终态（成功/部分/失败）都不会主动发消息唤醒会话：进度与失败原因在面板和 `codewiki_progress` 里看；只有自动提交失败时，系统提示里会出现一条一次性「产物待提交」提醒。
+- 首次编译确认：仓库尚无 CodeWiki 且调用未显式要求全量编译时，工具直接调用宿主 `userQuestions` 服务（与 `ask_user_question` 同一套交互卡片）向用户抛出两个选项——「确认」与「不编译（加入排除项）」：选「确认」继续全量编译；选「不编译（加入排除项）」把该仓库经 `configEditor` 写入 `excludePaths`（热生效）并返回 `state=excluded`。只有确认卡片不可用时（无提问服务、无会话/子代理）才降级为结果 notes，让模型在会话里问用户；跳过或提问失败一律不提交编译。
+- 取消排除：用户明确要求取消某仓库的排除项时传 `unexclude=true`；工具先向用户弹出确认卡片（「取消排除并编译」/「仅取消排除」/「保持排除」），用户点选取消排除后才移除覆盖该仓库的排除条目；模型单方面调用、用户跳过或保持排除都不改配置。
 
 ## 编译流水线
 
@@ -191,6 +193,7 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 
 **产物与提醒**
 
+- `excludePaths`：排除清单（换行 / 分号 / 逗号分隔的绝对路径），命中的目录（含子目录）不编译。面板仓库总览可增删；首次确认卡片里选「不编译（加入排除项）」、以及模型在用户确认后传 `unexclude=true`，都经宿主 `configEditor` 写同一个配置项并热生效。
 - `articleLanguage`：文章语言，默认中文。两条通道都生效。
 - `autoCommit`：编译产物自动提交，默认开。终态 `done` 且有文章写成功时由插件自己 `git add -- .codewiki CodeWiki.md` + `git commit --no-verify`（信息前缀 `docs(wiki):`）。安全边界：pathspec 限定这两个路径（不 `-A` / `--all` / `.`）、不 amend / push / 改写历史、不跑仓库钩子；非 git 仓库、无 HEAD、merge/rebase/cherry-pick 进行中、目标路径有未解决冲突、被 `.gitignore` 忽略、缺 `user.name` / `user.email`、git 命令失败等情形一律拒绝并降级为一次性「产物待提交」提醒，不会半个提交、不会静默丢产物。
 - `autoUpdate` / `autoUpdateMin`：自动更新，默认关；开启后按间隔逐仓判态提交，默认 30 分钟（最小 5）。
@@ -234,4 +237,4 @@ client.js          插件页设置卡片（浏览器半侧）
 lib/engine/        原生引擎适配层
 ```
 
-改完跑 `node --check index.js client.js`，设置页需重启 dsh 后在插件页实测。行为变更与验收记录写在 [CHANGELOG.md](./CHANGELOG.md)。
+改完跑 `node --check index.js client.js`，设置页需重启 dsh 后在插件页实测。首次确认卡片 / 排除清单写入 / 取消排除的行为验证用 `node tools/verify-confirm-ask.mjs`（真实 `bin/cw` + 临时 git 仓库，提问服务与配置编辑器用测试替身）。行为变更与验收记录写在 [CHANGELOG.md](./CHANGELOG.md)。

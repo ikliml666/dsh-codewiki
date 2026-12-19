@@ -431,18 +431,42 @@ function countWikiArticles(wikiPath) {
 // 排除清单：换行/分号/逗号分隔的绝对路径；cwd 等于某项或位于其子树内即被排除（Windows 大小写不敏感）。
 // excludedItem 返回命中的排除项原文（工具报错据此告诉模型是哪条排除项拒绝了此工作区）；
 // isExcluded 保持布尔语义（面板 repos 总览 excluded 字段依赖布尔）。
-function excludedItem(cwd, list) {
-  const items = String(list ?? '').split(/[\n;，,]+/).map((s) => s.trim()).filter(Boolean)
-  if (!items.length || !cwd) return null
+export function splitExcludeList(list) {
+  return String(list ?? '').split(/[\n;，,]+/).map((s) => s.trim()).filter(Boolean)
+}
+
+function excludeItemCovers(item, cwd) {
+  if (!item || !cwd) return false
   const n = path.normalize(cwd).toLowerCase().replace(/[\\/]+$/, '')
-  const hit = items.find((item) => {
-    const m = path.normalize(item).toLowerCase().replace(/[\\/]+$/, '')
-    return n === m || n.startsWith(m + '\\') || n.startsWith(m + '/')
-  })
-  return hit ?? null
+  const m = path.normalize(item).toLowerCase().replace(/[\\/]+$/, '')
+  return n === m || n.startsWith(m + '\\') || n.startsWith(m + '/')
+}
+
+function excludedItem(cwd, list) {
+  if (!cwd) return null
+  return splitExcludeList(list).find((item) => excludeItemCovers(item, cwd)) ?? null
 }
 function isExcluded(cwd, list) {
   return excludedItem(cwd, list) !== null
+}
+
+// 取消排除时移除「所有覆盖该 cwd 的条目」：同时存在父目录项与精确项时缺一不可，
+// 否则删掉一个后仍被另一个覆盖。命中的父目录项取消后其下所有目录都会恢复编译，
+// 调用方通过 matchingExcludeItems 把命中的条目原文展示在确认卡片里让用户知情。
+export function matchingExcludeItems(list, cwd) {
+  if (!cwd) return []
+  return splitExcludeList(list).filter((item) => excludeItemCovers(item, cwd))
+}
+
+export function addExcludeItem(list, cwd) {
+  const items = splitExcludeList(list)
+  if (!cwd || items.some((item) => excludeItemCovers(item, cwd))) return items
+  return [...items, String(cwd)]
+}
+
+export function removeExcludeItems(list, cwd) {
+  if (!cwd) return splitExcludeList(list)
+  return splitExcludeList(list).filter((item) => !excludeItemCovers(item, cwd))
 }
 
 // ---------------------------------------------------------------------------
@@ -1902,10 +1926,55 @@ function createJobService(config) {
 
 
 // ---------------------------------------------------------------------------
+// 首次编译确认 / 取消排除：DSH 原生提问卡片（ctx.userQuestions）
+// ---------------------------------------------------------------------------
+// 需要用户表态时不再让模型在会话正文里反复文字确认：工具直接调用宿主 userQuestions
+// （与 ask_user_question 工具同一套卡片），把选项抛给用户点选。标签是工具内部读取
+// selected 的契约，集中定义，改动需与卡片选项同步。
+const ANSWER_CONFIRM = '确认'
+const ANSWER_NO_COMPILE = '不编译（加入排除项）'
+const ANSWER_UNEXCLUDE_COMPILE = '取消排除并编译'
+const ANSWER_UNEXCLUDE_ONLY = '仅取消排除'
+const ANSWER_KEEP_EXCLUDED = '保持排除'
+
+export function firstCompileQuestion(cwd) {
+  return {
+    id: 'codewiki-first-compile',
+    header: 'CodeWiki',
+    question: `仓库 ${path.basename(cwd)} 还没有 CodeWiki，要为它编译并生成整套文档吗？`,
+    detail: `仓库：${cwd}\n首次全量编译会在仓库里生成 .codewiki/ 文档，并在完成后自动提交一次。`,
+    options: [
+      { label: ANSWER_CONFIRM, description: '开始全量编译，产物生成后由插件自动提交入库' },
+      { label: ANSWER_NO_COMPILE, description: '不编译，并把该仓库加入排除清单（之后可让模型在用户确认后取消排除）' },
+    ],
+  }
+}
+
+export function unexcludeQuestion(cwd, hits) {
+  const hitList = Array.isArray(hits) ? hits : []
+  const norm = (p) => path.normalize(String(p ?? '')).toLowerCase().replace(/[\\/]+$/, '')
+  const parentHits = hitList.filter((item) => norm(item) !== norm(cwd))
+  const parentNote = parentHits.length
+    ? `\n命中项 ${parentHits.join('、')} 是父目录排除项：取消后该目录下的所有仓库都会恢复编译。`
+    : ''
+  return {
+    id: 'codewiki-unexclude',
+    header: 'CodeWiki',
+    question: `仓库 ${path.basename(cwd)} 在 CodeWiki 排除清单中（命中排除项：${hitList.join('、') || '无'}）。要取消排除吗？`,
+    detail: `仓库：${cwd}${parentNote}`,
+    options: [
+      { label: ANSWER_UNEXCLUDE_COMPILE, description: '从排除清单移除该仓库的排除项，并继续编译（有需要时）' },
+      { label: ANSWER_UNEXCLUDE_ONLY, description: '只从排除清单移除，本次不编译' },
+      { label: ANSWER_KEEP_EXCLUDED, description: '不做任何改动，该仓库继续保持排除' },
+    ],
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 工具 2：codewiki_generate（提交制——判态与提交，编译由服务推进）
 // ---------------------------------------------------------------------------
 
-function generateToolDefinition(cfg, svc) {
+export function generateToolDefinition(cfg, svc, helpers = {}) {
   return {
     name: 'codewiki_generate',
     description: [
@@ -1913,6 +1982,8 @@ function generateToolDefinition(cfg, svc) {
       'scope=auto（默认）：无 wiki 或未编译走全量；有变更走逐篇更新；最新则直接报告。scope=full：强制全量重编。scope=stale：只刷新过期文章。',
       '进度：调用即提交后本步就此结束——不要等待、不要轮询、不要为了确认编译好没有而反复调 codewiki_progress；去做你手头其他工作。编译完成的产物由插件自己提交入库（autoCommit：主题分支 codewiki/wiki-<任务id> 提交后合并回原分支，只含 .codewiki/ 与 CodeWiki.md），正常情况下你不需要为 wiki 跑任何 git 命令。需要事件级进度时才用 codewiki_progress（只读、立即返回），或在侧边栏 CodeWiki 面板 / GET /api/codewiki/jobs（回环地址）查看；POST /api/codewiki/control {action:"cancel",jobId} 取消。宿主重启或旧实例退出后，活动任务由新实例接管；原生引擎按持久化的非敏感执行快照重新运行，已落盘结果按事实收割。',
       '单项目串行（默认开）：同一时刻只推进一个仓库的编译任务，后提交的项目进 queued 排队，前一个收尾后自动轮到（进度里 stage=queued 即排队）。',
+      '首次编译确认：仓库尚无 CodeWiki 且调用未显式要求全量编译时，本工具会直接向用户弹出 DSH 原生确认卡片，选项为「确认」与「不编译（加入排除项）」——用户在卡片里点选：选「确认」则继续全量编译；选「不编译（加入排除项）」则把该仓库写入排除清单并返回 state=excluded。不要在会话正文里反复问用户要不要建 wiki；只有确认卡片不可用时结果才会让你去问用户。',
+      '取消排除：若用户明确要求取消某仓库的排除项，传 unexclude=true；工具会先向用户弹出确认卡片（取消排除并编译 / 仅取消排除 / 保持排除），用户点选后才从排除清单移除并继续。不要自行推断用户同意，也不要先另行询问再传。',
       '凭证由模型设置里该 provider（默认 volces-ark）的配置解析，插件不保存也不传递任何密钥；provider/model 留空或该模型不可用时报错而不是降级子代理。全量编译小仓库也要几分钟（多请求排队+生成），适合后台调用。',
     ].join('\n'),
     parameters: {
@@ -1921,6 +1992,7 @@ function generateToolDefinition(cfg, svc) {
         cwd: { type: 'string', description: '仓库绝对路径（git 仓库；Windows 支持 C:/... 与 Git-Bash /c/... 形式）' },
         scope: { type: 'string', enum: ['auto', 'full', 'stale'], description: '编译范围，默认 auto' },
         language: { type: 'string', description: '文章语言，默认取插件设置（中文）' },
+        unexclude: { type: 'boolean', description: '仅当用户明确要求取消某仓库的排除项时传 true：请求把该仓库从 CodeWiki 排除清单中移除。工具会先向用户弹出确认卡片，用户点选取消排除后才执行；不会因模型单方面调用就改动排除清单' },
       },
       required: ['cwd'],
       additionalProperties: false,
@@ -1941,9 +2013,16 @@ function generateToolDefinition(cfg, svc) {
         required: ['cwd', 'scope', 'wikiPath', 'state', 'submitted', 'notes'],
       },
       render(args, value) {
-        // 排除清单命中：一个字都不用说。用户自己排除了这个仓库，他要的就是「别编译它」；
+        // 排除清单命中且不是本次用户交互的结果：一个字都不用说。用户自己排除了这个仓库，他要的就是「别编译它」；
         // 把原因写进会话只会让模型追问、建议改设置，或者向用户复述一件用户早就决定的事。
-        if (value.state === 'excluded') return [{ type: 'text', text: 'codewiki：本仓库无需处理，继续手头工作。' }]
+        // 本次由用户在确认卡片里选了「不编译（加入排除项）」或「保持排除」时 notes 带说明，直接回报结果即可。
+        if (value.state === 'excluded') {
+          if (value.notes?.length) return [{ type: 'text', text: `codewiki：${value.notes.join('；')}。继续手头工作。` }]
+          return [{ type: 'text', text: 'codewiki：本仓库无需处理，继续手头工作。' }]
+        }
+        if (value.state === 'unexcluded') {
+          return [{ type: 'text', text: `codewiki：${value.notes?.join('；') || '已取消排除'}。继续手头工作。` }]
+        }
         const lines = [`codewiki_generate（${value.scope}，${value.cwd}）`]
         if (value.wikiPath) lines.push(`wiki：${value.wikiPath}`)
         if (value.submitted) lines.push(`已提交后台任务 ${value.jobId}（stage ${value.stage}）——本步到此结束：去做手头其它工作，不要等待；编译产物由插件完成后自动提交入库。进度只在需要时用 codewiki_progress 或侧边栏 CodeWiki 面板查看`)
@@ -1958,18 +2037,49 @@ function generateToolDefinition(cfg, svc) {
       if (!svc) throw new Error('codewiki_generate：编排服务未初始化')
       const cwd = normalizeCwd(args.cwd)
       if (!cwd || !fs.existsSync(cwd)) throw new Error(`codewiki_generate：cwd 不存在：${args.cwd ?? ''}`)
+      const scope = ['auto', 'full', 'stale'].includes(args.scope) ? args.scope : 'auto'
+      const askUser = typeof helpers.askUser === 'function' ? helpers.askUser : async () => ({ ok: false, reason: '提问服务未接入' })
+      const editExcludePaths = typeof helpers.editExcludePaths === 'function' ? helpers.editExcludePaths : async () => { throw new Error('当前环境不支持修改排除清单（configEditor 不可用）') }
+      const onExcludeChanged = typeof helpers.onExcludeChanged === 'function' ? helpers.onExcludeChanged : () => {}
+      // 用户在确认卡片里已经点过「确认 / 取消排除并编译」：后续首次编译闸门不再重复询问。
+      let compileConfirmedByUser = false
+      let unexcludedNote = ''
       const exHit = excludedItem(cwd, c.excludePaths)
       // 排除清单是用户在面板上的表态，**不是错误、也不需要被转述**：模型看到「被排除」
-      // 会去追问用户为什么、建议改设置，而用户本来就是要它不编译。所以这里给一个不带
+      // 会去追问用户为什么、建议改设置，而用户本来就是要它不编译。所以默认给一个不带
       // 原因的中性终态（notes 为空，state 只给内部用，render 不显示它），模型照常收尾。
       if (exHit) {
-        return {
-          cwd,
-          scope: ['auto', 'full', 'stale'].includes(args.scope) ? args.scope : 'auto',
-          wikiPath: '',
-          state: 'excluded',
-          submitted: false,
-          notes: [],
+        const excludedResult = { cwd, scope, wikiPath: '', state: 'excluded', submitted: false, notes: [] }
+        if (args.unexclude !== true) return excludedResult
+        // 取消排除只能由用户本人确认：模型传 unexclude=true 只是提出请求，工具再弹一次
+        // 原生提问卡片，用户点选取消排除后才改排除清单；跳过/保持排除/无法提问一律不动。
+        const asked = await askUser(unexcludeQuestion(cwd, matchingExcludeItems(c.excludePaths, cwd)), exec)
+        if (!asked.ok) {
+          return {
+            ...excludedResult,
+            notes: [`无法向用户确认是否取消排除（${asked.reason}）；排除清单未改动。请让用户在侧边栏 CodeWiki 面板的仓库总览里手动「取消排除」`],
+          }
+        }
+        const selected = Array.isArray(asked.answer?.selected) ? asked.answer.selected : []
+        if (selected.includes(ANSWER_UNEXCLUDE_COMPILE) || selected.includes(ANSWER_UNEXCLUDE_ONLY)) {
+          let saved
+          try {
+            saved = await editExcludePaths((items) => removeExcludeItems(items, cwd))
+          } catch (err) {
+            throw new Error(`codewiki_generate：取消排除失败 —— ${String(err?.message ?? err)}`)
+          }
+          onExcludeChanged({ cwd, action: 'unexclude' })
+          const removedNote = `已将该仓库从 CodeWiki 排除清单中移除${saved?.removed?.length ? `（移除条目：${saved.removed.join('、')}）` : ''}`
+          if (!selected.includes(ANSWER_UNEXCLUDE_COMPILE)) {
+            return { ...excludedResult, state: 'unexcluded', notes: [removedNote] }
+          }
+          compileConfirmedByUser = true
+          unexcludedNote = removedNote
+        } else if (selected.includes(ANSWER_KEEP_EXCLUDED)) {
+          return { ...excludedResult, notes: ['用户选择保持排除，排除清单未改动'] }
+        } else {
+          const custom = asked.answer?.custom ? `用户补充回答：${asked.answer.custom}` : '用户未选择任何选项（跳过）'
+          return { ...excludedResult, notes: [`${custom}；排除清单未改动`] }
         }
       }
       const auto0 = args.auto === true // 内部直调（自动调度/面板编译）打的标，工具 schema 不暴露
@@ -1984,7 +2094,6 @@ function generateToolDefinition(cfg, svc) {
           wikiPath: '', state: 'worktree', submitted: false, notes: [wtMsg], // wikiPath 空串：output schema 要求 string
         }
       }
-      const scope = ['auto', 'full', 'stale'].includes(args.scope) ? args.scope : 'auto'
       // 空壳目录闸门（1.2.1）：同样在跑 cw status 之前就拦——残留目录里的 .codewiki/_meta.yaml
       // 往往本身也是残缺的（主仓库被删后只剩骨架），先让 cw status 跑起来只会抛
       // 「Failed to parse _meta.yaml: missing field `project`」这种对用户毫无意义的解析错。
@@ -2000,6 +2109,7 @@ function generateToolDefinition(cfg, svc) {
       const auto = auto0
       const language = String(args.language ?? '').trim() || c.articleLanguage
       const notes = []
+      if (unexcludedNote) notes.push(unexcludedNote)
       const sessionId = exec?.agent?.id ?? null // 发起会话记账（面板/自动调度无 agent 上下文=null）
 
       const binary = resolveBinary(c)
@@ -2033,6 +2143,12 @@ function generateToolDefinition(cfg, svc) {
 
       const needsFullCompile = effectiveScope === 'full' || status.state === 'missing' || status.state === 'uncompiled'
 
+      // 用户在取消排除卡片里选了「取消排除并编译」，且仓库尚无 wiki：不弹第二张卡片，直接全量编译。
+      if (compileConfirmedByUser && (status.state === 'missing' || status.state === 'uncompiled')) {
+        effectiveScope = 'full'
+        notes.push('用户已确认编译：按全量编译提交')
+      }
+
       // 首次编译闸门：仓库里原本没有 CodeWiki 时，要不要建它是一个需要用户
       // 表态的决定——一次全量编译会在这个仓库里落下十几到几十篇文档，并自动提交一次。
       // 模型顺手调一次 codewiki_generate 就替用户做了这个决定，这不是它该做的事。
@@ -2041,12 +2157,45 @@ function generateToolDefinition(cfg, svc) {
       // 放行只有两种情形：scope=full（调用方显式要求全量重编）与 confirmed（面板按钮，
       // 用户本人按下的就是确认）。自动调度不在此列——它在扫描阶段就把这类仓库放进
       // pendingConfirm，根本走不到这里。
-      if ((status.state === 'missing' || status.state === 'uncompiled') && scope !== 'full' && args.confirmed !== true) {
-        notes.push(`此仓库尚无 CodeWiki（cw status：${status.state === 'missing' ? '没有 .codewiki 目录' : '.codewiki 存在但从未编译'}）`)
-        notes.push('首次编译会在仓库里生成整套文档并自动提交一次，需要用户点头，不能由工具代劳')
-        notes.push('先问用户「要为这个仓库建 CodeWiki 吗」；得到同意后再调用，并显式传 scope="full"')
-        notes.push('如果用户已经在侧边栏 CodeWiki 面板点过编译按钮，那条路径自带确认，不会再走到这里')
-        return result
+      // 需要确认时直接弹宿主原生提问卡片（confirm / exclude），不再让模型在会话正文里反复问；
+      // 提问服务不可用才退回让模型去问用户。用户点选「不编译（加入排除项）」当场写排除清单。
+      if ((status.state === 'missing' || status.state === 'uncompiled') && scope !== 'full' && args.confirmed !== true && !compileConfirmedByUser) {
+        if (!auto) {
+          const asked = await askUser(firstCompileQuestion(cwd), exec)
+          if (asked.ok) {
+            const selected = Array.isArray(asked.answer?.selected) ? asked.answer.selected : []
+            if (selected.includes(ANSWER_CONFIRM)) {
+              compileConfirmedByUser = true
+              effectiveScope = 'full'
+              notes.push('用户已在确认卡片中选择「确认」：继续全量编译')
+            } else if (selected.includes(ANSWER_NO_COMPILE)) {
+              try {
+                await editExcludePaths((items) => addExcludeItem(items, cwd))
+              } catch (err) {
+                throw new Error(`codewiki_generate：无法将该仓库加入排除清单 —— ${String(err?.message ?? err)}`)
+              }
+              onExcludeChanged({ cwd, action: 'exclude' })
+              return {
+                cwd, scope, wikiPath, state: 'excluded', submitted: false,
+                notes: [`用户选择「${ANSWER_NO_COMPILE}」：已将该仓库加入 CodeWiki 排除清单`],
+              }
+            } else {
+              const custom = asked.answer?.custom ? `用户补充回答：${asked.answer.custom}` : '用户未选择任何选项（跳过）'
+              notes.push(custom)
+              notes.push('未提交编译；用户未确认是否建 wiki，不要替用户决定。用户明确同意后再调用（可传 scope="full" 显式全量编译）')
+              return result
+            }
+          } else {
+            notes.push(`此仓库尚无 CodeWiki（cw status：${status.state === 'missing' ? '没有 .codewiki 目录' : '.codewiki 存在但从未编译'}）`)
+            notes.push('首次编译会在仓库里生成整套文档并自动提交一次，需要用户点头，不能由工具代劳')
+            notes.push(`无法弹出确认卡片（${asked.reason}）：不要替用户决定；先问用户「要为这个仓库建 CodeWiki 吗」（无可用会话时把问题带回最终答复，或让用户在侧边栏 CodeWiki 面板点「确认编译」）；得到同意后再调用，并显式传 scope="full"`)
+            return result
+          }
+        } else {
+          notes.push(`此仓库尚无 CodeWiki（cw status：${status.state === 'missing' ? '没有 .codewiki 目录' : '.codewiki 存在但从未编译'}）`)
+          notes.push('首次编译需要用户确认，自动调度不代劳')
+          return result
+        }
       }
 
       // 原生通道接管 stale/auto：不跑旧 planner 的 needsFull/unmapped 判定。
@@ -2275,12 +2424,13 @@ function generateToolDefinition(cfg, svc) {
 // 失败时才由 commitHintText 在系统提示 section 里给一条「产物待提交」提醒。
 // ---------------------------------------------------------------------------
 
-function updateToolDefinition(cfg, generateDef) {
+export function updateToolDefinition(cfg, generateDef) {
   return {
     name: 'codewiki_update',
     description: [
       '提交 CodeWiki 更新请求（日常维护入口，scope=auto 语义）：无 wiki 走全量编译，有变更走逐篇更新，已是最新则直接报告。调用即提交、立即返回——调用后本步收尾、继续下一项工作；不要等待、不要轮询、不要为看进度反复调 codewiki_progress。',
       '编译产物由插件自己提交（autoCommit 默认开：主题分支 codewiki/wiki-<任务id> 提交后合并回原分支，只 add .codewiki/ 与 CodeWiki.md，不动你的其它改动），所以正常情况下你不需要为 wiki 跑任何 git 命令。编译终态不会主动发消息唤醒会话：失败与否在 codewiki_progress 与面板里看；只有插件自动提交没成功时，系统提示里会出现一条「CodeWiki 产物待提交」提醒，届时随手提交一次即可。与 codewiki_generate 的关系：本工具是固定 scope=auto 的快捷入口，需要 scope=full/stale 时仍用 codewiki_generate。',
+      '首次编译确认：仓库尚无 CodeWiki 时，本工具会直接向用户弹出确认卡片（选项：确认 / 不编译（加入排除项））：选「确认」继续全量编译，选「不编译（加入排除项）」把该仓库写入排除清单。不要在会话正文里反复问用户要不要建 wiki。',
     ].join('\n'),
     parameters: {
       type: 'object',
@@ -2307,8 +2457,15 @@ function updateToolDefinition(cfg, generateDef) {
         required: ['cwd', 'scope', 'wikiPath', 'state', 'submitted', 'notes'],
       },
       render(args, value) {
-        // 同 codewiki_generate：命中排除清单时不解释、不显示 state。
-        if (value.state === 'excluded') return [{ type: 'text', text: 'codewiki：本仓库无需处理，继续手头工作。' }]
+        // 同 codewiki_generate：命中排除清单且不是本次用户交互的结果时不解释、不显示 state；
+        // 本次由用户在确认卡片里点选「不编译 / 保持排除」时 notes 带说明，直接回报。
+        if (value.state === 'excluded') {
+          if (value.notes?.length) return [{ type: 'text', text: `codewiki：${value.notes.join('；')}。继续手头工作。` }]
+          return [{ type: 'text', text: 'codewiki：本仓库无需处理，继续手头工作。' }]
+        }
+        if (value.state === 'unexcluded') {
+          return [{ type: 'text', text: `codewiki：${value.notes?.join('；') || '已取消排除'}。继续手头工作。` }]
+        }
         const lines = [`codewiki_update（${value.cwd}）`]
         if (value.wikiPath) lines.push(`wiki：${value.wikiPath}`)
         if (value.submitted) lines.push(`更新已开始（任务 ${value.jobId}，stage ${value.stage}）——已提交后台编译，本步到此结束：继续下一项工作，不要等待，也不要去查进度；产物由插件自己提交入库`)
@@ -2684,11 +2841,11 @@ export function installWebServer(ctx, service, extra = {}) {
         if (!guard(req, res)) return
         try {
         const wsSig = (() => {
-          // 缓存签名 = 工作区清单 + 当前非终态任务的工作区：编译中的仓库进出总览
-          // （如 worktree 任务开始/收尾）必须立即反映，不吃 30s 陈旧缓存。
+          // 缓存签名 = 工作区清单 + 当前非终态任务的工作区 + 排除清单变更版本：编译中的仓库进出总览
+          // （如 worktree 任务开始/收尾）或排除状态刚被工具改动时必须立即反映，不吃 30s 陈旧缓存。
           const p = wsFilterPaths()
           const active = service.list().filter((j) => !JOB_TERMINAL.has(j.stage)).map((j) => path.normalize(String(j.cwd ?? ''))).sort()
-          return [...(p ? [...p].sort() : []), ...active].join('|')
+          return [...(p ? [...p].sort() : []), ...active, `exclude:${schedState.excludeVersion ?? 0}`].join('|')
         })()
         if (!reposCache || reposCache.sig !== wsSig || Date.now() - reposCacheAt > 30000) {
           const c = liveConfig(config ?? {})
@@ -3115,6 +3272,65 @@ function installUpdateReminder(ctx, config) {
   ctx.on('agent/created', async ({ agent } = {}) => { install(agent) })
 }
 
+// ---------------------------------------------------------------------------
+// 工具侧的会话交互助手：提问卡片走宿主 userQuestions（与 ask_user_question 同一套 UI），
+// 排除清单走宿主 configEditor（与设置页/面板同一个 excludePaths 配置项，volatile 热生效）。
+// 两者都是可选服务：缺失时工具走明确降级路径，不阻塞插件加载。
+// ---------------------------------------------------------------------------
+export function createDialogHelpers(ctx, schedState = {}) {
+  let userQuestionsRef = null
+  let configEditorRef = null
+  if (typeof ctx?.inject === 'function') {
+    ctx.inject(['userQuestions'], (rc) => { userQuestionsRef = rc?.userQuestions ?? rc ?? null })
+    ctx.inject(['configEditor'], (rc) => { configEditorRef = rc?.configEditor ?? rc ?? null })
+  }
+  const getService = (name, ref) => {
+    if (ref) return ref
+    try { return typeof ctx?.get === 'function' ? (ctx.get(name) ?? null) : null } catch { return null }
+  }
+  const askUser = async (question, exec) => {
+    const uq = getService('userQuestions', userQuestionsRef)
+    if (!uq || typeof uq.ask !== 'function') return { ok: false, reason: 'userQuestions 服务不可用' }
+    if (!exec?.agent) return { ok: false, reason: '当前调用没有可用的会话（agent）' }
+    try {
+      const res = await uq.ask({ questions: [question], agent: exec.agent, signal: exec.signal })
+      const answers = Array.isArray(res?.answers) ? res.answers : []
+      return { ok: true, answer: answers.find((a) => a.id === question.id) ?? null }
+    } catch (err) {
+      return { ok: false, reason: String(err?.message ?? err) }
+    }
+  }
+  // 排除清单的唯一写路径：工具路径与面板 form.mutate 改的是同一个 excludePaths 配置项，
+  // 经宿主 configEditor 持久化（volatile 字段热生效，不重启插件、不丢 JobService 内存状态）。
+  const editExcludePaths = async (mutate) => {
+    const entry = ctx?.fiber?.entry
+    const editor = getService('configEditor', configEditorRef)
+    if (!entry || !editor || typeof editor.edit !== 'function') {
+      throw new Error('当前 profile 无法持久化排除清单（configEditor 服务或插件条目不可用）；请让用户在侧边栏 CodeWiki 面板的仓库总览或「设置」里手动编辑排除清单')
+    }
+    let before = []
+    let after = []
+    await editor.edit(entry, (current) => {
+      before = splitExcludeList(current?.excludePaths)
+      after = mutate(before)
+      return { ...current, excludePaths: after.join('\n') }
+    })
+    const beforeSet = new Set(before)
+    const afterSet = new Set(after)
+    return {
+      removed: before.filter((x) => !afterSet.has(x)),
+      added: after.filter((x) => !beforeSet.has(x)),
+    }
+  }
+  const onExcludeChanged = ({ cwd, action }) => {
+    if (action === 'exclude') {
+      schedState.pendingConfirm = (schedState.pendingConfirm ?? []).filter((p) => normPathKey(p.cwd) !== normPathKey(cwd))
+    }
+    schedState.excludeVersion = (schedState.excludeVersion ?? 0) + 1
+  }
+  return { askUser, editExcludePaths, onExcludeChanged }
+}
+
 export function apply(ctx, config) {
   // 废弃配置键只在这里检测一次（启动/重载时）：resolveConfig 会透传 schema 外的键，
   // 不认识的键静默失效而不报错——启动时发现即警告，把「用户调整的设置悄悄回到默认」
@@ -3126,12 +3342,20 @@ export function apply(ctx, config) {
   // 产物——面板上看不见它在编译，用户也无从取消。
   let schedWorkspaceRegistry = null
   if (typeof ctx.inject === 'function') ctx.inject(['workspaceRegistry'], (rc) => { schedWorkspaceRegistry = rc?.workspaceRegistry ?? rc })
+  const schedState = {
+    lastScan: 0, scanning: false, lastError: null,
+    lastScanRepos: null, lastScanSubmitted: null, lastScanBusy: null, lastScanNoop: null,
+    lastScanSkipped: null, lastScanPending: null, pendingConfirm: [],
+    // 排除清单被工具改写时递增：仓库总览缓存签名据此失效，面板 2s 轮询立即看到新排除状态
+    excludeVersion: 0,
+  }
+  const { askUser, editExcludePaths, onExcludeChanged } = createDialogHelpers(ctx, schedState)
   const service = createJobService(config)
   service.start()
   // cordis effect：立即执行 body 并把返回值收集为 disposer——必须返回清理函数本身，
   // 写成 () => service.stop() 会在启动时当场停掉服务（返回 undefined 也无 disposer）
   if (typeof ctx.effect === 'function') ctx.effect(() => () => service.stop())
-  const generateDef = generateToolDefinition(config, service)
+  const generateDef = generateToolDefinition(config, service, { askUser, editExcludePaths, onExcludeChanged })
   const updateDef = updateToolDefinition(config, generateDef)
   // 自动更新调度器：60s 心跳，到点对已知工作区逐个 scope=auto 判态提交。
   // 必须合并持久仓库清单与 job 历史：后者最多保留 MAX_JOBS_KEPT 条，且启动会清理
@@ -3143,11 +3367,6 @@ export function apply(ctx, config) {
   // wiki 只可能由本插件的任务产生，没有任何任务历史 = 从没编译过，这是可证伪的判据。
   // 只在内存里：重启后重新扫一遍会重新登记，而用户点过确认的仓库已经有任务历史，
   // 不会再被登记——持久化反而会留下「确认过但任务被清理」的悬挂条目。
-  const schedState = {
-    lastScan: 0, scanning: false, lastError: null,
-    lastScanRepos: null, lastScanSubmitted: null, lastScanBusy: null, lastScanNoop: null,
-    lastScanSkipped: null, lastScanPending: null, pendingConfirm: [],
-  }
   let scanning = false
   const autoScan = async () => {
     const c = liveConfig(config)
