@@ -3,10 +3,10 @@
 ## Module
 
 - [[modules/documentation-analysis-and-planning|documentation_analysis_and_planning 模块总览]]
-- [[modules/engine-python-runtime|engine-python-runtime：FSoft 原生引擎的 Python 侧运行时]]
 - [[modules/engine-planning-apply|engine_planning_apply — 原生产物落地器与 TechDocs 站点回读]]
 - [[modules/engine-planning-contract|engine_planning_contract：跨进程契约与产物映射]]
 - [[modules/engine-planning|engine_planning：原生产物的裁决、校对与落地]]
+- [[modules/engine-python-runtime|engine_python_runtime 模块概览]]
 - [[modules/engine-runtime-execution-client|engine_runtime_execution_client —— Node ↔ Python 引擎的跨进程执行适配层]]
 - [[modules/engine-runtime-execution-output|engine_runtime_execution_output — 引擎产物解析与自洽校验层]]
 - [[modules/engine-validation-and-diagnostics|engine_validation_and_diagnostics 模块概览]]
@@ -14,6 +14,7 @@
 - [[modules/fsoft-engine-validation|fsoft_engine_validation 模块]]
 - [[modules/plugin-entry|plugin_entry 模块：插件入口与任务编排]]
 - [[modules/engine-runtime-execution-native-run|原生引擎执行编排（native-run）]]
+- [[modules/change-tracking|变更采集（change_tracking）]]
 - [[modules/client-ui|客户端界面（client_ui）]]
 - [[modules/engine-runtime-and-platform-foundation|引擎运行时与平台基础（engine_runtime_and_platform_foundation）]]
 - [[modules/engine-runtime-execution|引擎运行时执行（Engine Runtime Execution）]]

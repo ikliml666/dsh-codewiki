@@ -311,6 +311,6 @@ python tools/fsoft-engine/probe-graph-scan-scaling.py --fsoft-src .probe-fsoft/s
 
 - 父模块：[engine_validation_and_diagnostics](engine-validation-and-diagnostics.md)
 - 同级：fixture 与变异验证（`test-vendored-analyzers.py` / `verify-vendored-analyzers.py`）见 [fsoft_engine_validation](fsoft-engine-validation.md)
-- 被测引擎运行时：[engine_runtime](engine-runtime.md)、engine_python_runtime
+- 被测引擎运行时：[engine_runtime](engine-runtime.md)、[engine_python_runtime](engine-python-runtime.md)
 - 探针运行环境搭建：[build_and_config](build-and-config.md)
 - 实测数据与方法：仓库内 `docs/graph-scan-hotspots.md`（全语言 k 值与用例构造说明）

@@ -3,17 +3,18 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "4b05f657dbe9ace81176ac29fdd4287e203d6342",
-    "headCommit": "0de4e203e7d40a0f85a196488b1bed16cba377f3"
+    "headCommit": "06f12dda14894d86d7fa650d74fd2552b787b8ef"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "4b05f657dbe9ace81176ac29fdd4287e203d6342",
-    "headCommit": "0de4e203e7d40a0f85a196488b1bed16cba377f3",
+    "headCommit": "06f12dda14894d86d7fa650d74fd2552b787b8ef",
     "committed": [
       ".gitattributes",
       ".gitignore",
       "CHANGELOG.md",
       "CodeWiki.md",
+      "README.md",
       "UPGRADE-0.3.0.md",
       "docs/fsoft-native-engine.md",
       "docs/graph-scan-hotspots.md",
@@ -32,6 +33,7 @@
       "tools/fsoft-engine/test-vendored-analyzers.py",
       "tools/fsoft-engine/verify-graph-runtime-tests.py",
       "tools/fsoft-engine/verify-vendored-analyzers.py",
+      "tools/verify-confirm-ask.mjs",
       "vendor/fsoft-codewiki/FORK.md",
       "vendor/fsoft-codewiki/LICENSE",
       "vendor/fsoft-codewiki/codewiki/__init__.py",
@@ -195,20 +197,35 @@
   "unconsumed": [],
   "engineVersion": "2.0.0",
   "scope": "auto",
-  "effectiveScope": "stale",
+  "effectiveScope": "full",
   "updateOutcome": "no_change",
   "fallbackReason": "",
-  "missingRepair": null,
+  "missingRepair": {
+    "baseCommit": "4b05f657dbe9ace81176ac29fdd4287e203d6342",
+    "modules": [
+      "change_tracking",
+      "engine_llm_bridges",
+      "engine_python_runtime",
+      "engine_python_runtime_entry_protocol",
+      "engine_python_runtime_model_guard",
+      "engine_python_runtime_parallel_adapters",
+      "engine_python_runtime_source_surface",
+      "job_management"
+    ],
+    "overviewLinks": [],
+    "attempts": 1,
+    "at": "2026-12-19T08:06:33.055Z"
+  },
   "notes": [
-    "持久化基线 eba8961 与本次 cw 基线 4b05f65 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxl9wubi-4-native（28 个文件）",
-    "documentation_analysis_and_planning.md：校对改写 1 处失效链接（剩余 0 处）",
-    "documentation_analysis_and_planning/article_processing.md：校对改写 1 处失效链接（剩余 0 处）",
-    "documentation_analysis_and_planning/engine_planning.md：校对改写 2 处失效链接（剩余 0 处）",
-    "documentation_analysis_and_planning/engine_planning/engine_planning_apply.md：校对改写 2 处失效链接（剩余 0 处）",
-    "documentation_analysis_and_planning/engine_planning/engine_planning_contract.md：校对改写 2 处失效链接（剩余 0 处）",
-    "documentation_analysis_and_planning/engine_planning/engine_planning_proofread.md：校对改写 1 处失效链接（剩余 0 处）",
-    "语义校对改写了 6 篇（documentation_analysis_and_planning.md、documentation_analysis_and_planning/article_processing.md、documentation_analysis_and_planning/engine_planning.md、documentation_analysis_and_planning/engine_planning/engine_planning_apply.md、documentation_analysis_and_planning/engine_planning/engine_planning_contract.md 等），改后重新判门"
+    "产物缺页 8 个模块（job_management、change_tracking、engine_llm_bridges 等），转全量修复（复用已有页面）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxu4vb4p-0-native（30 个文件）",
+    "documentation_analysis_and_planning/change_tracking.md：校对改写 1 处失效链接（剩余 0 处）",
+    "engine_runtime_and_platform_foundation.md：校对改写 1 处失效链接（剩余 0 处）",
+    "engine_runtime_and_platform_foundation/build_and_config.md：校对改写 1 处失效链接（剩余 0 处）",
+    "engine_runtime_and_platform_foundation/engine_python_runtime.md：校对改写 4 处失效链接（剩余 0 处）",
+    "engine_runtime_and_platform_foundation/engine_runtime.md：校对改写 1 处失效链接（剩余 0 处）",
+    "语义校对未完成：documentation_analysis_and_planning/engine_planning/engine_planning_quality_gate.md（llm 通道失败（error，RATE_LIMIT）：429: {\"message\":\"Trae throttled the SOLO channel for this account (a rate limit, not the credit balance) · Trae code 4011 · upstream: We're sorry, your requests have exceeded the rate limit. Please wait and try again later. (every remaining pooled account is excluded (rate）",
+    "语义校对改写了 5 篇（documentation_analysis_and_planning/change_tracking.md、engine_runtime_and_platform_foundation.md、engine_runtime_and_platform_foundation/build_and_config.md、engine_runtime_and_platform_foundation/engine_python_runtime.md、engine_runtime_and_platform_foundation/engine_runtime.md），改后重新判门"
   ],
-  "updatedAt": "2026-12-13T04:04:41.348Z"
+  "updatedAt": "2026-12-19T08:11:51.691Z"
 }

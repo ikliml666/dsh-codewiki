@@ -603,7 +603,7 @@ flowchart TB
 | [engine_runtime](engine-runtime.md) | 消费本页定义的 `nativeEngine*` 配置，`doctor` 与 `engine-lock.json` 是环境构建的**验收侧** |
 | [engine_runtime_state](engine-runtime-state.md) | `manifest.js` 的锁读写与 `native-state.js` 的受管状态，是环境漂移判定与增量决议的落盘侧 |
 | engine_llm_bridges | `batchProvider` / `batchModel` / `effortByStage` / `emptyStreakLimit` 的最终消费者；桥的占位 key 契约定义在 `nativeEnginePlan()` |
-| engine_python_runtime | `nativeEngineEntry` 指向的 `entry.py` 与其补丁层；UTF-8 钉法与 `--no-deps` 环境的运行时前提 |
+| [engine_python_runtime](engine-python-runtime.md) | `nativeEngineEntry` 指向的 `entry.py` 与其补丁层；UTF-8 钉法与 `--no-deps` 环境的运行时前提 |
 | [plugin_entry](plugin-entry.md) | `apply()` 是本页配置的**读取方**：`warnRetiredConfigKeys`、`liveConfig`、自动调度心跳都从 `apply()` 起 |
 | [client_ui](client-ui.md) | 设置页表单按 `Config` schema 投影字段，保存走 `configForms.mutate`，与 patch 手改等价且同样热生效 |
 | [fsoft_engine_validation](fsoft-engine-validation.md) | 验证 `setup-env.sh` 造出的环境是否真能让引擎跑通（vendored analyzers 的 test / verify） |

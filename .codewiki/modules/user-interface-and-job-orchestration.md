@@ -169,6 +169,6 @@ stateDiagram-v2
 - 原生引擎裁决链与进程管理：[engine_runtime](engine-runtime.md)
 - 跨轮受管状态与 workspace 快照：[engine_runtime_state](engine-runtime-state.md)
 - 模型目录与思考档位的宿主来源：engine_llm_bridges
-- 变更采集与 git 路径处理：change_tracking
+- 变更采集与 git 路径处理：[change_tracking](change-tracking.md)
 - 质量门、落地器与结果映射：[engine_planning](engine-planning.md)
 - `package.json` 与 `cordis.patch.yml` 的安装与配置形态：[build_and_config](build-and-config.md)

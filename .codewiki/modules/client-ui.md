@@ -399,7 +399,7 @@ DOM 钩子统一使用 `data-dscw-*` 前缀（页面 `[data-dscw-page]`、面板
 
 - 端点实现、`jobSummary` 字段裁剪、`queueAhead` 注入与调度器状态：见 [plugin_entry](plugin-entry.md)。
 - 任务阶段机、串行闸门、取消语义、`stageTimings` 的产生：见 job_management。
-- 原生引擎上报的八段阶段与百分比（`nativeStage` / `nativePercent` / `nativeStageTimings`）：见 [engine_runtime](engine-runtime.md) 与 engine_python_runtime。
+- 原生引擎上报的八段阶段与百分比（`nativeStage` / `nativePercent` / `nativeStageTimings`）：见 [engine_runtime](engine-runtime.md) 与 [engine_python_runtime](engine-python-runtime.md)。
 - 思考档位与模型目录的宿主来源（`llm.listProviders` / `llm.listModels` / `resolveModelInfo`）：见 engine_llm_bridges。
 - 质量门与落地结果（`nativeResult.gate.outcome` / `apply.outcome` 在任务卡上的展示）：见 [engine_planning](engine-planning.md)。
 - 包导出与 bundle 装载形态：见 [build_and_config](build-and-config.md)。

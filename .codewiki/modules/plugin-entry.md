@@ -15,7 +15,7 @@ fsoft_page: user_interface_and_job_orchestration/plugin_entry.md
 2. **工具门面**：`cw`、`codewiki_generate`、`codewiki_update`、`codewiki_progress` 四个工具的定义、参数校验、输出渲染与执行入口；
 3. **任务编排服务（JobService）**：把「一次编译」变成可持久化、可跨实例协调、可取消、可复盘的 job 状态机，并以 10s 节拍推进。
 
-编译的**实质工作**不在这里：裁决链固定在 [engine_runtime](engine-runtime.md) 的 `native-run.js`，job 的磁盘持久化与跨实例合并交给 job_management，变更采集交给 change_tracking。本页只描述「入口如何装配、任务如何被驱动、终态如何被判」。
+编译的**实质工作**不在这里：裁决链固定在 [engine_runtime](engine-runtime.md) 的 `native-run.js`，job 的磁盘持久化与跨实例合并交给 job_management，变更采集交给 [change_tracking](change-tracking.md)。本页只描述「入口如何装配、任务如何被驱动、终态如何被判」。
 
 ---
 
@@ -495,7 +495,7 @@ flowchart TD
 - 只 add `WIKI_PATHS = ['.codewiki', 'CodeWiki.md']`（pathspec 形式，不是 `-A`），且只对磁盘上存在的路径操作（`CodeWiki.md` 未生成时固定 pathspec 会让 `git add` fatal）。
 - rebase 判定用 `rebase-merge/` 与 `rebase-apply/` 目录，**不用** `.git/REBASE_HEAD`——rebase 结束后 git 不删它，真机上就因此每轮产物都被拒提交。
 - `commit --no-verify`：自动提交不该被 husky/lint-staged 卡住或改写。
-- 所有 git 调用经 `withQuotepathOff` 关掉 `core.quotepath`（中文页名默认会被输出成八进制转义串，见 change_tracking）。
+- 所有 git 调用经 `withQuotepathOff` 关掉 `core.quotepath`（中文页名默认会被输出成八进制转义串，见 [change_tracking](change-tracking.md)）。
 
 ### 7.2 `commitHintText` 与系统提示 section
 
@@ -610,6 +610,6 @@ flowchart LR
 - 原生引擎裁决链、进程管理与状态快照：[engine_runtime](engine-runtime.md)
 - 模型桥与 OpenAI 兼容端点：engine_llm_bridges
 - 跨轮受管状态与 workspace 快照：[engine_runtime_state](engine-runtime-state.md)
-- 变更采集与 git 路径处理：change_tracking
+- 变更采集与 git 路径处理：[change_tracking](change-tracking.md)
 - 质量门、落地器与映射：[engine_planning](engine-planning.md)
 - `package.json` 与 `cordis.patch.yml` 的安装/配置方式：[build_and_config](build-and-config.md)

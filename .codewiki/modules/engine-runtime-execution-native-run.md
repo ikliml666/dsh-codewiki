@@ -403,6 +403,6 @@ sequenceDiagram
 ## 8. 相关页面
 
 - 父模块与同级：[引擎执行](engine-runtime-execution.md)、[引擎客户端与进程树](engine-runtime-execution-client.md)、[产物输出与映射](engine-runtime-execution-output.md)
-- 上游/下游依赖：[引擎运行时状态](engine-runtime-state.md)、模型桥、Python 运行时
+- 上游/下游依赖：[引擎运行时状态](engine-runtime-state.md)、模型桥、[Python 运行时](engine-python-runtime.md)
 - 裁决的消费方：[插件入口](plugin-entry.md)、任务管理、[侧边栏界面](client-ui.md)
-- 裁决链上的其它环节：[质量门](engine-planning-quality-gate.md)、[落地与计划](engine-planning-apply.md)、[校对与链接检查](engine-planning-proofread.md)、[契约与映射](engine-planning-contract.md)、变化集采集
+- 裁决链上的其它环节：[质量门](engine-planning-quality-gate.md)、[落地与计划](engine-planning-apply.md)、[校对与链接检查](engine-planning-proofread.md)、[契约与映射](engine-planning-contract.md)、[变化集采集](change-tracking.md)

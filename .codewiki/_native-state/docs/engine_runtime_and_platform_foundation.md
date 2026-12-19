@@ -7,7 +7,7 @@
 | [build_and_config](engine_runtime_and_platform_foundation/build_and_config.md) | 平台基础 | 插件怎么被装上、配置怎么注入、venv 环境怎么被可信复现？ |
 | [engine_runtime](engine_runtime_and_platform_foundation/engine_runtime.md) | 运行时总纲 | 这次编译算不算交付完成？跑的是哪个引擎？下一轮还能不能增量？ |
 | [engine_python_runtime](engine_runtime_and_platform_foundation/engine_python_runtime.md) | 子进程侧 | `entry.py` 的协议、心跳、并行运行时与通道熔断如何工作？ |
-| [engine_llm_bridges](engine_runtime_and_platform_foundation/engine_llm_bridges.md) | 模型通道 | 引擎如何通过本地 OpenAI 兼容桥访问宿主模型？ |
+| engine_llm_bridges | 模型通道 | 引擎如何通过本地 OpenAI 兼容桥访问宿主模型？ |
 
 ## 模块架构
 
@@ -57,7 +57,7 @@ flowchart TB
   - [engine_runtime_execution](engine_runtime_and_platform_foundation/engine_runtime/engine_runtime_execution.md) —— 协议层、编排层、产物层的职责边界与失败语义。
   - [engine_runtime_state](engine_runtime_and_platform_foundation/engine_runtime/engine_runtime_state.md) —— 跨轮持久化的三条支柱与关键不变量。
 - [engine_python_runtime](engine_runtime_and_platform_foundation/engine_python_runtime.md) —— 子进程侧的入口协议、心跳、并行适配与模型守卫。
-- [engine_llm_bridges](engine_runtime_and_platform_foundation/engine_llm_bridges.md) —— 引擎访问宿主模型的本地兼容桥，占位 key 契约与空产出熔断的消费侧。
+- engine_llm_bridges —— 引擎访问宿主模型的本地兼容桥，占位 key 契约与空产出熔断的消费侧。
 
 ## 相关模块
 

@@ -383,7 +383,7 @@ flowchart LR
 
 ### 为什么需要它
 
-FSoft 只从 `<old_commit>..<new_commit>` 取 diff，未提交改动不进它的 `update_record`。插件侧的 `lib/change-set.js` 能采到 committed / staged / unstaged / untracked 四路（见 change_tracking.md），但采到之后只是**记账**，引擎并没有一个"本轮消费到哪"的对象可以对齐——它读的是工作区文件（内容是对的），可 `metadata.json` 的 `commit_id` 只能写 HEAD。两个后果：
+FSoft 只从 `<old_commit>..<new_commit>` 取 diff，未提交改动不进它的 `update_record`。插件侧的 `lib/change-set.js` 能采到 committed / staged / unstaged / untracked 四路（见 [change_tracking.md](change-tracking.md)），但采到之后只是**记账**，引擎并没有一个"本轮消费到哪"的对象可以对齐——它读的是工作区文件（内容是对的），可 `metadata.json` 的 `commit_id` 只能写 HEAD。两个后果：
 
 1. 工作区脏时，产物与 HEAD 之间的对应关系是假的：文章写的是工作区的内容，记账却指向 HEAD，下一轮增量拿这个 commit 当 `old_commit` 就会漏掉这些改动；
 2. 质量门只能报一句"工作区有 N 个未提交源码改动"——如实，但无法回答"那产物到底对应哪个状态"。
@@ -538,7 +538,7 @@ flowchart LR
   UP -.->|"unconsumed 合并输入"| NS
 ```
 
-三个文件都只依赖 Node 内置模块与 `lib/git-paths.js` 的 `toPosix`（路径归一化的**唯一实现**，见 change_tracking.md），没有循环依赖，也没有对 `lib/engine/client.js` 的反向依赖——这正是它们可以独立单测的原因。
+三个文件都只依赖 Node 内置模块与 `lib/git-paths.js` 的 `toPosix`（路径归一化的**唯一实现**，见 [change_tracking.md](change-tracking.md)），没有循环依赖，也没有对 `lib/engine/client.js` 的反向依赖——这正是它们可以独立单测的原因。
 
 ---
 
@@ -547,7 +547,7 @@ flowchart LR
 - [engine_runtime.md](engine-runtime.md) —— 引擎运行时总览
 - [engine_runtime_execution.md](engine-runtime-execution.md) —— 进程启动、协议解析、超时/静默/取消
 - engine_llm_bridges.md —— 模型通道与占位 key
-- engine_python_runtime.md —— 引擎侧 Python 运行时（心跳、阶段映射、并行适配）
+- [engine_python_runtime.md](engine-python-runtime.md) —— 引擎侧 Python 运行时（心跳、阶段映射、并行适配）
 - [build_and_config.md](build-and-config.md) —— `package.json` / `cordis.patch.yml` / `setup-env.sh`
 - [engine_planning_apply.md](engine-planning-apply.md) —— 落地器的写集、pre-image、回滚与提交
-- change_tracking.md —— 四路变化采集与 git 路径解码
+- [change_tracking.md](change-tracking.md) —— 四路变化采集与 git 路径解码

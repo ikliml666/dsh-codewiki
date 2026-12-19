@@ -177,9 +177,9 @@ flowchart LR
 
 ## 6. 相关模块
 
-- engine_python_runtime —— 子进程侧的 `entry.py` 协议、心跳、并行运行时与通道熔断
+- [engine_python_runtime](engine-python-runtime.md) —— 子进程侧的 `entry.py` 协议、心跳、并行运行时与通道熔断
 - engine_llm_bridges —— 引擎访问宿主模型的本地 OpenAI 兼容通道
 - [engine_planning](engine-planning.md) —— `contract.js` 结果契约、`quality-gate.js` 质量门、`apply-plan.js` 落地器
-- change_tracking —— `change-set.js` 的四路变化集采集
+- [change_tracking](change-tracking.md) —— `change-set.js` 的四路变化集采集
 - [build_and_config](build-and-config.md) —— `nativeEnginePython`、`nativeEngineTimeoutMs`、`moduleConcurrency` 等执行层配置项的来源
 - [engine_validation_and_diagnostics](engine-validation-and-diagnostics.md) —— `tools/fsoft-engine/` 下的探针与校验脚本

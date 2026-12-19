@@ -105,5 +105,5 @@ flowchart LR
 
 - 分析器语义回归、fixture 结构与变异验证：[fsoft_engine_validation](fsoft-engine-validation.md)
 - 六个引擎探针、真实仓库比对与性能测量：[fsoft_engine_probes](fsoft-engine-probes.md)
-- 被测引擎运行时与 Python 运行时：[engine_runtime](engine-runtime.md)、engine_python_runtime
+- 被测引擎运行时与 Python 运行时：[engine_runtime](engine-runtime.md)、[engine_python_runtime](engine-python-runtime.md)
 - 探针运行环境搭建与打包范围：[build_and_config](build-and-config.md)

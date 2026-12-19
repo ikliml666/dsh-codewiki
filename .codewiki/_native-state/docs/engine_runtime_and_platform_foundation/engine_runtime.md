@@ -1,6 +1,6 @@
 # 引擎运行时（Engine Runtime）
 
-`engine_runtime` 是 dsh-codewiki 插件与上游 FSoft Python 引擎之间的**运行时层**。它负责把一次编译请求真正跑起来，并为「跨轮能不能做增量、产物对应代码的哪个状态」保存证据与凭据。它不实现聚类、图 diff 或文章写作（那是引擎的活），不读凭证、不连模型（那是 [engine_llm_bridges](engine_llm_bridges.md) 的职责），也不决定「能不能落盘」（质量门与落地器属于 [engine_planning](../documentation_analysis_and_planning/engine_planning.md)）。
+`engine_runtime` 是 dsh-codewiki 插件与上游 FSoft Python 引擎之间的**运行时层**。它负责把一次编译请求真正跑起来，并为「跨轮能不能做增量、产物对应代码的哪个状态」保存证据与凭据。它不实现聚类、图 diff 或文章写作（那是引擎的活），不读凭证、不连模型（那是 engine_llm_bridges 的职责），也不决定「能不能落盘」（质量门与落地器属于 [engine_planning](../documentation_analysis_and_planning/engine_planning.md)）。
 
 模块由两条互相配合的主线组成，正好对应两个子模块：
 
@@ -163,7 +163,7 @@ flowchart LR
 ## 6. 相关模块
 
 - [engine_python_runtime](engine_python_runtime.md) —— 子进程侧的 `entry.py` 协议、心跳、并行运行时与通道熔断
-- [engine_llm_bridges](engine_llm_bridges.md) —— 引擎访问宿主模型的本地 OpenAI 兼容通道
+- engine_llm_bridges —— 引擎访问宿主模型的本地 OpenAI 兼容通道
 - [engine_planning](../documentation_analysis_and_planning/engine_planning.md) —— `contract.js` 结果契约、`quality-gate.js` 质量门、`apply-plan.js` 落地器
 - [change_tracking](../documentation_analysis_and_planning/change_tracking.md) —— `change-set.js` 的四路变化集采集
 - [build_and_config](build_and_config.md) —— `nativeEnginePython`、`nativeEngineTimeoutMs`、`moduleConcurrency` 等执行层配置项的来源

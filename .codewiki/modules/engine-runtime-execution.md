@@ -22,7 +22,7 @@ fsoft_page: engine_runtime_and_platform_foundation/engine_runtime/engine_runtime
 
 ### 1.1 它解决的问题
 
-上游 FSoft-AI4Code/CodeWiki 是一个 Python 引擎（见 engine_python_runtime），它自己会聚类、做图 diff、写文章。插件侧真正需要关心的只有三件事：
+上游 FSoft-AI4Code/CodeWiki 是一个 Python 引擎（见 [engine_python_runtime](engine-python-runtime.md)），它自己会聚类、做图 diff、写文章。插件侧真正需要关心的只有三件事：
 
 1. **跨语言边界**：怎么把一次编译请求交给 Python，又怎么把它的输出变成一个上层能据以做决策的对象；
 2. **裁决**：引擎说 `done` 到底算不算交付完成？（历史缺陷正是「引擎说 done 就 done，产物没入库也报完成」）
@@ -327,9 +327,9 @@ flowchart LR
 - [engine_runtime](engine-runtime.md) —— 上层运行时概览（执行 + 状态两部分）
 - [engine_runtime_state](engine-runtime-state.md) —— `manifest.js`（doctor / engine-lock）、`native-state.js`（受管状态与增量凭据）、`workspace-snapshot.js`（工作区快照 commit）
 - engine_llm_bridges —— `llm-bridge.js` / `openai-bridge.js`：引擎访问宿主模型的本地 OpenAI 兼容通道，含空产出熔断与按阶段 `reasoningEffort`
-- engine_python_runtime —— 子进程侧的 `entry.py` 协议、心跳、并行运行时与通道熔断
+- [engine_python_runtime](engine-python-runtime.md) —— 子进程侧的 `entry.py` 协议、心跳、并行运行时与通道熔断
 - [engine_planning](engine-planning.md) —— `contract.js`（结果契约与 blocker 词表）、`quality-gate.js`（质量门）、`apply-plan.js`（落地器）、`proofread.js`（语义校对）、`techdocs.js`（站点导出）、`mapping.js`（产物到写集的四条硬规则）
-- change_tracking —— `change-set.js` 的四路变化集采集
+- [change_tracking](change-tracking.md) —— `change-set.js` 的四路变化集采集
 - [user_interface_and_job_orchestration](user-interface-and-job-orchestration.md) —— `JobService` 如何按 `onProgress` / 终态驱动面板
 - [build_and_config](build-and-config.md) —— `package.json`、`cordis.patch.yml` 与 `tools/fsoft-engine/setup-env.sh`：`nativeEnginePython`、`nativeEngineTimeoutMs`、`moduleConcurrency` 等执行层配置项的来源
 - [engine_validation_and_diagnostics](engine-validation-and-diagnostics.md) —— `tools/fsoft-engine/` 下的探针与校验脚本

@@ -371,7 +371,7 @@ python tools/fsoft-engine/probe-no-llm-graph.py --fsoft-src vendor/fsoft-codewik
 
 - 父模块概览：[engine_validation_and_diagnostics](engine-validation-and-diagnostics.md)
 - 同级探针（真实仓库 / 性能 / 增长指数）：[fsoft_engine_probes](fsoft-engine-probes.md)
-- 被测的 Python 运行时与分析器宿主：engine_python_runtime、[engine_runtime](engine-runtime.md)
+- 被测的 Python 运行时与分析器宿主：[engine_python_runtime](engine-python-runtime.md)、[engine_runtime](engine-runtime.md)
 - 运行环境搭建与打包范围：[build_and_config](build-and-config.md)
 - 实测数据与方法（全语言 k 值、用例构造说明）：仓库内 `docs/graph-scan-hotspots.md`
 - vendored 源码的改动记录：`vendor/fsoft-codewiki/FORK.md`
