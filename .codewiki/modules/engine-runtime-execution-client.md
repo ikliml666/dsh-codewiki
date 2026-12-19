@@ -24,7 +24,7 @@ fsoft_page: engine_runtime_and_platform_foundation/engine_runtime/engine_runtime
 模块刻意保持"薄"：源码注释里明确写下**不做什么**，用来防止这一层长成第二个编译器：
 
 - 不实现聚类、图 diff、文章写作 —— 那是引擎的活；
-- 不读凭证、不连模型 —— 模型通道由 `lib/engine/llm-bridge.js` 单独提供（见 engine_llm_bridges）；
+- 不读凭证、不连模型 —— 模型通道由 `lib/engine/llm-bridge.js` 单独提供（见 [engine_llm_bridges](engine-llm-bridges.md)）；
 - 不写 `.codewiki` —— 产物落盘与映射在 `output.js` / `mapping.js`（见 [engine_runtime_execution_output](engine-runtime-execution-output.md)）。
 
 上游调用方是 `native-run.js` 的 `runNativeJob`，它把本模块当作依赖注入点（`deps.runEngine`），从而让测试可以换成假 `runEngine` 而仍覆盖真实裁决链 —— 详见 [engine_runtime_execution_native_run](engine-runtime-execution-native-run.md)。
@@ -297,6 +297,6 @@ flowchart TD
 - [engine_runtime_execution_output](engine-runtime-execution-output.md) —— 产物解析、校验与映射
 - [engine_runtime](engine-runtime.md) —— 运行时总览
 - [engine_runtime_state](engine-runtime-state.md) —— `doctor` / `engine-lock` / 工作区快照
-- engine_llm_bridges —— 模型通道（loopback 桥、占位 key）
-- engine_python_runtime_entry_protocol —— 对端：`entry.py` 的 JSON-lines 入口与心跳
+- [engine_llm_bridges](engine-llm-bridges.md) —— 模型通道（loopback 桥、占位 key）
+- [engine_python_runtime_entry_protocol](engine-python-runtime-entry-protocol.md) —— 对端：`entry.py` 的 JSON-lines 入口与心跳
 - [engine_planning_contract](engine-planning-contract.md) —— `EngineResult` / `EngineProgress` / `EngineError` 契约与硬不变量

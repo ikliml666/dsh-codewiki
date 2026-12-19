@@ -407,5 +407,5 @@ flowchart LR
 - 兄弟：[engine_planning_contract](engine-planning-contract.md)（产物契约与 `BLOCKER_KINDS`）、[engine_planning_apply](engine-planning-apply.md)（落地器）、[engine_planning_proofread](engine-planning-proofread.md)（语义校对）
 - 上游产物解析：[article_processing](article-processing.md)（`article-contract.js` / `article-repair.js`）
 - 运行时与执行链：[engine_runtime](engine-runtime.md)（`native-run.js` 的裁决直线）
-- 终态与任务记录：job_management（`judgeOutcome` / `update-record.js`）
+- 终态与任务记录：[job_management](job-management.md)（`judgeOutcome` / `update-record.js`）
 - 变化集与基线：[change_tracking](change-tracking.md)

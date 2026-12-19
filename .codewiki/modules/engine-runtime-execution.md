@@ -31,7 +31,7 @@ fsoft_page: engine_runtime_and_platform_foundation/engine_runtime/engine_runtime
 本模块刻意**不做**的事（写下来是为了防止它长成第二个引擎）：
 
 - 不实现聚类、图 diff、文章写作——那是引擎的活；
-- 不读凭证、不连模型——模型通道由 engine_llm_bridges 单独提供；
+- 不读凭证、不连模型——模型通道由 [engine_llm_bridges](engine-llm-bridges.md) 单独提供；
 - 不决定「能不能落盘」——质量门与落地器属于 [engine_planning](engine-planning.md)；
 - 不管理跨轮状态——`engine-lock.json`、`native-state`、工作区快照属于 [engine_runtime_state](engine-runtime-state.md)。
 
@@ -326,7 +326,7 @@ flowchart LR
 
 - [engine_runtime](engine-runtime.md) —— 上层运行时概览（执行 + 状态两部分）
 - [engine_runtime_state](engine-runtime-state.md) —— `manifest.js`（doctor / engine-lock）、`native-state.js`（受管状态与增量凭据）、`workspace-snapshot.js`（工作区快照 commit）
-- engine_llm_bridges —— `llm-bridge.js` / `openai-bridge.js`：引擎访问宿主模型的本地 OpenAI 兼容通道，含空产出熔断与按阶段 `reasoningEffort`
+- [engine_llm_bridges](engine-llm-bridges.md) —— `llm-bridge.js` / `openai-bridge.js`：引擎访问宿主模型的本地 OpenAI 兼容通道，含空产出熔断与按阶段 `reasoningEffort`
 - [engine_python_runtime](engine-python-runtime.md) —— 子进程侧的 `entry.py` 协议、心跳、并行运行时与通道熔断
 - [engine_planning](engine-planning.md) —— `contract.js`（结果契约与 blocker 词表）、`quality-gate.js`（质量门）、`apply-plan.js`（落地器）、`proofread.js`（语义校对）、`techdocs.js`（站点导出）、`mapping.js`（产物到写集的四条硬规则）
 - [change_tracking](change-tracking.md) —— `change-set.js` 的四路变化集采集

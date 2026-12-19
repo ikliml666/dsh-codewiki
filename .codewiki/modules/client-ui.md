@@ -11,7 +11,7 @@ fsoft_page: user_interface_and_job_orchestration/client_ui.md
 
 `client_ui` 是 dsh-codewiki 的浏览器半侧，全部实现集中在单文件 `client.js` 中。它向 DeepSeek Harness 前端注册两个界面位置——「插件」页的设置卡片与侧边栏的 CodeWiki 面板（后者占 `main` 与 `sidebar.panellist` 两处 slot）——并通过宿主暴露的 6 个回环 HTTP 端点读取编译任务状态、模型目录与仓库总览，再把用户在界面上的动作（取消、编译、确认、排除）回送宿主。
 
-本页只描述**渲染层**：组件结构、进度计算口径、自动保存策略与端点契约。任务的推进、排队、取消语义在 job_management 中说明；端点背后的注册与工具入口在 [plugin_entry](plugin-entry.md) 中说明。
+本页只描述**渲染层**：组件结构、进度计算口径、自动保存策略与端点契约。任务的推进、排队、取消语义在 [job_management](job-management.md) 中说明；端点背后的注册与工具入口在 [plugin_entry](plugin-entry.md) 中说明。
 
 ---
 
@@ -349,7 +349,7 @@ sequenceDiagram
 
 `apiGet` / `apiPost` 统一解析 JSON 并在非 2xx 时抛出 `body.error || HTTP <status>`；调用点各自捕获并把消息落到行内错误区，不弹全局提示。
 
-面板实际渲染的字段集合是 `jobSummary` 的输出子集：`id / cwd / kind / scope / auto / stage / batchId / writtenCount / failedCount / cancelRequested / articles / taskList / batchProgress / batchSubmittedAt / stageStartedAt / stageTimings / usage / notes(最近 8) / outcome / blockers(前 20) / autoCommit / channel / nativeStage / nativeStageTimings / nativePercent / nativeResult(已裁剪) / nativeLogs(最近 40) / logFile / logError / error / createdAt / updatedAt / finishedAt / tps`。字段裁剪的动机与代价在 job_management 中说明。
+面板实际渲染的字段集合是 `jobSummary` 的输出子集：`id / cwd / kind / scope / auto / stage / batchId / writtenCount / failedCount / cancelRequested / articles / taskList / batchProgress / batchSubmittedAt / stageStartedAt / stageTimings / usage / notes(最近 8) / outcome / blockers(前 20) / autoCommit / channel / nativeStage / nativeStageTimings / nativePercent / nativeResult(已裁剪) / nativeLogs(最近 40) / logFile / logError / error / createdAt / updatedAt / finishedAt / tps`。字段裁剪的动机与代价在 [job_management](job-management.md) 中说明。
 
 ---
 
@@ -398,9 +398,9 @@ DOM 钩子统一使用 `data-dscw-*` 前缀（页面 `[data-dscw-page]`、面板
 ## 12. 与其他模块的关系
 
 - 端点实现、`jobSummary` 字段裁剪、`queueAhead` 注入与调度器状态：见 [plugin_entry](plugin-entry.md)。
-- 任务阶段机、串行闸门、取消语义、`stageTimings` 的产生：见 job_management。
+- 任务阶段机、串行闸门、取消语义、`stageTimings` 的产生：见 [job_management](job-management.md)。
 - 原生引擎上报的八段阶段与百分比（`nativeStage` / `nativePercent` / `nativeStageTimings`）：见 [engine_runtime](engine-runtime.md) 与 [engine_python_runtime](engine-python-runtime.md)。
-- 思考档位与模型目录的宿主来源（`llm.listProviders` / `llm.listModels` / `resolveModelInfo`）：见 engine_llm_bridges。
+- 思考档位与模型目录的宿主来源（`llm.listProviders` / `llm.listModels` / `resolveModelInfo`）：见 [engine_llm_bridges](engine-llm-bridges.md)。
 - 质量门与落地结果（`nativeResult.gate.outcome` / `apply.outcome` 在任务卡上的展示）：见 [engine_planning](engine-planning.md)。
 - 包导出与 bundle 装载形态：见 [build_and_config](build-and-config.md)。
 - 上层模块概览：[user_interface_and_job_orchestration](user-interface-and-job-orchestration.md)。

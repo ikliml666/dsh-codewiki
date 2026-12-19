@@ -2,6 +2,9 @@
 
 ## Module
 
+- [[modules/engine-python-runtime-entry-protocol|Python 引擎入口与阶段协议]]
+- [[modules/engine-python-runtime-parallel-adapters|Python 运行时并行适配器（engine_python_runtime_parallel_adapters）]]
+- [[modules/engine-python-runtime-model-guard|Python 运行时模型通道护栏（熔断与历史压缩）]]
 - [[modules/documentation-analysis-and-planning|documentation_analysis_and_planning 模块总览]]
 - [[modules/engine-planning-apply|engine_planning_apply — 原生产物落地器与 TechDocs 站点回读]]
 - [[modules/engine-planning-contract|engine_planning_contract：跨进程契约与产物映射]]
@@ -13,9 +16,11 @@
 - [[modules/fsoft-engine-probes|fsoft_engine_probes 模块]]
 - [[modules/fsoft-engine-validation|fsoft_engine_validation 模块]]
 - [[modules/plugin-entry|plugin_entry 模块：插件入口与任务编排]]
+- [[modules/job-management|任务管理与持久化基础]]
 - [[modules/engine-runtime-execution-native-run|原生引擎执行编排（native-run）]]
 - [[modules/change-tracking|变更采集（change_tracking）]]
 - [[modules/client-ui|客户端界面（client_ui）]]
+- [[modules/engine-llm-bridges|引擎 LLM 桥接层（engine_llm_bridges）]]
 - [[modules/engine-runtime-and-platform-foundation|引擎运行时与平台基础（engine_runtime_and_platform_foundation）]]
 - [[modules/engine-runtime-execution|引擎运行时执行（Engine Runtime Execution）]]
 - [[modules/engine-runtime-state|引擎运行时状态管理]]
@@ -23,5 +28,6 @@
 - [[modules/engine-planning-quality-gate|引擎采用门（engine_planning_quality_gate）]]
 - [[modules/article-processing|文章处理：契约闸门与存量修复]]
 - [[modules/build-and-config|构建与配置（build_and_config）]]
+- [[modules/engine-python-runtime-source-surface|源码分析面定义（source_surface.py）]]
 - [[modules/user-interface-and-job-orchestration|用户界面与任务编排（user_interface_and_job_orchestration）概览]]
 - [[modules/engine-planning-proofread|语义校对：跨页死链的定点修复]]

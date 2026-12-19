@@ -21,7 +21,7 @@ fsoft_page: engine_runtime_and_platform_foundation/engine_runtime/engine_runtime
 | `lib/engine/native-state.js` | 跨轮受管状态 | 上一轮的模块树 / 依赖图 / 元数据 / 文章在哪；能不能做组件级增量 |
 | `lib/engine/workspace-snapshot.js` | 工作区快照 | 未提交改动对应哪个 commit；产物的"消费基线"指向谁 |
 
-进程管理、协议解析、超时/静默/取消属于 [engine_runtime_execution.md](engine-runtime-execution.md)；模型通道属于 engine_llm_bridges.md；本模块只提供**证据与凭据**，由 `lib/engine/native-run.js` 编排。
+进程管理、协议解析、超时/静默/取消属于 [engine_runtime_execution.md](engine-runtime-execution.md)；模型通道属于 [engine_llm_bridges.md](engine-llm-bridges.md)；本模块只提供**证据与凭据**，由 `lib/engine/native-run.js` 编排。
 
 ---
 
@@ -546,7 +546,7 @@ flowchart LR
 
 - [engine_runtime.md](engine-runtime.md) —— 引擎运行时总览
 - [engine_runtime_execution.md](engine-runtime-execution.md) —— 进程启动、协议解析、超时/静默/取消
-- engine_llm_bridges.md —— 模型通道与占位 key
+- [engine_llm_bridges.md](engine-llm-bridges.md) —— 模型通道与占位 key
 - [engine_python_runtime.md](engine-python-runtime.md) —— 引擎侧 Python 运行时（心跳、阶段映射、并行适配）
 - [build_and_config.md](build-and-config.md) —— `package.json` / `cordis.patch.yml` / `setup-env.sh`
 - [engine_planning_apply.md](engine-planning-apply.md) —— 落地器的写集、pre-image、回滚与提交

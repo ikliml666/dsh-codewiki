@@ -15,7 +15,7 @@ fsoft_page: user_interface_and_job_orchestration/plugin_entry.md
 2. **工具门面**：`cw`、`codewiki_generate`、`codewiki_update`、`codewiki_progress` 四个工具的定义、参数校验、输出渲染与执行入口；
 3. **任务编排服务（JobService）**：把「一次编译」变成可持久化、可跨实例协调、可取消、可复盘的 job 状态机，并以 10s 节拍推进。
 
-编译的**实质工作**不在这里：裁决链固定在 [engine_runtime](engine-runtime.md) 的 `native-run.js`，job 的磁盘持久化与跨实例合并交给 job_management，变更采集交给 [change_tracking](change-tracking.md)。本页只描述「入口如何装配、任务如何被驱动、终态如何被判」。
+编译的**实质工作**不在这里：裁决链固定在 [engine_runtime](engine-runtime.md) 的 `native-run.js`，job 的磁盘持久化与跨实例合并交给 [job_management](job-management.md)，变更采集交给 [change_tracking](change-tracking.md)。本页只描述「入口如何装配、任务如何被驱动、终态如何被判」。
 
 ---
 
@@ -347,7 +347,7 @@ stateDiagram-v2
 - **面板粗粒度 stage**（`queued/prepare/articles/validate/index/commit` + 四个终态）：由 `NATIVE_STAGE_TO_PANEL` 映射，决定面板步骤条。
 - **引擎八/九段 `nativeStage`**（`env/graph/cluster/articles/proofread/validate/index/baseline/commit`）：引擎自报，另存 `job.nativeStage`，并在 `nativeStageTimings` 里按段累计真实耗时（面板 `stageTimings` 的 `prepare` 一格吞了 env/graph/cluster 三段，拆不开就看不到时间花在哪）。
 
-终态语义（`TERMINAL` 来自 `lib/update-record.js`，见 job_management）：
+终态语义（`TERMINAL` 来自 `lib/update-record.js`，见 [job_management](job-management.md)）：
 
 | 终态 | 含义 | 推进基线 |
 | --- | --- | --- |
@@ -606,9 +606,9 @@ flowchart LR
 ## 12. 相关页面
 
 - 前端面板与设置表单：[client_ui](client-ui.md)
-- job 持久化、跨实例合并、日志与更新记录：job_management
+- job 持久化、跨实例合并、日志与更新记录：[job_management](job-management.md)
 - 原生引擎裁决链、进程管理与状态快照：[engine_runtime](engine-runtime.md)
-- 模型桥与 OpenAI 兼容端点：engine_llm_bridges
+- 模型桥与 OpenAI 兼容端点：[engine_llm_bridges](engine-llm-bridges.md)
 - 跨轮受管状态与 workspace 快照：[engine_runtime_state](engine-runtime-state.md)
 - 变更采集与 git 路径处理：[change_tracking](change-tracking.md)
 - 质量门、落地器与映射：[engine_planning](engine-planning.md)

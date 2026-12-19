@@ -26,7 +26,7 @@ fsoft_page: user_interface_and_job_orchestration.md
 | 渲染设置表单、侧边栏面板、仓库总览 | `client.js`（单文件，见 [client_ui](client-ui.md)） |
 | 向 cordis 注册插件、工具、HTTP 端点、系统提示 | `index.js` 的 `apply(ctx, config)`（见 [plugin_entry](plugin-entry.md)） |
 | 任务状态机、并发闸门、取消语义、节拍推进 | `JobService`（`submit` / `tick` / `cancel` / `list`） |
-| 任务现场持久化、跨实例合并、日志与更新记录 | job_management |
+| 任务现场持久化、跨实例合并、日志与更新记录 | [job_management](job-management.md) |
 | 自动调度与自动提交 | `autoScan` / `autoCommitWiki` |
 
 两侧共用同一份任务投影 `jobSummary`：面板、`codewiki_progress` 工具与 `GET /api/codewiki/jobs` 都读它，因此「界面上看到的阶段」与「工具报的阶段」不会出现两种说法。
@@ -143,7 +143,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | [client_ui](client-ui.md) | `client.js` | 三个挂载点（设置卡片、侧边栏面板、入口图标）、进度计算口径、模型目录级联、2s/10s 轮询、中英词典与主题化样式 |
 | [plugin_entry](plugin-entry.md) | `index.js` | 插件装配、`Config` / `liveConfig`、四个工具、`JobService`、6 个回环端点、原生通道三段执行、自动提交与自动调度 |
-| job_management | `lib/job-store.js` 等 | 任务现场持久化、跨实例合并与心跳、孤儿任务接管、引擎日志落盘、可机读更新记录 |
+| [job_management](job-management.md) | `lib/job-store.js` 等 | 任务现场持久化、跨实例合并与心跳、孤儿任务接管、引擎日志落盘、可机读更新记录 |
 
 ---
 
@@ -168,7 +168,7 @@ stateDiagram-v2
 
 - 原生引擎裁决链与进程管理：[engine_runtime](engine-runtime.md)
 - 跨轮受管状态与 workspace 快照：[engine_runtime_state](engine-runtime-state.md)
-- 模型目录与思考档位的宿主来源：engine_llm_bridges
+- 模型目录与思考档位的宿主来源：[engine_llm_bridges](engine-llm-bridges.md)
 - 变更采集与 git 路径处理：[change_tracking](change-tracking.md)
 - 质量门、落地器与结果映射：[engine_planning](engine-planning.md)
 - `package.json` 与 `cordis.patch.yml` 的安装与配置形态：[build_and_config](build-and-config.md)
