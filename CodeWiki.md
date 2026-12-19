@@ -21,6 +21,7 @@
 - `index.js` — 插件宿主半侧（单文件，Node ESM）
   - `Config` — schemastery 设置，全部 `.volatile()` 热读。分组：运行（`enabled`/`binaryPath`/`maxConcurrency`/`serialProjects`/`parallelProjects`/`excludePaths`/`autoUpdate`）、编译模型（`batchProvider`/`batchModel`/`batchReasoningEffort`，**留空即提交失败**，插件不保存任何密钥）、原生引擎（`nativeEngine`/`nativeEnginePython`/`nativeEngineEntry`/`nativeEngineTimeoutMs`/`moduleConcurrency`/`requestLimit`/`articleLanguage`）、TechDocs（`techdocs`）
   - `submit` — 唯一提交入口：排除清单闸门 → worktree 闸门 → `cw status` 判三态 → 选通道（`nativeChannelFor`）→ 落 job
+  - `createDialogHelpers` / `firstCompileQuestion` / `unexcludeQuestion` — 会话内的用户表态入口：首次编译确认与取消排除都直接调用宿主 `userQuestions.ask`（与 `ask_user_question` 同一套原生卡片），不再由模型在会话正文里反复文字确认。首次确认选项「确认」/「不编译（加入排除项）」，传 `scope=full` 也不绕过；`codewiki_generate` / `codewiki_update` 的 `unexclude=true` 触发「取消排除并编译」/「仅取消排除」/「保持排除」确认卡片。排除项增删经 `ctx.get('configEditor').edit(ctx.fiber.entry, …)` 写入 `excludePaths`（volatile 热生效）。无提问服务/无会话/提问失败一律降级为 notes 指明面板确认或有会话模型再调用（不提交），绝不把失败当同意；模型单方面传 `unexclude` 也不会绕过用户的确认卡片。
   - `parseStatus` — 三态判定（`missing`/`uncompiled`/`clean`/`stale`）。`cw status` 只看已提交历史，因此基线落在产物提交之前时，`git diff 基线..HEAD` 恒把整批 `.codewiki/` 算成变更；`parseStatus` 用 `isWiki` 把 wiki 自身产物与源码变更分开算，只剩产物时判 `clean`
   - `reminderText` / `installUpdateReminder` — 会话系统提示注入维护提醒（仅当仓库根存在 `CodeWiki.md`）
   - `autoCommitWiki` — 编译终态由插件自己 `git add -- .codewiki CodeWiki.md` + `git commit --no-verify`（`docs(wiki): …`）。安全边界：非 git / 无 HEAD / 合并或变基中 / 未解决冲突 / 产物被 ignore / 缺 `user.name` 一律拒绝并降级，绝不做半个提交
@@ -73,6 +74,7 @@
 - **配置流**：profile patch `config:` → cordis 注入 `apply(ctx, config)` → `liveConfig` 每次调用解包（volatile 热生效）。
 - **凭证流**：插件不保存也不传递任何密钥。引擎子进程只拿到占位 key 与回环地址，真实凭证由宿主按所选 provider 解析。`CODEWIKI_MAIN_MODEL` / `CODEWIKI_CLUSTER_MODEL` 只区分主/聚类两个角色，不能在请求级切档。
 - **任务流**：`submit` 判态 → 落 job（`job-store`）→ tick 推进 → 原生通道 spawn Python 子进程（JSON-lines over stdio：`doctor`/`generate`/`update`/`cancel`）→ 落地 → 自动提交。job 状态持久化到 `os.tmpdir()`，多实例下按 owner 隔离。
+- **确认与排除流**：`codewiki_generate` / `codewiki_update` 命中首次编译闸门（无 wiki 且未面板确认；模型传 `scope=full` 不绕过）→ `ctx.userQuestions.ask({ agent, signal })` 弹原生卡片 → 用户点选「确认」（继续全量提交）或「不编译（加入排除项）」（`configEditor.edit` 写 `excludePaths` 并返回 `state=excluded`）。已排除仓库被传 `unexclude=true` 时同样先弹确认卡片（取消排除并编译 / 仅取消排除 / 保持排除），用户确认后才移除覆盖该仓库的排除条目并继续。卡片不可用时降级为 notes 指明侧边栏面板确认或有会话模型再调用；不依赖会话的自动调度仍只登记 `pendingConfirm`，不弹卡片。
 - **面板流**：浏览器 2s 轮询 `GET /api/codewiki/jobs`（回环 only），取消走 `POST /api/codewiki/control`。
 - **索引/基线流**：唯一写者是 `cw`。`_index.md` 由 `cw index` 生成，`last_compiled_commit` 只在 `done` 时由 `cw meta update` 推进。
 
