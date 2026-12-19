@@ -995,6 +995,19 @@ window.__ModuleLoader__.load({
           }
           const effortsState = useEfforts(draft?.batchProvider, draft?.batchModel)
 
+          // 思考档位的唯一选项来源：「思考程度」与「按环节设档位」共用同一份目录结果。
+          // 所选模型声明了档位（efforts 非空）就只列这些；只有未声明时才退回通用档位，
+          // 否则按环节下拉会混进模型并不支持的档位（如只声明 high 的模型仍列出 off/xhigh）。
+          const effortChoices = (() => {
+            const p = String(draft?.batchProvider ?? '').trim()
+            const efforts = Array.isArray(effortsState.efforts) ? effortsState.efforts : []
+            if (!p) return { status: 'unset', efforts }
+            if (effortsState.loading && !efforts.length) return { status: 'loading', efforts }
+            if (effortsState.error) return { status: 'error', efforts }
+            if (!efforts.length) return { status: 'generic', efforts }
+            return { status: 'catalog', efforts }
+          })()
+
           // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型
           // 与旧档位、目录里的模型下拉、档位来自 model-efforts 端点。
           const modelTrio = ({ pKey, mKey, eKey, state, providerPlaceholder }) => {
@@ -1059,10 +1072,10 @@ window.__ModuleLoader__.load({
               el('label', null, t(eKey)),
               el('div', { 'data-dscw-field': '' },
                 (() => {
-                  if (!currentProvider) return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortNone'))
-                  if (state.loading && !state.efforts.length) return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortLoading'))
-                  if (state.error) return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortError').replace('{error}', state.error))
-                  if (!state.efforts.length) {
+                  if (effortChoices.status === 'unset') return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortNone'))
+                  if (effortChoices.status === 'loading') return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortLoading'))
+                  if (effortChoices.status === 'error') return el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortError').replace('{error}', effortsState.error))
+                  if (effortChoices.status === 'generic') {
                     // 目录未声明可选档位：不再锁死「默认」，给通用档位手动选；
                     // 选了模型不支持的值由 llmChat 兜底剥档重试，不会失败
                     return el('div', { 'data-dscw-field': '' },
@@ -1080,7 +1093,8 @@ window.__ModuleLoader__.load({
                       el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortGeneric')),
                     )
                   }
-                  const known = !current || state.efforts.some((e) => e.id === current)
+                  const efforts = effortChoices.efforts
+                  const known = !current || efforts.some((e) => e.id === current)
                   const labelOf = (e) => (e.description ? `${e.name}（${e.id}）— ${e.description}` : (e.name && e.name !== e.id ? `${e.name}（${e.id}）` : e.id))
                   return el('div', { 'data-dscw-field': '' },
                     el('select', {
@@ -1092,7 +1106,7 @@ window.__ModuleLoader__.load({
                         ? `${t('batchReasoningEffortModel')}（${state.defaultEffort}）`
                         : t('batchReasoningEffortModel')),
                       ...(known ? [] : [el('option', { key: '__custom', value: current }, current)]),
-                      state.efforts.map((e) => el('option', { key: e.id, value: e.id }, labelOf(e))),
+                      efforts.map((e) => el('option', { key: e.id, value: e.id }, labelOf(e))),
                     ),
                     el('div', { 'data-dscw-hint': '' }, t(`${eKey}Hint`)),
                   )
@@ -1419,63 +1433,73 @@ window.__ModuleLoader__.load({
                     }),
                     el('div', { 'data-dscw-hint': '' }, t('historyCompactionKeepHint')),
                   ),
-                  // 按环节设档位：每个环节一个下拉，选项来自模型目录（与上面的思考程度同一份）。
+                  // 按环节设档位：每个环节一个下拉，选项来自当前模型的思考档位（与上面的思考程度同一份）。
                   // 留空 = 用上面的 batchReasoningEffort 兜底；整组都留空时配置里就是空对象。
                   el('label', null, t('effortByStage')),
                   el('div', { 'data-dscw-field': '' },
-                    el('div', { 'data-dscw-stages': '' },
-                      ...[
-                        // 一格管多个引擎阶段用数组表示。graph 与 cluster 都归「依赖图 / 模块聚类」：
-                        // graph 不调 LLM，真正吃档位的是 cluster；只写 graph 会让这一格对聚类
-                        // 完全无效（引擎上报的 stage 是 cluster，桥按 effortOf(currentStage) 取）。
-                        [['graph', 'cluster'], 'effortByStageGraph'],
-                        [['articles'], 'effortByStageArticles'],
-                        [['proofread'], 'effortByStageProofread'],
-                        [['validate'], 'effortByStageValidate'],
-                      ].map(([stages, labelKey]) => {
-                        const stage = stages[0]
-                        // 组内任一阶段有值就用它显示；两个都没值才显示兜底。
-                        const current = String(
-                          stages.map((k) => draft.effortByStage?.[k]).find((v) => v != null && v !== '') ?? '')
-                        // 目录档位是 { id, name, description } 对象（见 index.js resolveModelEfforts），
-                        // 通用档位是裸字符串；两种都要能进下拉，所以先统一取 id。
-                        const efforts = Array.isArray(effortsState.efforts) ? effortsState.efforts : []
-                        const knownIds = efforts.map((e) => String(e?.id ?? e ?? ''))
-                        // 用了目录里没有的档位（模型换了、目录改了）：保留成选项，避免静默丢掉配置
-                        const extra = current && !knownIds.includes(current) && !GENERIC_EFFORTS.includes(current) ? [current] : []
-                        const toOption = (e) => {
-                          const id = typeof e === 'string' ? e : String(e?.id ?? '')
-                          const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
-                          return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
-                        }
-                        return el('div', { key: stage, 'data-dscw-stage': '' },
-                          el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
-                          el('select', {
-                            'data-dscw-select': '',
-                            value: current,
-                            onChange: (e) => {
-                              const next = e.target.value
-                              setDraft((prev) => {
-                                if (!prev) return prev
-                                const out = structuredClone(prev)
-                                const map = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
-                                // 一组阶段一起写/一起删，避免同格内两个 key 分叉成不同档位。
-                                for (const k of stages) {
-                                  if (next) map[k] = next
-                                  else delete map[k]
-                                }
-                                out.effortByStage = map
-                                return out
-                              })
-                            },
-                          },
-                          el('option', { key: '__fallback', value: '' }, t('effortByStageFallback')),
-                          ...[...extra, ...efforts].map(toOption),
-                          ...GENERIC_EFFORTS.filter((e) => !knownIds.includes(e)).map((e) => el('option', { key: e, value: e }, e)),
-                          ),
-                        )
-                      }),
-                    ),
+                    effortChoices.status === 'unset'
+                      ? el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortNone'))
+                      : effortChoices.status === 'loading'
+                        ? el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortLoading'))
+                        : effortChoices.status === 'error'
+                          ? el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortError').replace('{error}', effortsState.error))
+                          : (() => {
+                              // 目录声明了档位就只列目录档位；未声明（efforts 为空）才退回通用档位，
+                              // 与上面的「思考程度」下拉保持同一套选项，不再无条件追加通用档位。
+                              // 目录档位是 { id, name, description } 对象（见 index.js resolveModelEfforts），
+                              // 通用档位是裸字符串；两种都要能进下拉，所以先统一取 id。
+                              const efforts = effortChoices.status === 'catalog' ? effortChoices.efforts : GENERIC_EFFORTS
+                              const toId = (e) => (typeof e === 'string' ? e : String(e?.id ?? ''))
+                              const knownIds = efforts.map(toId).filter(Boolean)
+                              return el('div', { 'data-dscw-stages': '' },
+                                ...[
+                                  // 一格管多个引擎阶段用数组表示。graph 与 cluster 都归「依赖图 / 模块聚类」：
+                                  // graph 不调 LLM，真正吃档位的是 cluster；只写 graph 会让这一格对聚类
+                                  // 完全无效（引擎上报的 stage 是 cluster，桥按 effortOf(currentStage) 取）。
+                                  [['graph', 'cluster'], 'effortByStageGraph'],
+                                  [['articles'], 'effortByStageArticles'],
+                                  [['proofread'], 'effortByStageProofread'],
+                                  [['validate'], 'effortByStageValidate'],
+                                ].map(([stages, labelKey]) => {
+                                  const stage = stages[0]
+                                  // 组内任一阶段有值就用它显示；两个都没值才显示兜底。
+                                  const current = String(
+                                    stages.map((k) => draft.effortByStage?.[k]).find((v) => v != null && v !== '') ?? '')
+                                  // 用了当前模型档位表里没有的值（模型换了、目录改了、旧配置）：保留成选项，避免静默丢掉配置
+                                  const extra = current && !knownIds.includes(current) ? [current] : []
+                                  const toOption = (e) => {
+                                    const id = toId(e)
+                                    const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
+                                    return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
+                                  }
+                                  return el('div', { key: stage, 'data-dscw-stage': '' },
+                                    el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
+                                    el('select', {
+                                      'data-dscw-select': '',
+                                      value: current,
+                                      onChange: (e) => {
+                                        const next = e.target.value
+                                        setDraft((prev) => {
+                                          if (!prev) return prev
+                                          const out = structuredClone(prev)
+                                          const map = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
+                                          // 一组阶段一起写/一起删，避免同格内两个 key 分叉成不同档位。
+                                          for (const k of stages) {
+                                            if (next) map[k] = next
+                                            else delete map[k]
+                                          }
+                                          out.effortByStage = map
+                                          return out
+                                        })
+                                      },
+                                    },
+                                    el('option', { key: '__fallback', value: '' }, t('effortByStageFallback')),
+                                    ...[...extra, ...efforts].map(toOption),
+                                    ),
+                                  )
+                                }),
+                              )
+                            })(),
                     el('div', { 'data-dscw-hint': '' }, t('effortByStageHint')),
                   ),
                 ),
