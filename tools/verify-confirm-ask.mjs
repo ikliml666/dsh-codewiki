@@ -149,6 +149,22 @@ try {
     assert.equal(env.state.submits.length, 0)
     assert.equal(env.tool.output.render({}, r)[0].text, 'codewiki：本仓库无需处理，继续手头工作。')
   })
+  await checkAsync('首次编译：模型传 scope=full 也不能绕过卡片（选确认才提交）', async () => {
+    const env = makeEnv({ answers: [{ id: 'codewiki-first-compile', selected: ['确认'] }] })
+    const r = await env.tool.execute({ cwd: repo, scope: 'full' }, env.exec)
+    assert.equal(env.state.askCalls.length, 1)
+    assert.equal(r.submitted, true)
+    assert.equal(env.state.submits.length, 1)
+    assert.equal(env.state.submits[0].kind, 'full')
+  })
+  await checkAsync('首次编译：模型传 scope=full 且卡片不可用 → 不提交', async () => {
+    const env = makeEnv({ failAsk: true })
+    const r = await env.tool.execute({ cwd: repo, scope: 'full' }, env.exec)
+    assert.equal(env.state.askCalls.length, 1)
+    assert.equal(r.submitted, false)
+    assert.equal(env.state.submits.length, 0)
+    assert.ok(r.notes.some((n) => n.includes('scope="full" 绕过')))
+  })
   await checkAsync('首次编译：用户跳过 → 不提交并提示未确认', async () => {
     const env = makeEnv({ answers: [{ id: 'codewiki-first-compile', selected: [] }] })
     const r = await env.tool.execute({ cwd: repo }, env.exec)
@@ -163,13 +179,14 @@ try {
     assert.equal(r.submitted, false)
     assert.ok(r.notes.some((n) => n.includes('用户补充回答：再想想')))
   })
-  await checkAsync('首次编译：提问抛错 → 不提交并降级为会话询问', async () => {
+  await checkAsync('首次编译：提问抛错 → 不提交并给出面板替代路径', async () => {
     const env = makeEnv({ failAsk: true })
     const r = await env.tool.execute({ cwd: repo }, env.exec)
     assert.equal(r.submitted, false)
     assert.equal(env.state.submits.length, 0)
     assert.ok(r.notes.some((n) => n.includes('无法弹出确认卡片')))
-    assert.ok(r.notes.some((n) => n.includes('先问用户')))
+    assert.ok(r.notes.some((n) => n.includes('scope="full" 绕过')))
+    assert.ok(r.notes.some((n) => n.includes('面板')))
   })
   await checkAsync('首次编译：无 userQuestions 服务 → 不提交并提示先问用户', async () => {
     const env = makeEnv({ noAsk: true })
@@ -280,6 +297,18 @@ try {
     assert.equal(def.output.render({}, { cwd: 'x', state: 'excluded', notes: [] })[0].text, 'codewiki：本仓库无需处理，继续手头工作。')
     assert.match(def.output.render({}, { cwd: 'x', state: 'excluded', notes: ['用户选择「不编译（加入排除项）」：已将该仓库加入 CodeWiki 排除清单'] })[0].text, /不编译/)
     assert.match(def.output.render({}, { cwd: 'x', state: 'unexcluded', notes: ['已将该仓库从 CodeWiki 排除清单中移除'] })[0].text, /移除/)
+  })
+  await checkAsync('codewiki_update：schema 暴露 unexclude，真实取消排除也先弹用户确认', async () => {
+    const env = makeEnv({ excludePaths: repo, answers: [{ id: 'codewiki-unexclude', selected: ['仅取消排除'] }] })
+    const def = updateToolDefinition(env.cfg, env.tool)
+    assert.equal(def.parameters.properties.unexclude.type, 'boolean')
+    const r = await def.execute({ cwd: repo, unexclude: true }, env.exec)
+    assert.equal(env.state.askCalls.length, 1)
+    assert.equal(env.state.askCalls[0].questions[0].id, 'codewiki-unexclude')
+    assert.equal(env.cfg.excludePaths, '')
+    assert.equal(r.state, 'unexcluded')
+    assert.equal(env.state.submits.length, 0)
+    assert.match(def.output.render({}, r)[0].text, /已将该仓库从 CodeWiki 排除清单中移除/)
   })
 } finally {
   try { fs.rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* 清理失败不影响结论 */ }

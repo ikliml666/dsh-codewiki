@@ -436,7 +436,6 @@ export function splitExcludeList(list) {
 }
 
 function excludeItemCovers(item, cwd) {
-  if (!item || !cwd) return false
   const n = path.normalize(cwd).toLowerCase().replace(/[\\/]+$/, '')
   const m = path.normalize(item).toLowerCase().replace(/[\\/]+$/, '')
   return n === m || n.startsWith(m + '\\') || n.startsWith(m + '/')
@@ -454,18 +453,16 @@ function isExcluded(cwd, list) {
 // 否则删掉一个后仍被另一个覆盖。命中的父目录项取消后其下所有目录都会恢复编译，
 // 调用方通过 matchingExcludeItems 把命中的条目原文展示在确认卡片里让用户知情。
 export function matchingExcludeItems(list, cwd) {
-  if (!cwd) return []
   return splitExcludeList(list).filter((item) => excludeItemCovers(item, cwd))
 }
 
 export function addExcludeItem(list, cwd) {
   const items = splitExcludeList(list)
-  if (!cwd || items.some((item) => excludeItemCovers(item, cwd))) return items
+  if (items.some((item) => excludeItemCovers(item, cwd))) return items
   return [...items, String(cwd)]
 }
 
 export function removeExcludeItems(list, cwd) {
-  if (!cwd) return splitExcludeList(list)
   return splitExcludeList(list).filter((item) => !excludeItemCovers(item, cwd))
 }
 
@@ -1951,16 +1948,14 @@ export function firstCompileQuestion(cwd) {
 }
 
 export function unexcludeQuestion(cwd, hits) {
-  const hitList = Array.isArray(hits) ? hits : []
-  const norm = (p) => path.normalize(String(p ?? '')).toLowerCase().replace(/[\\/]+$/, '')
-  const parentHits = hitList.filter((item) => norm(item) !== norm(cwd))
+  const parentHits = hits.filter((item) => !samePath(item, cwd))
   const parentNote = parentHits.length
     ? `\n命中项 ${parentHits.join('、')} 是父目录排除项：取消后该目录下的所有仓库都会恢复编译。`
     : ''
   return {
     id: 'codewiki-unexclude',
     header: 'CodeWiki',
-    question: `仓库 ${path.basename(cwd)} 在 CodeWiki 排除清单中（命中排除项：${hitList.join('、') || '无'}）。要取消排除吗？`,
+    question: `仓库 ${path.basename(cwd)} 在 CodeWiki 排除清单中（命中排除项：${hits.join('、')}）。要取消排除吗？`,
     detail: `仓库：${cwd}${parentNote}`,
     options: [
       { label: ANSWER_UNEXCLUDE_COMPILE, description: '从排除清单移除该仓库的排除项，并继续编译（有需要时）' },
@@ -1970,11 +1965,24 @@ export function unexcludeQuestion(cwd, hits) {
   }
 }
 
+// 排除命中/取消排除的终态在 codewiki_generate 与 codewiki_update 里是同一套呈现：
+// 默认保持中性（用户自己排除的仓库不需要向模型解释），只有本次用户在卡片里表态才展示 notes。
+function renderExcludeOutcome(value) {
+  if (value.state === 'excluded') {
+    if (value.notes.length) return [{ type: 'text', text: `codewiki：${value.notes.join('；')}。继续手头工作。` }]
+    return [{ type: 'text', text: 'codewiki：本仓库无需处理，继续手头工作。' }]
+  }
+  if (value.state === 'unexcluded') {
+    return [{ type: 'text', text: `codewiki：${value.notes.join('；')}。继续手头工作。` }]
+  }
+  return null
+}
+
 // ---------------------------------------------------------------------------
 // 工具 2：codewiki_generate（提交制——判态与提交，编译由服务推进）
 // ---------------------------------------------------------------------------
 
-export function generateToolDefinition(cfg, svc, helpers = {}) {
+export function generateToolDefinition(cfg, svc, helpers) {
   return {
     name: 'codewiki_generate',
     description: [
@@ -1982,7 +1990,7 @@ export function generateToolDefinition(cfg, svc, helpers = {}) {
       'scope=auto（默认）：无 wiki 或未编译走全量；有变更走逐篇更新；最新则直接报告。scope=full：强制全量重编。scope=stale：只刷新过期文章。',
       '进度：调用即提交后本步就此结束——不要等待、不要轮询、不要为了确认编译好没有而反复调 codewiki_progress；去做你手头其他工作。编译完成的产物由插件自己提交入库（autoCommit：主题分支 codewiki/wiki-<任务id> 提交后合并回原分支，只含 .codewiki/ 与 CodeWiki.md），正常情况下你不需要为 wiki 跑任何 git 命令。需要事件级进度时才用 codewiki_progress（只读、立即返回），或在侧边栏 CodeWiki 面板 / GET /api/codewiki/jobs（回环地址）查看；POST /api/codewiki/control {action:"cancel",jobId} 取消。宿主重启或旧实例退出后，活动任务由新实例接管；原生引擎按持久化的非敏感执行快照重新运行，已落盘结果按事实收割。',
       '单项目串行（默认开）：同一时刻只推进一个仓库的编译任务，后提交的项目进 queued 排队，前一个收尾后自动轮到（进度里 stage=queued 即排队）。',
-      '首次编译确认：仓库尚无 CodeWiki 且调用未显式要求全量编译时，本工具会直接向用户弹出 DSH 原生确认卡片，选项为「确认」与「不编译（加入排除项）」——用户在卡片里点选：选「确认」则继续全量编译；选「不编译（加入排除项）」则把该仓库写入排除清单并返回 state=excluded。不要在会话正文里反复问用户要不要建 wiki；只有确认卡片不可用时结果才会让你去问用户。',
+      '首次编译确认：仓库尚无 CodeWiki 时，本工具会直接向用户弹出 DSH 原生确认卡片，选项为「确认」与「不编译（加入排除项）」——用户在卡片里点选：选「确认」则继续全量编译；选「不编译（加入排除项）」则把该仓库写入排除清单并返回 state=excluded。传 scope=full 也不会绕过卡片：只有用户在卡片里点「确认」或在面板点「确认编译」才会开始首次编译。不要在会话正文里反复问用户要不要建 wiki；确认卡片不可用时结果会给出替代路径。',
       '取消排除：若用户明确要求取消某仓库的排除项，传 unexclude=true；工具会先向用户弹出确认卡片（取消排除并编译 / 仅取消排除 / 保持排除），用户点选后才从排除清单移除并继续。不要自行推断用户同意，也不要先另行询问再传。',
       '凭证由模型设置里该 provider（默认 volces-ark）的配置解析，插件不保存也不传递任何密钥；provider/model 留空或该模型不可用时报错而不是降级子代理。全量编译小仓库也要几分钟（多请求排队+生成），适合后台调用。',
     ].join('\n'),
@@ -2013,16 +2021,8 @@ export function generateToolDefinition(cfg, svc, helpers = {}) {
         required: ['cwd', 'scope', 'wikiPath', 'state', 'submitted', 'notes'],
       },
       render(args, value) {
-        // 排除清单命中且不是本次用户交互的结果：一个字都不用说。用户自己排除了这个仓库，他要的就是「别编译它」；
-        // 把原因写进会话只会让模型追问、建议改设置，或者向用户复述一件用户早就决定的事。
-        // 本次由用户在确认卡片里选了「不编译（加入排除项）」或「保持排除」时 notes 带说明，直接回报结果即可。
-        if (value.state === 'excluded') {
-          if (value.notes?.length) return [{ type: 'text', text: `codewiki：${value.notes.join('；')}。继续手头工作。` }]
-          return [{ type: 'text', text: 'codewiki：本仓库无需处理，继续手头工作。' }]
-        }
-        if (value.state === 'unexcluded') {
-          return [{ type: 'text', text: `codewiki：${value.notes?.join('；') || '已取消排除'}。继续手头工作。` }]
-        }
+        const terminal = renderExcludeOutcome(value)
+        if (terminal) return terminal
         const lines = [`codewiki_generate（${value.scope}，${value.cwd}）`]
         if (value.wikiPath) lines.push(`wiki：${value.wikiPath}`)
         if (value.submitted) lines.push(`已提交后台任务 ${value.jobId}（stage ${value.stage}）——本步到此结束：去做手头其它工作，不要等待；编译产物由插件完成后自动提交入库。进度只在需要时用 codewiki_progress 或侧边栏 CodeWiki 面板查看`)
@@ -2038,9 +2038,7 @@ export function generateToolDefinition(cfg, svc, helpers = {}) {
       const cwd = normalizeCwd(args.cwd)
       if (!cwd || !fs.existsSync(cwd)) throw new Error(`codewiki_generate：cwd 不存在：${args.cwd ?? ''}`)
       const scope = ['auto', 'full', 'stale'].includes(args.scope) ? args.scope : 'auto'
-      const askUser = typeof helpers.askUser === 'function' ? helpers.askUser : async () => ({ ok: false, reason: '提问服务未接入' })
-      const editExcludePaths = typeof helpers.editExcludePaths === 'function' ? helpers.editExcludePaths : async () => { throw new Error('当前环境不支持修改排除清单（configEditor 不可用）') }
-      const onExcludeChanged = typeof helpers.onExcludeChanged === 'function' ? helpers.onExcludeChanged : () => {}
+      const { askUser, editExcludePaths, onExcludeChanged } = helpers
       // 用户在确认卡片里已经点过「确认 / 取消排除并编译」：后续首次编译闸门不再重复询问。
       let compileConfirmedByUser = false
       let unexcludedNote = ''
@@ -2152,14 +2150,11 @@ export function generateToolDefinition(cfg, svc, helpers = {}) {
       // 首次编译闸门：仓库里原本没有 CodeWiki 时，要不要建它是一个需要用户
       // 表态的决定——一次全量编译会在这个仓库里落下十几到几十篇文档，并自动提交一次。
       // 模型顺手调一次 codewiki_generate 就替用户做了这个决定，这不是它该做的事。
-      // 判据用**用户原始 scope**而不是 effectiveScope：stale 遇到无 wiki 的仓库会在上面
-      // 被自动升成全量，看 effectiveScope 等于「凡是以 stale 调进来的都放行」，闸门形同虚设。
-      // 放行只有两种情形：scope=full（调用方显式要求全量重编）与 confirmed（面板按钮，
-      // 用户本人按下的就是确认）。自动调度不在此列——它在扫描阶段就把这类仓库放进
-      // pendingConfirm，根本走不到这里。
-      // 需要确认时直接弹宿主原生提问卡片（confirm / exclude），不再让模型在会话正文里反复问；
-      // 提问服务不可用才退回让模型去问用户。用户点选「不编译（加入排除项）」当场写排除清单。
-      if ((status.state === 'missing' || status.state === 'uncompiled') && scope !== 'full' && args.confirmed !== true && !compileConfirmedByUser) {
+      // scope=full 只是模型自选的编译范围，不是用户的同意：首次编译一律弹卡片，
+      // 放行只认面板按钮的 confirmed（schema 不暴露，模型无法伪造）与本次卡片里用户点的确认。
+      // 自动调度不在此列——它在扫描阶段就把这类仓库放进 pendingConfirm，根本走不到这里。
+      // 提问服务不可用/无会话时不提交，让用户去面板确认或由有会话的模型再调用。
+      if ((status.state === 'missing' || status.state === 'uncompiled') && args.confirmed !== true && !compileConfirmedByUser) {
         if (!auto) {
           const asked = await askUser(firstCompileQuestion(cwd), exec)
           if (asked.ok) {
@@ -2182,13 +2177,13 @@ export function generateToolDefinition(cfg, svc, helpers = {}) {
             } else {
               const custom = asked.answer?.custom ? `用户补充回答：${asked.answer.custom}` : '用户未选择任何选项（跳过）'
               notes.push(custom)
-              notes.push('未提交编译；用户未确认是否建 wiki，不要替用户决定。用户明确同意后再调用（可传 scope="full" 显式全量编译）')
+              notes.push('未提交编译；用户未确认是否建 wiki，不要替用户决定。用户明确同意后再调用本工具（会再次弹出确认卡片）')
               return result
             }
           } else {
             notes.push(`此仓库尚无 CodeWiki（cw status：${status.state === 'missing' ? '没有 .codewiki 目录' : '.codewiki 存在但从未编译'}）`)
             notes.push('首次编译会在仓库里生成整套文档并自动提交一次，需要用户点头，不能由工具代劳')
-            notes.push(`无法弹出确认卡片（${asked.reason}）：不要替用户决定；先问用户「要为这个仓库建 CodeWiki 吗」（无可用会话时把问题带回最终答复，或让用户在侧边栏 CodeWiki 面板点「确认编译」）；得到同意后再调用，并显式传 scope="full"`)
+            notes.push(`无法弹出确认卡片（${asked.reason}）：不要替用户决定，也不要传 scope="full" 绕过；请让用户在侧边栏 CodeWiki 面板点「确认编译」，或在有可用会话的模型里再次调用本工具弹出确认卡片`)
             return result
           }
         } else {
@@ -2430,13 +2425,15 @@ export function updateToolDefinition(cfg, generateDef) {
     description: [
       '提交 CodeWiki 更新请求（日常维护入口，scope=auto 语义）：无 wiki 走全量编译，有变更走逐篇更新，已是最新则直接报告。调用即提交、立即返回——调用后本步收尾、继续下一项工作；不要等待、不要轮询、不要为看进度反复调 codewiki_progress。',
       '编译产物由插件自己提交（autoCommit 默认开：主题分支 codewiki/wiki-<任务id> 提交后合并回原分支，只 add .codewiki/ 与 CodeWiki.md，不动你的其它改动），所以正常情况下你不需要为 wiki 跑任何 git 命令。编译终态不会主动发消息唤醒会话：失败与否在 codewiki_progress 与面板里看；只有插件自动提交没成功时，系统提示里会出现一条「CodeWiki 产物待提交」提醒，届时随手提交一次即可。与 codewiki_generate 的关系：本工具是固定 scope=auto 的快捷入口，需要 scope=full/stale 时仍用 codewiki_generate。',
-      '首次编译确认：仓库尚无 CodeWiki 时，本工具会直接向用户弹出确认卡片（选项：确认 / 不编译（加入排除项））：选「确认」继续全量编译，选「不编译（加入排除项）」把该仓库写入排除清单。不要在会话正文里反复问用户要不要建 wiki。',
+      '首次编译确认：仓库尚无 CodeWiki 时，本工具会直接向用户弹出确认卡片（选项：确认 / 不编译（加入排除项））：选「确认」继续全量编译，选「不编译（加入排除项）」把该仓库写入排除清单。传 scope=full 也不会绕过卡片。不要在会话正文里反复问用户要不要建 wiki。',
+      '取消排除：用户明确要求取消某仓库的排除项时传 unexclude=true；工具会先向用户弹出确认卡片（取消排除并编译 / 仅取消排除 / 保持排除），用户点选取消排除后才从排除清单移除并继续。不要自行推断用户同意，也不要先另行询问再传。',
     ].join('\n'),
     parameters: {
       type: 'object',
       properties: {
         cwd: { type: 'string', description: '仓库绝对路径（git 仓库；Windows 支持 C:/... 与 Git-Bash /c/... 形式）' },
         language: { type: 'string', description: '文章语言，默认取插件设置（中文）' },
+        unexclude: { type: 'boolean', description: '仅当用户明确要求取消某仓库的排除项时传 true：请求把该仓库从 CodeWiki 排除清单中移除。工具会先向用户弹出确认卡片，用户点选取消排除后才执行；不会因模型单方面调用就改动排除清单' },
       },
       required: ['cwd'],
       additionalProperties: false,
@@ -2457,15 +2454,8 @@ export function updateToolDefinition(cfg, generateDef) {
         required: ['cwd', 'scope', 'wikiPath', 'state', 'submitted', 'notes'],
       },
       render(args, value) {
-        // 同 codewiki_generate：命中排除清单且不是本次用户交互的结果时不解释、不显示 state；
-        // 本次由用户在确认卡片里点选「不编译 / 保持排除」时 notes 带说明，直接回报。
-        if (value.state === 'excluded') {
-          if (value.notes?.length) return [{ type: 'text', text: `codewiki：${value.notes.join('；')}。继续手头工作。` }]
-          return [{ type: 'text', text: 'codewiki：本仓库无需处理，继续手头工作。' }]
-        }
-        if (value.state === 'unexcluded') {
-          return [{ type: 'text', text: `codewiki：${value.notes?.join('；') || '已取消排除'}。继续手头工作。` }]
-        }
+        const terminal = renderExcludeOutcome(value)
+        if (terminal) return terminal
         const lines = [`codewiki_update（${value.cwd}）`]
         if (value.wikiPath) lines.push(`wiki：${value.wikiPath}`)
         if (value.submitted) lines.push(`更新已开始（任务 ${value.jobId}，stage ${value.stage}）——已提交后台编译，本步到此结束：继续下一项工作，不要等待，也不要去查进度；产物由插件自己提交入库`)
@@ -3286,7 +3276,7 @@ export function createDialogHelpers(ctx, schedState = {}) {
   }
   const getService = (name, ref) => {
     if (ref) return ref
-    try { return typeof ctx?.get === 'function' ? (ctx.get(name) ?? null) : null } catch { return null }
+    return ctx.get(name) ?? null
   }
   const askUser = async (question, exec) => {
     const uq = getService('userQuestions', userQuestionsRef)

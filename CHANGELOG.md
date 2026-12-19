@@ -9,10 +9,11 @@
 - 以前仓库尚无 CodeWiki 时，`codewiki_generate` 只在结果 notes 里让模型「先问用户『要为这个仓库建 CodeWiki 吗』」——确认发生在会话正文里，模型可能反复追问、漏问，或把问题转成文字而不弹选项。现在工具在首次编译闸门里直接调用宿主 `userQuestions.ask`（与 `ask_user_question` 同一套交互卡片），向用户抛出两个选项：
   - **确认**：继续全量编译并提交后台任务（不需要用户再点第二次，也不再问第二遍）；
   - **不编译（加入排除项）**：把仓库写入 `excludePaths`（经宿主 `configEditor` 持久化，volatile 热生效、不重启插件、不丢 JobService 内存状态），返回 `state=excluded` 并在结果里告知模型已按用户选择处理。
-  - 用户跳过 / 取消 / 自定义回答时不提交编译；提问服务不可用、没有可用会话（子代理）或提问抛错时降级为原 notes 让模型在会话里问用户，绝不把「工具失败」当成「用户同意」。
+  - 用户跳过 / 取消 / 自定义回答时不提交编译；提问服务不可用、没有可用会话（子代理）或提问抛错时降级为 notes，指明用户可在侧边栏 CodeWiki 面板点「确认编译」或由有会话的模型再次调用，绝不把「工具失败」当成「用户同意」。
 - **取消排除**：`codewiki_generate` 新增 `unexclude` 参数（布尔）。用户明确要求取消某仓库的排除项时，模型传 `unexclude=true`；工具先弹确认卡片（「取消排除并编译」/「仅取消排除」/「保持排除」），用户点选取消排除后才移除所有覆盖该仓库的排除条目（父目录项会在卡片 detail 里提示影响范围）。模型单方面调用、用户跳过、保持排除或提问失败都不改配置；`configEditor` 不可用时抛出明确错误。
-- 排除项增删共用纯函数 `splitExcludeList` / `matchingExcludeItems` / `addExcludeItem` / `removeExcludeItems`；`schedState.excludeVersion` 让仓库总览缓存立即失效，首次确认选「不编译」时同时从 `pendingConfirm` 摘掉该仓库；`codewiki_update` 走同一条首次确认路径并同步渲染 `excluded`/`unexcluded`。
-- 验证：`node tools/verify-confirm-ask.mjs`（24 项）用真实 `bin/cw` 在临时 git 仓库跑 `cw status`/`cw init`，`userQuestions`/`configEditor` 用测试替身，覆盖确认、排除、跳过、自定义回答、提问失败、无服务、无 agent、取消排除三种选择、父目录项、配置写入失败与 `codewiki_update` 渲染；`node --check index.js` 通过。
+- 排除项增删共用纯函数 `splitExcludeList` / `matchingExcludeItems` / `addExcludeItem` / `removeExcludeItems`；`schedState.excludeVersion` 让仓库总览缓存立即失效，首次确认选「不编译」时同时从 `pendingConfirm` 摘掉该仓库；`codewiki_update` 走同一条首次确认路径并同步渲染 `excluded`/`unexcluded`（schema 也暴露 `unexclude` 并透传给 generate 路径）。
+- 审查修复：首次编译闸门不再以调用方传 `scope=full` 作为放行条件（那只是模型自选的编译范围，不是用户同意；只有面板 `confirmed` 或本次卡片确认才放行）；降级 notes 不再引导模型传 `scope=full` 绕过。
+- 验证：`node tools/verify-confirm-ask.mjs`（27 项）用真实 `bin/cw` 在临时 git 仓库跑 `cw status`/`cw init`，`userQuestions`/`configEditor` 用测试替身，覆盖确认、排除、跳过、自定义回答、提问失败、无服务、无 agent、`scope=full` 不能绕过卡片、取消排除三种选择、父目录项、配置写入失败与 `codewiki_update` 渲染/unexclude 确认；`node --check index.js` 通过。
 
 ### Fixed
 
