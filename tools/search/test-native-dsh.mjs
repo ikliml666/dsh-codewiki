@@ -12,8 +12,15 @@ const dsh = await import(pathToFileURL(path.join(checkout, 'node_modules', '@dee
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-search-native-dsh-'))
 const repo = path.join(tmp, 'repo')
 fs.mkdirSync(repo, { recursive: true })
-fs.writeFileSync(path.join(repo, 'one.js'), 'const literal = "a.b"\n')
+fs.writeFileSync(path.join(repo, 'one.js'), 'const literal = "a.b"\nexport function structuralNeedle() { return 1 }\n')
 fs.writeFileSync(path.join(repo, 'two.js'), 'const wildcard = "aXb"\n')
+fs.mkdirSync(path.join(repo, 'vendor'))
+fs.writeFileSync(path.join(repo, 'vendor', 'visible.js'), 'const vendorNeedle = 1\n')
+fs.writeFileSync(path.join(repo, '.hidden.js'), 'const hiddenNeedle = 1\n')
+fs.writeFileSync(path.join(repo, 'CodeWiki.md'), 'rootWikiNeedle\nwikiRegexNeedle\n')
+fs.mkdirSync(path.join(repo, '.codewiki', 'modules'), { recursive: true })
+fs.writeFileSync(path.join(repo, '.codewiki', 'modules', 'engine.md'), 'wikiRegexNeedle structuralNeedle\n')
+fs.writeFileSync(path.join(repo, 'large.txt'), 'x'.repeat(600 * 1024) + '\nneedleAfterCap\n')
 let originalGrep
 const ctx = {
   tools: { register(definition) { originalGrep = definition } },
@@ -55,7 +62,7 @@ assert.ok(originalGrep)
 const exec = { agent: { session: { header: { cwd: repo } } }, signal: new AbortController().signal }
 const runtime = createSearchTools({
   cacheRoot: path.join(tmp, 'cache'),
-  config: { searchEnabled: true },
+  config: { searchEnabled: true, nativeEnginePython: process.platform === 'win32' ? path.resolve('.probe-fsoft/venv/Scripts/python.exe') : path.resolve('.probe-fsoft/venv/bin/python') },
   originalRead: { execute: async args => args },
   originalGrep,
 })
@@ -69,5 +76,29 @@ assert.equal(regex.indexStatus, 'fallback')
 const shortExact = JSON.parse(await runtime.search.execute({ query: 'a.', mode: 'exact' }, exec))
 assert.equal(shortExact.hits.length, 1)
 assert.equal(shortExact.hits[0].path, 'one.js')
+for (const query of ['vendorNeedle', 'rootWikiNeedle', 'needleAfterCap', 'hiddenNeedle']) {
+  const indexedCoverage = JSON.parse(await runtime.search.execute({ query, mode: 'exact' }, exec))
+  const nativeCoverage = await originalGrep.execute({ pattern: query }, exec)
+  assert.deepEqual(normalize(indexedCoverage.hits), normalize(nativeCoverage.matches), query)
+}
+const largeHit = JSON.parse(await runtime.search.execute({ query: 'needleAfterCap', mode: 'exact' }, exec)).hits[0]
+const largePath = path.join(repo, 'large.txt')
+const largeContent = fs.readFileSync(largePath)
+largeContent[0] = 121
+fs.writeFileSync(largePath, largeContent)
+await assert.rejects(() => runtime.read.execute({ ref: largeHit.ref }, exec), /STALE_SEARCH_RESULT/)
+largeContent[0] = 120
+fs.writeFileSync(largePath, largeContent)
+const regexWiki = JSON.parse(await runtime.search.execute({ query: 'wikiRegexNeedle', mode: 'regex', corpus: 'wiki' }, exec))
+assert.equal(regexWiki.hits.length, 2)
+assert.ok(regexWiki.hits.every(hit => hit.path === 'CodeWiki.md' || hit.path.startsWith('.codewiki/')))
+const regexBoth = JSON.parse(await runtime.search.execute({ query: 'a\\.b|wikiRegexNeedle', mode: 'regex', corpus: 'both' }, exec))
+assert.equal(regexBoth.hits.length, 3)
+const symbolWiki = JSON.parse(await runtime.search.execute({ query: 'structuralNeedle', mode: 'symbol', corpus: 'wiki' }, exec))
+assert.equal(symbolWiki.hits.length, 1)
+assert.equal(symbolWiki.hits[0].path, '.codewiki/modules/engine.md')
+const symbolBoth = JSON.parse(await runtime.search.execute({ query: 'structuralNeedle', mode: 'symbol', corpus: 'both' }, exec))
+assert.ok(symbolBoth.hits.some(hit => hit.path === 'one.js' && hit.kind === 'definition'))
+assert.ok(symbolBoth.hits.some(hit => hit.path === '.codewiki/modules/engine.md'))
 await runtime.dispose()
 console.log('ok real DSH grep parity and regex delegation')

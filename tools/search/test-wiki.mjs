@@ -23,10 +23,12 @@ const exec = { agent: { session: { header: { cwd: repo } } }, signal: new AbortC
 const search = async args => JSON.parse(await runtime.search.execute({ query: 'generation pipeline', ...args }, exec))
 
 const code = await search({ mode: 'exact', corpus: 'code' })
-assert.deepEqual(code.hits.map(hit => hit.path), ['src/engine.js'])
+assert.deepEqual(code.hits.map(hit => hit.path), ['CodeWiki.md', 'src/engine.js'])
 const wiki = await search({ mode: 'exact', corpus: 'wiki' })
 assert.deepEqual(wiki.hits.map(hit => hit.path), ['.codewiki/modules/engine.md', 'CodeWiki.md'])
 assert.ok(wiki.hits.every(hit => !hit.path.includes('_native-state')))
+const shortWiki = await search({ query: '#', mode: 'exact', corpus: 'wiki' })
+assert.ok(shortWiki.hits.length >= 2)
 const both = await search({ mode: 'auto', corpus: 'both' })
 assert.ok(both.hits.some(hit => hit.path === 'src/engine.js'))
 assert.ok(both.hits.some(hit => hit.path === '.codewiki/modules/engine.md'))

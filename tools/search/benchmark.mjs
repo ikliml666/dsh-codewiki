@@ -104,12 +104,21 @@ const summary = values => ({
   min: Math.round(Math.min(...values) * 100) / 100,
   max: Math.round(Math.max(...values) * 100) / 100,
 })
+const nativeP50 = percentile(samples.native, 0.5)
+const indexedP50 = percentile(samples.indexed, 0.5)
+const nativeP95 = percentile(samples.native, 0.95)
+const indexedP95 = percentile(samples.indexed, 0.95)
+const p50Speedup = nativeP50 / indexedP50
+const p95Regression = (indexedP95 - nativeP95) / nativeP95
 console.log(JSON.stringify({
   repo, query, symbolQuery, path: args.path || null, iterations,
   coldExactMs: Math.round(coldExact.ms * 100) / 100,
   coldStructureMs: coldStructureMs === null ? null : Math.round(coldStructureMs * 100) / 100,
   native: summary(samples.native), indexed: summary(samples.indexed),
-  p50Speedup: Math.round((percentile(samples.native, 0.5) / percentile(samples.indexed, 0.5)) * 100) / 100,
+  p50Speedup: Math.round(p50Speedup * 100) / 100,
+  p95Regression: Math.round(p95Regression * 10000) / 10000,
   exactHits: indexed.hits.length,
 }, null, 2))
 await runtime.dispose()
+assert.ok(p50Speedup >= 1.5, `p50 speedup ${p50Speedup}`)
+assert.ok(p95Regression <= 0.1, `p95 regression ${p95Regression}`)

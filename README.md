@@ -226,7 +226,7 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 - `doctor` 的 `engine.deps.ok` 在真机上恒为 `false`（该字段不带 `pip check` 明细，指纹也刻意不含它）；判定以 `engineLock.status === 'match'` 为准。
 - 上游 rung3 增量语义：**单模块内的方法级新增**通常不触发重写（component id 不在 tracked 集 → `untracked` → 不进 ownership）。要验增量真的改了文章，得用结构性变化（新增 / 删除 / 重命名文件或模块）。
 - `.codewiki/modules/` 的孤儿页清理只在**本轮真的落地**时执行；无变化轮不扫不删。
-- 本地结构检索沿用 FSoft 已支持的 Tree-sitter 语言集合，不接入 LSP，不承诺 FSoft 尚不支持的语言；其覆盖与未解析调用数在结果 `coverage` 中报告。
+- 本地结构检索沿用 FSoft 已支持的 Tree-sitter 语言集合，不接入 LSP，不承诺 FSoft 尚不支持的语言；其覆盖与未解析调用数在结果 `coverage` 中报告。远程主机只支持原生 code 语料；远程 wiki/both 明确报未启用，不猜测远程目录是否存在。
 
 ## 来源与许可
 

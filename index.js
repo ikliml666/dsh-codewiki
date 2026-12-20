@@ -3244,13 +3244,16 @@ export async function installSearchTools(ctx, config) {
   const runtimes = new Set()
   const indexes = new Map()
   const contextSignals = createContextSignals()
+  const registrations = new Set()
   let workingDirectory = null
   if (typeof ctx.inject === 'function') {
     ctx.inject(['workingDirectory'], (rc) => { workingDirectory = rc?.workingDirectory ?? rc ?? null })
   }
   const workspaceOf = (exec) => {
     const session = exec.agent?.session
-    return workingDirectory?.get?.(session) || session?.header?.cwd || ''
+    const cwd = workingDirectory?.get?.(session) || session?.header?.cwd || ''
+    if (!cwd) throw new Error('WORKSPACE_UNAVAILABLE: 当前工具调用没有会话工作区')
+    return cwd
   }
   const install = (agent) => {
     if (!agent || seen.has(agent)) return
@@ -3271,12 +3274,14 @@ export async function installSearchTools(ctx, config) {
         closeIndexes: false,
       })
       runtimes.add(runtime)
-      registry.register(runtime.search)
-      registry.register(runtime.read)
+      const searchRegistration = registry.register(runtime.search)
+      const readRegistration = registry.register(runtime.read)
+      if (typeof searchRegistration === 'function') registrations.add(searchRegistration)
+      if (typeof readRegistration === 'function') registrations.add(readRegistration)
     })
   }
-  ctx.on('fs/observed', (target, _info, exec) => {
-    if (!exec?.agent || !target?.displayPath) return
+  ctx.on('fs/observed', (target, info, exec) => {
+    if (exec?.host || exec?.name !== 'read' || info?.kind !== 'present' || !exec.agent || !target?.displayPath) return
     contextSignals.record(exec.agent, workspaceOf(exec), target.displayPath)
   })
   if (typeof ctx.inject === 'function') {
@@ -3289,9 +3294,17 @@ export async function installSearchTools(ctx, config) {
   ctx.on('agent/created', ({ agent } = {}) => { install(agent) })
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => async () => {
-      for (const runtime of runtimes) await runtime.dispose()
-      for (const index of indexes.values()) index.close()
+      const errors = []
+      const settled = await Promise.allSettled([...runtimes].map(runtime => runtime.dispose()))
+      for (const result of settled) if (result.status === 'rejected') errors.push(result.reason)
+      for (const dispose of registrations) {
+        try { await dispose() } catch (error) { errors.push(error) }
+      }
+      for (const index of indexes.values()) {
+        try { index.close() } catch (error) { errors.push(error) }
+      }
       indexes.clear()
+      if (errors.length) throw new AggregateError(errors, 'codewiki 搜索资源释放失败')
     })
   }
 }

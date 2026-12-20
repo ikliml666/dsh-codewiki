@@ -14,6 +14,7 @@ const tools = {
   register(definition) {
     assert.equal(registered.has(definition.name), false, `duplicate ${definition.name}`)
     registered.set(definition.name, definition)
+    return () => registered.delete(definition.name)
   },
 }
 const agent = {
@@ -29,7 +30,7 @@ let dispose
 const ctx = {
   inject(names, callback) {
     if (names.includes('agents')) callback({ agents: { list: () => [agent] } })
-    if (names.includes('workingDirectory')) callback({ workingDirectory: { get: () => process.cwd() } })
+    if (names.includes('workingDirectory')) callback({ workingDirectory: { get: session => session?.header?.cwd } })
   },
   on(name, listener) { listeners.set(name, listener) },
   effect(callback) { dispose = callback() },
@@ -42,8 +43,14 @@ assert.equal(registered.get('codewiki_read').output, originalRead.output)
 assert.deepEqual(registered.get('codewiki_read').presentResult({}, {}), { card: 'read' })
 assert.equal(originalRead.name, 'read')
 assert.equal(originalGrep.name, 'grep')
+agent.session.header.cwd = ''
+await assert.rejects(() => registered.get('codewiki_search').execute({ query: 'a.', mode: 'exact' }, { agent }), /WORKSPACE_UNAVAILABLE/)
+listeners.get('fs/observed')({ displayPath: 'value.js' }, { kind: 'present' }, { agent, name: 'write' })
+listeners.get('fs/observed')({ displayPath: '/remote/value.js' }, { kind: 'present' }, { agent, name: 'read', host: { id: 'ssh:test' } })
+agent.session.header.cwd = process.cwd()
 searchEnabled = false
 await assert.rejects(() => registered.get('codewiki_search').execute({ query: 'alpha' }, { agent }), /SEARCH_DISABLED/)
 await assert.rejects(() => registered.get('codewiki_read').execute({ file_path: 'value.js' }, { agent }), /SEARCH_DISABLED/)
 await dispose()
+assert.equal(registered.size, 0, 'registration disposers must run on unload')
 console.log('ok per-agent registration preserves original read presentation')
