@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### Fixed
+
+**PTC 根注册表下 `codewiki_search` / `codewiki_read` 现在可以正常注册。**
+
+- PTC 根注册表的 `tools.get('read'/'grep')` 只返回 `run_code`，原实现取不到原始工具定义后静默提前返回，导致重启后会话里没有两个搜索工具。现在优先从 `tools.get(name, agent)` 获取，拿不到时回退 `tools.visible(agent)` 读取该作用域真实可见的定义。
+- `codewiki_search` 补上 DSH 必需的 `output: { schema, render }`，`codewiki_read` 保留原始 `read` 的 output 声明；注册测试改为 PTC 形态（`get` 只返回 `run_code`，`visible` 提供原始工具，并校验 `output.render/schema`）。
+- 验证：搜索测试 19 文件全绿；真实 DSH `assertSupportedJsonSchema` 校验通过。
+
 ### Added
 
 **新增独立于 Wiki 生成的本地代码 / Wiki 索引与 `codewiki_search`、`codewiki_read`。**

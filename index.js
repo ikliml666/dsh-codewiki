@@ -3261,8 +3261,18 @@ export async function installSearchTools(ctx, config) {
     agent.ctx?.inject?.(['tools'], (rc) => {
       const registry = rc?.tools ?? rc
       if (typeof registry?.get !== 'function' || typeof registry?.register !== 'function') return
-      const originalRead = registry.get('read')
-      const originalGrep = registry.get('grep')
+      const resolveVisible = (name) => {
+        const direct = registry.get(name, agent)
+        if (direct) return direct
+        // PTC root 的 get() 只返回 run_code；SDK 绑定的真实定义从可见层读取。
+        if (typeof registry.visible === 'function') {
+          const candidate = registry.visible(agent)?.get(name)
+          if (candidate && typeof candidate.execute === 'function') return candidate
+        }
+        return undefined
+      }
+      const originalRead = resolveVisible('read')
+      const originalGrep = resolveVisible('grep')
       if (!originalRead || !originalGrep) return
       const runtime = createSearchTools({
         config: rc?.config ?? config,
