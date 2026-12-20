@@ -41,5 +41,6 @@ ripgrep 真实仓使用 commit 3e85c6c1，exact 3 条集合一致。三个真实
 
 1. 准备 `.probe-fsoft/venv` 与 FSoft 固定版本测试仓，并设置 `DSH_CHECKOUT` 到 DSH 的 `dsh/` 包目录。
 2. 在 Git Bash 中设置 `ELECTRON_RUN_AS_NODE=1`，用 `"$DSH_NODE_EXECUTABLE" tools/search/run-tests.mjs` 执行完整测试。
+   其中 `test-ptc-registration.mjs` 用运行版 DSH 的 PTC 根和真实 agent 作用域验证 `codewiki_search` / `codewiki_read` 注册进搜索工具绑定（含 `agent/created` 新建 agent 路径）。
 3. `tools/search/benchmark.mjs` 支持 `--repo`、`--path`、`--query`、`--symbolQuery`、`--iterations` 与 `--scale=20000`。
 4. `CW_TASK_REPEAT=3 CW_TASK_COMPACT=1` 运行 `tools/search/task-benchmark.mjs`，输出 24 个任务、72 次测量的聚合门槛。
