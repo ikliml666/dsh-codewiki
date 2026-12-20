@@ -1,6 +1,6 @@
 {
     "token_budget": 200000,
-    "tokens_used": 3311,
+    "tokens_used": 3327,
     "caps": {
         "per_file_bytes": 16384,
         "per_class_files": 40,
@@ -12,7 +12,7 @@
             "files": [
                 {
                     "path": "package.json",
-                    "bytes": 1742,
+                    "bytes": 1776,
                     "truncated": false,
                     "loaded": true,
                     "units": []

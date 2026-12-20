@@ -1,6 +1,6 @@
 {
-    "user_interface_and_job_orchestration": {
-        "path": "",
+    "client.js": {
+        "path": "client.js",
         "components": [
             "client.js::CodewikiCard",
             "client.js::CodewikiPanel",
@@ -13,7 +13,20 @@
             "client.js::line",
             "client.js::mount",
             "client.js::toOption",
-            "client.js::zh",
+            "client.js::zh"
+        ],
+        "children": {}
+    },
+    "cordis.patch.yml": {
+        "path": "cordis.patch.yml",
+        "components": [
+            "cordis.patch.yml::cordis.patch.yml"
+        ],
+        "children": {}
+    },
+    "index.js": {
+        "path": "index.js",
+        "components": [
             "index.js::apply",
             "index.js::cancel",
             "index.js::jobSummary",
@@ -22,310 +35,256 @@
             "index.js::progressView",
             "index.js::readJsonFile",
             "index.js::reposFileFor",
-            "lib\\job-logs.js::appendLog",
-            "lib\\job-store.js::normKey",
-            "lib\\update-record.js::isTerminalStage"
+            "index.js::stop",
+            "index.js::workspaceOf"
         ],
-        "children": {
-            "client_ui": {
-                "path": "client.js",
-                "components": [
-                    "client.js::CodewikiCard",
-                    "client.js::CodewikiPanel",
-                    "client.js::PanelIcon",
-                    "client.js::ReposTab",
-                    "client.js::Skeleton",
-                    "client.js::Spark",
-                    "client.js::byUpdated",
-                    "client.js::en",
-                    "client.js::line",
-                    "client.js::mount",
-                    "client.js::toOption",
-                    "client.js::zh"
-                ],
-                "children": {}
-            },
-            "plugin_entry": {
-                "path": "index.js",
-                "components": [
-                    "index.js::apply",
-                    "index.js::cancel",
-                    "index.js::jobSummary",
-                    "index.js::list",
-                    "index.js::onAbort",
-                    "index.js::progressView",
-                    "index.js::readJsonFile",
-                    "index.js::reposFileFor"
-                ],
-                "children": {}
-            },
-            "job_management": {
-                "path": "",
-                "components": [
-                    "lib\\job-logs.js::appendLog",
-                    "lib\\job-store.js::normKey",
-                    "lib\\update-record.js::isTerminalStage"
-                ],
-                "children": {}
-            }
-        }
+        "children": {}
     },
-    "documentation_analysis_and_planning": {
+    "root": {
         "path": "",
         "components": [
             "lib\\article-contract.js::blank",
             "lib\\article-repair.js::assemble",
             "lib\\change-set.js::collect",
-            "lib\\git-paths.js::decodeGitPath",
             "lib\\engine\\apply-plan.js::applyNativeOutput",
             "lib\\engine\\apply-plan.js::defaultRunCw",
             "lib\\engine\\apply-plan.js::findDeprecatedConceptPages",
             "lib\\engine\\apply-plan.js::findOrphanPages",
             "lib\\engine\\apply-plan.js::findStaleModulePages",
             "lib\\engine\\apply-plan.js::findSupersededLegacyPages",
-            "lib\\engine\\contract.js::normalizeBlocker",
-            "lib\\engine\\contract.js::validateEngineResult",
-            "lib\\engine\\mapping.js::findMissingModuleDocs",
-            "lib\\engine\\proofread.js::proofreadPages",
-            "lib\\engine\\quality-gate.js::gateNativeOutput",
-            "lib\\engine\\quality-gate.js::toQualityIssues",
-            "lib\\engine\\techdocs.js::captureSite",
-            "lib\\engine\\wiki-links.js::isExternalTarget"
+            "lib\\engine\\client.js::runEngine"
         ],
         "children": {
-            "article_processing": {
-                "path": "",
+            "root_article": {
                 "components": [
                     "lib\\article-contract.js::blank",
                     "lib\\article-repair.js::assemble"
                 ],
                 "children": {}
             },
-            "change_tracking": {
-                "path": "",
+            "root_change_set": {
                 "components": [
-                    "lib\\change-set.js::collect",
-                    "lib\\git-paths.js::decodeGitPath"
+                    "lib\\change-set.js::collect"
                 ],
                 "children": {}
             },
-            "engine_planning": {
-                "path": "",
+            "root_apply_plan": {
                 "components": [
                     "lib\\engine\\apply-plan.js::applyNativeOutput",
                     "lib\\engine\\apply-plan.js::defaultRunCw",
                     "lib\\engine\\apply-plan.js::findDeprecatedConceptPages",
                     "lib\\engine\\apply-plan.js::findOrphanPages",
                     "lib\\engine\\apply-plan.js::findStaleModulePages",
-                    "lib\\engine\\apply-plan.js::findSupersededLegacyPages",
-                    "lib\\engine\\contract.js::normalizeBlocker",
-                    "lib\\engine\\contract.js::validateEngineResult",
-                    "lib\\engine\\mapping.js::findMissingModuleDocs",
-                    "lib\\engine\\proofread.js::proofreadPages",
-                    "lib\\engine\\quality-gate.js::gateNativeOutput",
-                    "lib\\engine\\quality-gate.js::toQualityIssues",
-                    "lib\\engine\\techdocs.js::captureSite",
-                    "lib\\engine\\wiki-links.js::isExternalTarget"
+                    "lib\\engine\\apply-plan.js::findSupersededLegacyPages"
                 ],
-                "children": {
-                    "engine_planning_apply": {
-                        "components": [
-                            "lib\\engine\\apply-plan.js::applyNativeOutput",
-                            "lib\\engine\\apply-plan.js::defaultRunCw",
-                            "lib\\engine\\apply-plan.js::findDeprecatedConceptPages",
-                            "lib\\engine\\apply-plan.js::findOrphanPages",
-                            "lib\\engine\\apply-plan.js::findStaleModulePages",
-                            "lib\\engine\\apply-plan.js::findSupersededLegacyPages",
-                            "lib\\engine\\techdocs.js::captureSite"
-                        ],
-                        "children": {}
-                    },
-                    "engine_planning_contract": {
-                        "components": [
-                            "lib\\engine\\contract.js::normalizeBlocker",
-                            "lib\\engine\\contract.js::validateEngineResult",
-                            "lib\\engine\\mapping.js::findMissingModuleDocs"
-                        ],
-                        "children": {}
-                    },
-                    "engine_planning_proofread": {
-                        "components": [
-                            "lib\\engine\\proofread.js::proofreadPages",
-                            "lib\\engine\\wiki-links.js::isExternalTarget"
-                        ],
-                        "children": {}
-                    },
-                    "engine_planning_quality_gate": {
-                        "components": [
-                            "lib\\engine\\quality-gate.js::gateNativeOutput",
-                            "lib\\engine\\quality-gate.js::toQualityIssues"
-                        ],
-                        "children": {}
-                    }
-                }
+                "children": {}
+            },
+            "root_engine_client": {
+                "components": [
+                    "lib\\engine\\client.js::runEngine"
+                ],
+                "children": {}
             }
         }
     },
-    "engine_runtime_and_platform_foundation": {
+    "root_2": {
         "path": "",
         "components": [
-            "cordis.patch.yml::cordis.patch.yml",
-            "package.json::package.json",
-            "tools/fsoft-engine/setup-env.sh::setup-env.sh",
-            "lib\\engine\\client.js::runEngine",
-            "lib\\engine\\manifest.js::doctor",
-            "lib\\engine\\manifest.js::writeLock",
-            "lib\\engine\\native-run.js::noop",
-            "lib\\engine\\native-state.js::stateDocFiles",
-            "lib\\engine\\output.js::add",
-            "lib\\engine\\process-tree.js::isAlive",
-            "lib\\engine\\workspace-snapshot.js::createWorkspaceSnapshot",
-            "lib\\engine\\workspace-snapshot.js::shortSha",
-            "lib\\engine\\workspace-snapshot.js::snapshotExists",
+            "lib\\engine\\contract.js::normalizeBlocker",
+            "lib\\engine\\contract.js::validateEngineResult",
             "lib\\engine\\llm-bridge.js::onClose",
             "lib\\engine\\llm-bridge.js::setStage",
             "lib\\engine\\llm-bridge.js::startLlmBridge",
+            "lib\\engine\\manifest.js::doctor",
+            "lib\\engine\\manifest.js::writeLock",
+            "lib\\engine\\mapping.js::findMissingModuleDocs",
+            "lib\\engine\\native-run.js::noop"
+        ],
+        "children": {
+            "root_2_contract": {
+                "components": [
+                    "lib\\engine\\contract.js::normalizeBlocker",
+                    "lib\\engine\\contract.js::validateEngineResult"
+                ],
+                "children": {}
+            },
+            "root_2_llm_bridge": {
+                "components": [
+                    "lib\\engine\\llm-bridge.js::onClose",
+                    "lib\\engine\\llm-bridge.js::setStage",
+                    "lib\\engine\\llm-bridge.js::startLlmBridge"
+                ],
+                "children": {}
+            },
+            "root_2_manifest": {
+                "components": [
+                    "lib\\engine\\manifest.js::doctor",
+                    "lib\\engine\\manifest.js::writeLock"
+                ],
+                "children": {}
+            },
+            "root_2_mapping": {
+                "components": [
+                    "lib\\engine\\mapping.js::findMissingModuleDocs"
+                ],
+                "children": {}
+            },
+            "root_2_native_run": {
+                "components": [
+                    "lib\\engine\\native-run.js::noop"
+                ],
+                "children": {}
+            }
+        }
+    },
+    "root_3": {
+        "path": "",
+        "components": [
+            "lib\\engine\\native-state.js::stateDocFiles",
             "lib\\engine\\openai-bridge.js::base",
-            "lib\\engine\\python\\channel_breaker.py::ChannelBreaker",
+            "lib\\engine\\output.js::add",
+            "lib\\engine\\process-tree.js::isAlive",
+            "lib\\engine\\proofread.js::proofreadPages",
+            "lib\\engine\\python\\channel_breaker.py::ChannelBreaker"
+        ],
+        "children": {
+            "root_3_native_state": {
+                "components": [
+                    "lib\\engine\\native-state.js::stateDocFiles"
+                ],
+                "children": {}
+            },
+            "root_3_openai_bridge": {
+                "components": [
+                    "lib\\engine\\openai-bridge.js::base"
+                ],
+                "children": {}
+            },
+            "root_3_output": {
+                "components": [
+                    "lib\\engine\\output.js::add"
+                ],
+                "children": {}
+            },
+            "root_3_runtime_control": {
+                "components": [
+                    "lib\\engine\\process-tree.js::isAlive",
+                    "lib\\engine\\proofread.js::proofreadPages",
+                    "lib\\engine\\python\\channel_breaker.py::ChannelBreaker"
+                ],
+                "children": {}
+            }
+        }
+    },
+    "root_4": {
+        "path": "",
+        "components": [
             "lib\\engine\\python\\entry.py::_ProtocolOnly",
             "lib\\engine\\python\\entry.py::_popen_init_utf8",
             "lib\\engine\\python\\entry.py::main",
             "lib\\engine\\python\\fsoft_runtime.py::run_leaf_agents",
             "lib\\engine\\python\\full_parallel_runtime.py::_install_shared_tree_io",
             "lib\\engine\\python\\history_compaction.py::_is_full_read",
+            "lib\\engine\\python\\search_index.py::main",
             "lib\\engine\\python\\source_surface.py::_gitmodules_paths",
             "lib\\engine\\python\\stage_map.py::articles_percent",
             "lib\\engine\\python\\tree_coverage.py::file_owner"
         ],
         "children": {
-            "build_and_config": {
-                "path": "",
+            "root_4_entry": {
                 "components": [
-                    "cordis.patch.yml::cordis.patch.yml",
-                    "package.json::package.json",
-                    "tools/fsoft-engine/setup-env.sh::setup-env.sh"
-                ],
-                "children": {}
-            },
-            "engine_runtime": {
-                "path": "",
-                "components": [
-                    "lib\\engine\\client.js::runEngine",
-                    "lib\\engine\\manifest.js::doctor",
-                    "lib\\engine\\manifest.js::writeLock",
-                    "lib\\engine\\native-run.js::noop",
-                    "lib\\engine\\native-state.js::stateDocFiles",
-                    "lib\\engine\\output.js::add",
-                    "lib\\engine\\process-tree.js::isAlive",
-                    "lib\\engine\\workspace-snapshot.js::createWorkspaceSnapshot",
-                    "lib\\engine\\workspace-snapshot.js::shortSha",
-                    "lib\\engine\\workspace-snapshot.js::snapshotExists"
-                ],
-                "children": {
-                    "engine_runtime_execution": {
-                        "components": [
-                            "lib\\engine\\client.js::runEngine",
-                            "lib\\engine\\native-run.js::noop",
-                            "lib\\engine\\output.js::add",
-                            "lib\\engine\\process-tree.js::isAlive"
-                        ],
-                        "children": {
-                            "engine_runtime_execution_client": {
-                                "components": [
-                                    "lib\\engine\\client.js::runEngine",
-                                    "lib\\engine\\process-tree.js::isAlive"
-                                ],
-                                "children": {}
-                            },
-                            "engine_runtime_execution_native_run": {
-                                "components": [
-                                    "lib\\engine\\native-run.js::noop"
-                                ],
-                                "children": {}
-                            },
-                            "engine_runtime_execution_output": {
-                                "components": [
-                                    "lib\\engine\\output.js::add"
-                                ],
-                                "children": {}
-                            }
-                        }
-                    },
-                    "engine_runtime_state": {
-                        "components": [
-                            "lib\\engine\\manifest.js::doctor",
-                            "lib\\engine\\manifest.js::writeLock",
-                            "lib\\engine\\native-state.js::stateDocFiles",
-                            "lib\\engine\\workspace-snapshot.js::createWorkspaceSnapshot",
-                            "lib\\engine\\workspace-snapshot.js::shortSha",
-                            "lib\\engine\\workspace-snapshot.js::snapshotExists"
-                        ],
-                        "children": {}
-                    }
-                }
-            },
-            "engine_llm_bridges": {
-                "path": "",
-                "components": [
-                    "lib\\engine\\llm-bridge.js::onClose",
-                    "lib\\engine\\llm-bridge.js::setStage",
-                    "lib\\engine\\llm-bridge.js::startLlmBridge",
-                    "lib\\engine\\openai-bridge.js::base"
-                ],
-                "children": {}
-            },
-            "engine_python_runtime": {
-                "path": "",
-                "components": [
-                    "lib\\engine\\python\\channel_breaker.py::ChannelBreaker",
                     "lib\\engine\\python\\entry.py::_ProtocolOnly",
                     "lib\\engine\\python\\entry.py::_popen_init_utf8",
-                    "lib\\engine\\python\\entry.py::main",
+                    "lib\\engine\\python\\entry.py::main"
+                ],
+                "children": {}
+            },
+            "root_4_runtime": {
+                "components": [
                     "lib\\engine\\python\\fsoft_runtime.py::run_leaf_agents",
-                    "lib\\engine\\python\\full_parallel_runtime.py::_install_shared_tree_io",
+                    "lib\\engine\\python\\full_parallel_runtime.py::_install_shared_tree_io"
+                ],
+                "children": {}
+            },
+            "root_4_support": {
+                "components": [
                     "lib\\engine\\python\\history_compaction.py::_is_full_read",
+                    "lib\\engine\\python\\search_index.py::main",
                     "lib\\engine\\python\\source_surface.py::_gitmodules_paths",
                     "lib\\engine\\python\\stage_map.py::articles_percent",
                     "lib\\engine\\python\\tree_coverage.py::file_owner"
                 ],
-                "children": {
-                    "engine_python_runtime_model_guard": {
-                        "components": [
-                            "lib\\engine\\python\\channel_breaker.py::ChannelBreaker",
-                            "lib\\engine\\python\\history_compaction.py::_is_full_read"
-                        ],
-                        "children": {}
-                    },
-                    "engine_python_runtime_entry_protocol": {
-                        "components": [
-                            "lib\\engine\\python\\entry.py::_ProtocolOnly",
-                            "lib\\engine\\python\\entry.py::_popen_init_utf8",
-                            "lib\\engine\\python\\entry.py::main",
-                            "lib\\engine\\python\\stage_map.py::articles_percent"
-                        ],
-                        "children": {}
-                    },
-                    "engine_python_runtime_parallel_adapters": {
-                        "components": [
-                            "lib\\engine\\python\\fsoft_runtime.py::run_leaf_agents",
-                            "lib\\engine\\python\\full_parallel_runtime.py::_install_shared_tree_io",
-                            "lib\\engine\\python\\tree_coverage.py::file_owner"
-                        ],
-                        "children": {}
-                    },
-                    "engine_python_runtime_source_surface": {
-                        "components": [
-                            "lib\\engine\\python\\source_surface.py::_gitmodules_paths"
-                        ],
-                        "children": {}
-                    }
-                }
+                "children": {}
             }
         }
     },
-    "engine_validation_and_diagnostics": {
+    "root_5": {
         "path": "",
         "components": [
+            "lib\\engine\\quality-gate.js::gateNativeOutput",
+            "lib\\engine\\quality-gate.js::toQualityIssues",
+            "lib\\engine\\techdocs.js::captureSite",
+            "lib\\engine\\wiki-links.js::isExternalTarget",
+            "lib\\engine\\workspace-snapshot.js::createWorkspaceSnapshot",
+            "lib\\engine\\workspace-snapshot.js::shortSha",
+            "lib\\engine\\workspace-snapshot.js::snapshotExists",
+            "lib\\git-paths.js::decodeGitPath",
+            "lib\\job-logs.js::appendLog",
+            "lib\\job-store.js::normKey",
+            "lib\\search\\analyzer.js::analyzeWorkspace",
+            "lib\\search\\cursor.js::cursorPage",
+            "lib\\search\\rank.js::graphPersonalization",
+            "lib\\search\\refs.js::encodeSearchRef",
+            "lib\\search\\signals.js::createContextSignals",
+            "lib\\search\\store.js::WorkspaceIndex"
+        ],
+        "children": {
+            "root_5_quality_gate": {
+                "components": [
+                    "lib\\engine\\quality-gate.js::gateNativeOutput",
+                    "lib\\engine\\quality-gate.js::toQualityIssues",
+                    "lib\\engine\\techdocs.js::captureSite",
+                    "lib\\engine\\wiki-links.js::isExternalTarget"
+                ],
+                "children": {}
+            },
+            "root_5_runtime_support": {
+                "components": [
+                    "lib\\engine\\workspace-snapshot.js::createWorkspaceSnapshot",
+                    "lib\\engine\\workspace-snapshot.js::shortSha",
+                    "lib\\engine\\workspace-snapshot.js::snapshotExists",
+                    "lib\\git-paths.js::decodeGitPath",
+                    "lib\\job-logs.js::appendLog",
+                    "lib\\job-store.js::normKey"
+                ],
+                "children": {}
+            },
+            "root_5_search": {
+                "components": [
+                    "lib\\search\\analyzer.js::analyzeWorkspace",
+                    "lib\\search\\cursor.js::cursorPage",
+                    "lib\\search\\rank.js::graphPersonalization",
+                    "lib\\search\\refs.js::encodeSearchRef",
+                    "lib\\search\\signals.js::createContextSignals",
+                    "lib\\search\\store.js::WorkspaceIndex"
+                ],
+                "children": {}
+            }
+        }
+    },
+    "root_6": {
+        "path": "",
+        "components": [
+            "lib\\search\\tools.js::defaultWorkspaceOf",
+            "lib\\search\\tools.js::onAbort",
+            "lib\\update-record.js::isTerminalStage",
+            "package.json::package.json",
+            "tools/fsoft-engine/setup-env.sh::setup-env.sh",
+            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\scripts\\run.py::main",
+            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\core\\engine.py::Engine",
+            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\handler.py::Handler",
+            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue",
+            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue.push",
             "tools\\fsoft-engine\\probe-graph-callsites.py::main",
             "tools\\fsoft-engine\\probe-graph-parallel.py::main",
             "tools\\fsoft-engine\\probe-graph-patch.py::main",
@@ -346,17 +305,19 @@
             "tools\\fsoft-engine\\probe-graph-scan-scaling.py::main",
             "tools\\fsoft-engine\\probe-graph-timing.py::main",
             "tools\\fsoft-engine\\probe-no-llm-graph.py::main",
-            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\scripts\\run.py::main",
-            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\core\\engine.py::Engine",
-            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\handler.py::Handler",
-            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue",
-            "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\task.ts::TaskQueue.push",
             "tools\\fsoft-engine\\test-vendored-analyzers.py::main",
             "tools\\fsoft-engine\\verify-vendored-analyzers.py::main"
         ],
         "children": {
-            "fsoft_engine_probes": {
-                "path": "",
+            "root_6_runtime_tools": {
+                "components": [
+                    "lib\\search\\tools.js::defaultWorkspaceOf",
+                    "lib\\search\\tools.js::onAbort",
+                    "lib\\update-record.js::isTerminalStage"
+                ],
+                "children": {}
+            },
+            "root_6_graph_probes": {
                 "components": [
                     "tools\\fsoft-engine\\probe-graph-callsites.py::main",
                     "tools\\fsoft-engine\\probe-graph-parallel.py::main",
@@ -381,9 +342,10 @@
                 ],
                 "children": {}
             },
-            "fsoft_engine_validation": {
-                "path": "",
+            "root_6_analyzer_tests": {
                 "components": [
+                    "package.json::package.json",
+                    "tools/fsoft-engine/setup-env.sh::setup-env.sh",
                     "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\scripts\\run.py::main",
                     "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\core\\engine.py::Engine",
                     "tools\\fsoft-engine\\fixtures\\中文 空格 fixture\\src\\web\\handler.py::Handler",
