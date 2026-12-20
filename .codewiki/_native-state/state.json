@@ -2,18 +2,17 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "f74d4efd39f943b4ee6915f76e2f47b823780ebd",
-    "headCommit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0"
+    "baseCommit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+    "headCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "f74d4efd39f943b4ee6915f76e2f47b823780ebd",
-    "headCommit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+    "baseCommit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+    "headCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
     "committed": [
       "CHANGELOG.md",
-      "index.js",
-      "package.json",
-      "tools/search/test-registration.mjs"
+      "docs/search-index.md",
+      "tools/search/test-ptc-registration.mjs"
     ],
     "staged": [],
     "unstaged": [],
@@ -30,8 +29,8 @@
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 fc939a2 与本次 cw 基线 f74d4ef 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxvx3zw5-1-native（40 个文件）"
+    "持久化基线 f74d4ef 与本次 cw 基线 92bb4b9 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxvxys6x-0-native（40 个文件）"
   ],
-  "updatedAt": "2026-12-20T14:10:18.768Z"
+  "updatedAt": "2026-12-20T14:28:54.039Z"
 }

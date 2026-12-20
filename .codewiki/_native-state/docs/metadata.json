@@ -1,11 +1,11 @@
 {
   "generation_info": {
-    "timestamp": "2026-12-20T14:10:18.169236+00:00",
+    "timestamp": "2026-12-20T14:28:53.484787+00:00",
     "provider": "openai-compatible",
     "main_model": "hy4flash-free",
     "generator_version": "2.0.0",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
-    "commit_id": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+    "commit_id": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
     "language": "中文",
     "layout": "hierarchical"
   },
@@ -67,14 +67,14 @@
     "calls": []
   },
   "last_update": {
-    "run_id": "b66d50dc-a254-45f6-9cc1-ad39b7b11d8e",
-    "started_at": "2026-12-20T22:10:18+0800",
+    "run_id": "e93587df-60d4-478b-9cd9-c23459f34684",
+    "started_at": "2026-12-20T22:28:53+0800",
     "outcome": "no_change",
-    "finished_at": "2026-12-20T22:10:18+0800",
+    "finished_at": "2026-12-20T22:28:53+0800",
     "rung": "3",
     "revision": {
-      "old_commit": "f74d4efd39f943b4ee6915f76e2f47b823780ebd",
-      "new_commit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+      "old_commit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+      "new_commit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
       "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
     },
     "diff_counts": {
@@ -8077,6 +8077,53 @@
       "revision": {
         "old_commit": "f74d4efd39f943b4ee6915f76e2f47b823780ebd",
         "new_commit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+        "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
+      },
+      "diff_counts": {
+        "added": 0,
+        "deleted": 0,
+        "interface": 0,
+        "body": 0,
+        "edge": 0,
+        "renamed": 0
+      },
+      "n_active": 0,
+      "n_adopted": 0,
+      "n_adopted_by_agent": 0,
+      "fallback": {},
+      "n_calls": 0,
+      "usage_total": {
+        "cost_usd": 0.0
+      },
+      "usage": {
+        "schema_version": 2,
+        "scope": "this run only (modules resumed from disk cost nothing)",
+        "currency": "USD",
+        "cost_status": "complete",
+        "incomplete": false,
+        "unknown_usage_calls": 0,
+        "n_calls": 0,
+        "totals": {
+          "cost_usd": 0.0
+        },
+        "by_phase": {},
+        "by_model": {},
+        "unpriced_models": [],
+        "calls": []
+      },
+      "pages_written": [],
+      "pages_removed": [],
+      "wall_seconds": 0.06
+    },
+    {
+      "run_id": "e93587df-60d4-478b-9cd9-c23459f34684",
+      "started_at": "2026-12-20T22:28:53+0800",
+      "outcome": "no_change",
+      "finished_at": "2026-12-20T22:28:53+0800",
+      "rung": "3",
+      "revision": {
+        "old_commit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
+        "new_commit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
         "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
       },
       "diff_counts": {
