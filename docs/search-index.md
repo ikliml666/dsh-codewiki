@@ -17,7 +17,7 @@
 
 - Git 工作区使用 `git ls-files --cached --others --exclude-standard`，非 Git 工作区递归扫描；索引遵守 ignore，并排除第三方 vendor 与 Wiki 产物。
 - 活跃 recursive watcher 标脏并触发增量对账；watcher 不可用时每次查询执行元数据对账。活跃 watcher 的快速路径最多 30 秒做一次全量对账，返回前逐命中复核当前内容 hash。
-- 冷索引有等待预算，exact / auto 超时回退原生 grep；结构查询明确报告未就绪。SQLite 损坏文件先隔离再重建，其它 I/O 错误直接暴露。
+- 冷索引有等待预算，exact / auto 超时回退原生 grep；auto 的结构分析失败时保留 exact 并标 `degraded`，显式结构查询报告未就绪。SQLite 损坏文件先隔离再重建，其它 I/O 错误直接暴露。
 - 游标绑定规范化查询、模式、语料、范围、页大小与索引 revision；修改、重命名、删除或过期引用均返回可识别的 stale 错误。
 - 最近读取与调用图仅重排已经获得的候选，不扩大 exact 的命中资格，也不跨 agent 共享。
 

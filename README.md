@@ -44,7 +44,7 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 
 `codewiki_search` 与 Wiki 编译完全解耦：没有编译过 Wiki 也能搜索代码；缓存只写系统临时目录，不写仓库，也不修改 `vendor/` 或生成状态。首次实际搜索才建索引，启动时已关闭总开关则不会加载搜索模块。详细设计与验收数据见 [本地索引设计与验证](./docs/search-index.md)。
 
-- `auto`：标识符走 FSoft 结构定义与精确检索双路融合，自然语言走 BM25 / 中文 bigram；`exact` 是逐字匹配；`regex` 始终委托 DSH 原生 grep，保留正则与远程主机语义。
+- `auto`：标识符走 FSoft 结构定义与精确检索双路融合，自然语言走 BM25 / 中文 bigram；结构分析不可用时保留 exact 并标 `degraded`。`exact` 是逐字匹配；`regex` 始终委托 DSH 原生 grep，保留正则与远程主机语义。
 - `corpus=code|wiki|both` 默认 `code`。Wiki 语料直接读取现有 `.codewiki/` 与根 `CodeWiki.md`，不会触发编译。
 - `path` 必须留在当前工作区内，`include` 遵循 ripgrep 的正向单 glob 语义。`nextCursor` 绑定查询与索引 revision，分页期间发生变化会明确要求重查。
 - 活跃 watcher 负责增量失效，查询前保留元数据对账，返回前复核当前文件内容；监听不可用时退回每次元数据对账，不把旧命中伪装成最新。

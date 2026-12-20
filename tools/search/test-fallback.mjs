@@ -44,5 +44,7 @@ const remote = JSON.parse(await runtime.search.execute({ query: 'alpha', mode: '
 assert.equal(remote.indexStatus, 'remote-bypass')
 assert.equal(calls.length, 2)
 assert.equal(remote.hits[0].ref, null)
+await runtime.search.execute({ query: 'a.b', mode: 'exact' }, remoteExec)
+assert.equal(calls[2].args.pattern, 'a\\.b')
 await runtime.dispose()
 console.log('ok native and remote grep fallback preserve canonical coverage')
