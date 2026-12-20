@@ -72,6 +72,10 @@ window.__ModuleLoader__.load({
       enabledHint: '停用后 cw 与 codewiki_generate 直接报错。',
       updateReminder: 'wiki 维护提醒',
       updateReminderHint: '改完代码后提醒更新 wiki（仓库根需有 CodeWiki.md）。',
+      searchEnabled: '本地索引搜索',
+      searchEnabledHint: '启用 codewiki_search / codewiki_read；关闭后立即拒绝新调用，并暂停 watcher 后台重建。',
+      searchIndexWaitMs: '结构索引等待（毫秒）',
+      searchIndexWaitMsHint: '默认 5000；精确搜索超时回退原生 grep，结构查询明确报告尚未就绪。',
       autoCommit: '自动提交编译产物',
       autoCommitHint: '由插件在主题分支提交并合并回原分支，只动 .codewiki/ 与 CodeWiki.md。',
       workspaceOnly: '只显示工作区任务',
@@ -311,6 +315,10 @@ window.__ModuleLoader__.load({
       enabledHint: 'When off, cw and codewiki_generate error immediately.',
       updateReminder: 'Wiki update reminder',
       updateReminderHint: 'Reminds the session to update the wiki after code changes (only when the repo root has CodeWiki.md).',
+      searchEnabled: 'Local index search',
+      searchEnabledHint: 'Enables codewiki_search / codewiki_read. Disabling rejects new calls and pauses watcher rebuilds.',
+      searchIndexWaitMs: 'Structural index wait (ms)',
+      searchIndexWaitMsHint: 'Defaults to 5000. Exact search falls back to native grep on timeout; structural modes report not ready.',
       autoCommit: 'Auto-commit compiled wiki',
       autoCommitHint: 'The plugin commits the artifacts on a topic branch and merges them back, touching only .codewiki/ and CodeWiki.md. Falls back to an "artifacts pending" reminder when a branch workflow or the commit is impossible.',
       workspaceOnly: 'Workspace tasks only',
@@ -885,7 +893,7 @@ window.__ModuleLoader__.load({
 
         // 设置页可自动保存的字段表：新增字段必须同时进这里与渲染，否则改了不会落盘。
         const SAVE_KEYS = [
-          'enabled', 'binaryPath', 'maxConcurrency', 'moduleConcurrency',
+          'enabled', 'binaryPath', 'maxConcurrency', 'moduleConcurrency', 'searchEnabled', 'searchIndexWaitMs',
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
           'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'effortByStage',
           'excludePaths',
@@ -1262,6 +1270,24 @@ window.__ModuleLoader__.load({
                     })
                   ),
                   el('div', { 'data-dscw-hint': '' }, t('techdocsHint')),
+                  el('div', { 'data-dscw-toggle': '' },
+                    el('label', null, t('searchEnabled')),
+                    el(Switch, {
+                      checked: draft.searchEnabled !== false,
+                      onChange: (v) => setPath('searchEnabled', v),
+                      label: t('searchEnabled'),
+                    })
+                  ),
+                  el('div', { 'data-dscw-hint': '' }, t('searchEnabledHint')),
+                  el('label', null, t('searchIndexWaitMs')),
+                  el('div', { 'data-dscw-field': '' },
+                    el(Input, {
+                      type: 'number', min: 1, step: 100,
+                      value: String(draft.searchIndexWaitMs ?? 5000),
+                      onChange: (e) => setPath('searchIndexWaitMs', Number(e.target.value)),
+                    }),
+                    el('div', { 'data-dscw-hint': '' }, t('searchIndexWaitMsHint')),
+                  ),
                 ),
               ),
               // 并发与语言：决定同时开多少条请求、同时推进几个仓库、写什么语言的文章。

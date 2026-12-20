@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import { installSearchTools } from '../../index.js'
+
+const registered = new Map()
+const originalRead = {
+  name: 'read',
+  output: { marker: 'original-output' },
+  execute: async args => ({ path: args.file_path, args }),
+  presentResult: () => ({ card: 'read' }),
+}
+const originalGrep = { name: 'grep', execute: async () => ({ matches: [] }) }
+const tools = {
+  get(name) { return name === 'read' ? originalRead : name === 'grep' ? originalGrep : null },
+  register(definition) {
+    assert.equal(registered.has(definition.name), false, `duplicate ${definition.name}`)
+    registered.set(definition.name, definition)
+    return () => registered.delete(definition.name)
+  },
+}
+const agent = {
+  session: { header: { cwd: process.cwd() } },
+  ctx: {
+    inject(names, callback) {
+      if (names.includes('tools')) callback({ tools })
+    },
+  },
+}
+const listeners = new Map()
+let dispose
+const ctx = {
+  inject(names, callback) {
+    if (names.includes('agents')) callback({ agents: { list: () => [agent] } })
+    if (names.includes('workingDirectory')) callback({ workingDirectory: { get: session => session?.header?.cwd } })
+  },
+  on(name, listener) { listeners.set(name, listener) },
+  effect(callback) { dispose = callback() },
+}
+let searchEnabled = true
+await installSearchTools(ctx, { searchEnabled: { get: () => searchEnabled }, nativeEnginePython: 'python' })
+assert.ok(registered.has('codewiki_search'))
+assert.ok(registered.has('codewiki_read'))
+assert.equal(registered.get('codewiki_read').output, originalRead.output)
+assert.deepEqual(registered.get('codewiki_read').presentResult({}, {}), { card: 'read' })
+assert.equal(originalRead.name, 'read')
+assert.equal(originalGrep.name, 'grep')
+agent.session.header.cwd = ''
+await assert.rejects(() => registered.get('codewiki_search').execute({ query: 'a.', mode: 'exact' }, { agent }), /WORKSPACE_UNAVAILABLE/)
+listeners.get('fs/observed')({ displayPath: 'value.js' }, { kind: 'present' }, { agent, name: 'write' })
+listeners.get('fs/observed')({ displayPath: '/remote/value.js' }, { kind: 'present' }, { agent, name: 'read', host: { id: 'ssh:test' } })
+agent.session.header.cwd = process.cwd()
+searchEnabled = false
+await assert.rejects(() => registered.get('codewiki_search').execute({ query: 'alpha' }, { agent }), /SEARCH_DISABLED/)
+await assert.rejects(() => registered.get('codewiki_read').execute({ file_path: 'value.js' }, { agent }), /SEARCH_DISABLED/)
+await dispose()
+assert.equal(registered.size, 0, 'registration disposers must run on unload')
+console.log('ok per-agent registration preserves original read presentation')

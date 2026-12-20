@@ -344,5 +344,19 @@ await check('主「思考程度」与按环节下拉的模型档位集合一致'
   for (const s of selects) assert.deepEqual(s.options, mainOptions, `${s.label} 与主下拉选项不一致：${JSON.stringify(s.options)} vs ${JSON.stringify(mainOptions)}`)
 })
 
+await check('本地搜索开关与等待预算由真实设置组件渲染', async () => {
+  const { runtime, Card } = loadCard({
+    config: { ...baseConfig, searchEnabled: true, searchIndexWaitMs: 7000 },
+    providers: MODELS,
+    effortsByModel: { 'workbuddy/hy4flash-free': [] },
+  })
+  const tree = await settle(runtime, Card)
+  const toggle = findAll(tree, (n) => n.props?.label === 'searchEnabled')[0]
+  assert.ok(toggle, '缺少 searchEnabled 开关')
+  assert.equal(toggle.props.checked, true)
+  const wait = findAll(tree, (n) => n.props?.value === '7000' && n.props?.step === 100)[0]
+  assert.ok(wait, '缺少 searchIndexWaitMs 数字输入')
+})
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exitCode = fail ? 1 : 0
