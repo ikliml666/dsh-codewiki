@@ -26,6 +26,8 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 | `codewiki_generate` | 工具 | 提交制编译：判态 → 提交后台任务立即返回 → 常驻服务按「准备 → 文章 → 校验 → 索引 → 提交」推进。全部模型环节在插件内完成，不派子代理、不占用发起会话的主模型 |
 | `codewiki_update` | 工具 | 日常维护入口：固定 `scope=auto`，调用即返回，不需要等待或轮询 |
 | `codewiki_progress` | 工具 | 只读查进度：stage / 百分比 / 已写 / 失败篇数 / 失败原因，立即返回。可按 `cwd` 或 `jobId` 过滤，都不传则列全部任务。另带 `baselineEligible`（质量门是否许可推进基线）与 `baselineAdvanced`（本轮基线事实上是否已前移） |
+| `codewiki_search` | 工具 | 独立本地代码 / Wiki 索引：`auto` / `exact` / `regex` / `symbol` / `references`；默认 20 条、最多 100 条，返回新鲜度受控的命中与 opaque ref |
+| `codewiki_read` | 工具 | 按搜索 ref 读取原文件，也接受原生 `file_path` / `offset` / `limit`；保留 DSH 原 read 的输出、沙箱、展示与观察事件 |
 | CodeWiki 设置页 | 插件页 UI | 插件管理页里出现 CodeWiki 条目（id `codewiki`），可改编译模型（provider/model 级联下拉，目录来自已注册的模型提供商）与运行选项 |
 
 `codewiki_generate` 的关键行为：
@@ -37,6 +39,16 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 - 编译产物由插件自动提交（`autoCommit`）。编译终态（成功/部分/失败）都不会主动发消息唤醒会话：进度与失败原因在面板和 `codewiki_progress` 里看；只有自动提交失败时，系统提示里会出现一条一次性「产物待提交」提醒。
 - 首次编译确认：仓库尚无 CodeWiki 时（传 `scope=full` 也不会绕过），工具直接调用宿主 `userQuestions` 服务（与 `ask_user_question` 同一套交互卡片）向用户抛出两个选项——「确认」与「不编译（加入排除项）」：选「确认」继续全量编译；选「不编译（加入排除项）」把该仓库经 `configEditor` 写入 `excludePaths`（热生效）并返回 `state=excluded`。只有确认卡片不可用时（无提问服务、无会话/子代理）才降级为结果 notes，指明用户可在侧边栏 CodeWiki 面板点「确认编译」或由有会话的模型再次调用；跳过、提问失败或模型自选 `scope=full` 一律不提交编译。
 - 取消排除：用户明确要求取消某仓库的排除项时传 `unexclude=true`（`codewiki_generate` 与 `codewiki_update` 都接受）；工具先向用户弹出确认卡片（「取消排除并编译」/「仅取消排除」/「保持排除」），用户点选取消排除后才移除覆盖该仓库的排除条目；模型单方面调用、用户跳过或保持排除都不改配置。
+
+## 本地索引检索
+
+`codewiki_search` 与 Wiki 编译完全解耦：没有编译过 Wiki 也能搜索代码；缓存只写系统临时目录，不写仓库，也不修改 `vendor/` 或生成状态。首次实际搜索才建索引，启动时已关闭总开关则不会加载搜索模块。详细设计与验收数据见 [本地索引设计与验证](./docs/search-index.md)。
+
+- `auto`：标识符走 FSoft 结构定义与精确检索双路融合，自然语言走 BM25 / 中文 bigram；`exact` 是逐字匹配；`regex` 始终委托 DSH 原生 grep，保留正则与远程主机语义。
+- `corpus=code|wiki|both` 默认 `code`。Wiki 语料直接读取现有 `.codewiki/` 与根 `CodeWiki.md`，不会触发编译。
+- `path` 必须留在当前工作区内，`include` 遵循 ripgrep 的正向单 glob 语义。`nextCursor` 绑定查询与索引 revision，分页期间发生变化会明确要求重查。
+- 活跃 watcher 负责增量失效，查询前保留元数据对账，返回前复核当前文件内容；监听不可用时退回每次元数据对账，不把旧命中伪装成最新。
+- `semantic` 首版没有上线，显式调用返回 `SEMANTIC_DISABLED`，不会偷偷调用云端嵌入模型。
 
 ## 编译流水线
 
@@ -191,6 +203,12 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 - `serialProjects`：单项目串行，默认开。开启后同一时刻只推进一个仓库，其余进 `queued`。
 - `binaryPath`：cw 可执行路径；留空优先用 PATH 里的 `cw`，找不到再用插件自带 `bin/cw.exe`。
 
+**本地检索**
+
+- `searchEnabled`：本地检索总开关，默认开；关闭后 `codewiki_search` / `codewiki_read` 立即拒绝新调用，watcher 暂停后台重建。启动时已关闭则不会加载任何搜索模块。
+- `searchIndexWaitMs`：首次结构索引等待预算，默认 5000ms；精确 / 自动检索超时回退原生 grep，结构检索明确报尚未就绪。
+- `semanticEnabled`：语义实验预留，默认关；当前即使打开也没有语义后端，不要把显式 `semantic` 当作可用功能。
+
 **产物与提醒**
 
 - `excludePaths`：排除清单（换行 / 分号 / 逗号分隔的绝对路径），命中的目录（含子目录）不编译。面板仓库总览可增删；首次确认卡片里选「不编译（加入排除项）」、以及模型在用户确认后传 `unexclude=true`（`codewiki_generate` / `codewiki_update`），都经宿主 `configEditor` 写同一个配置项并热生效。
@@ -208,6 +226,7 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 - `doctor` 的 `engine.deps.ok` 在真机上恒为 `false`（该字段不带 `pip check` 明细，指纹也刻意不含它）；判定以 `engineLock.status === 'match'` 为准。
 - 上游 rung3 增量语义：**单模块内的方法级新增**通常不触发重写（component id 不在 tracked 集 → `untracked` → 不进 ownership）。要验增量真的改了文章，得用结构性变化（新增 / 删除 / 重命名文件或模块）。
 - `.codewiki/modules/` 的孤儿页清理只在**本轮真的落地**时执行；无变化轮不扫不删。
+- 本地结构检索沿用 FSoft 已支持的 Tree-sitter 语言集合，不接入 LSP，不承诺 FSoft 尚不支持的语言；其覆盖与未解析调用数在结果 `coverage` 中报告。
 
 ## 来源与许可
 
@@ -237,4 +256,4 @@ client.js          插件页设置卡片（浏览器半侧）
 lib/engine/        原生引擎适配层
 ```
 
-改完跑 `node --check index.js client.js`，设置页需重启 dsh 后在插件页实测。首次确认卡片 / 排除清单写入 / 取消排除的行为验证用 `node tools/verify-confirm-ask.mjs`（真实 `bin/cw` + 临时 git 仓库，提问服务与配置编辑器用测试替身）。行为变更与验收记录写在 [CHANGELOG.md](./CHANGELOG.md)。
+改完跑 `node --check index.js client.js`，设置页需重启 dsh 后在插件页实测。首次确认卡片 / 排除清单写入 / 取消排除的行为验证用 `node tools/verify-confirm-ask.mjs`（真实 `bin/cw` + 临时 git 仓库，提问服务与配置编辑器用测试替身）。搜索完整测试使用 `tools/search/run-tests.mjs`；其中真实 DSH 契约测试要求设置 `DSH_CHECKOUT`，并以 `ELECTRON_RUN_AS_NODE=1` 的 DSH Electron Node 运行。行为变更与验收记录写在 [CHANGELOG.md](./CHANGELOG.md)。

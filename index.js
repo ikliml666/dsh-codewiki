@@ -81,6 +81,9 @@ export const Config = z.object({
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
   articleLanguage: z.string().default('中文').volatile().description('wiki 文章书写语言'),
   updateReminder: z.boolean().default(true).volatile().description('会话系统提示注入 CodeWiki 维护提醒（仅当会话仓库根存在 wiki 入口 CodeWiki.md 时出现，收尾时提醒更新 wiki）'),
+  searchEnabled: z.boolean().default(true).volatile().description('运行时索引检索：新增 codewiki_search/codewiki_read，按需索引当前工作区；独立于 Wiki 生成，默认开启'),
+  semanticEnabled: z.boolean().default(false).volatile().description('语义索引（预留）：默认关闭；首版显式 semantic 调用会返回 SEMANTIC_DISABLED，不调用云端或嵌入模型'),
+  searchIndexWaitMs: z.number().default(5000).volatile().description('首次结构索引等待预算（毫秒）：默认 5000；超时后精确/正则回退原生 grep，结构查询明确报 INDEX_NOT_READY'),
   autoCommit: z.boolean().default(true).volatile().description('编译完成后由插件自己在主题分支上提交产物再合并回原分支（只 add .codewiki/ 与 CodeWiki.md，建议 docs(wiki) 前缀；不动其它改动）：会话模型因此无需等待编译完成、也无需提交；非 git 仓库或提交失败时降级为提醒会话模型提交'),
   excludePaths: z.string().default('').volatile().description('排除清单：这些目录（含子目录）不编译 CodeWiki。换行/分号/逗号分隔绝对路径'),
   autoUpdate: z.boolean().default(false).volatile().description('自动更新：定时扫描已编译过的工作区，检测到变更自动提交增量编译（scope=auto）'),
@@ -232,6 +235,9 @@ export function liveConfig(config) {
     nativeEnginePython: String(val(c.nativeEnginePython) ?? '').trim(),
     nativeEngineEntry: String(val(c.nativeEngineEntry) ?? '').trim(),
     nativeEngineTimeoutMs: Number(val(c.nativeEngineTimeoutMs)) || 0,
+    searchEnabled: val(c.searchEnabled) === true,
+    semanticEnabled: val(c.semanticEnabled) === true,
+    searchIndexWaitMs: Math.max(1, Number(val(c.searchIndexWaitMs)) || 5000),
     // TechDocs 站点导出：缺省关闭（附加产物，不是每轮都需要）
     techdocs: val(c.techdocs) === true,
     // 增量档位与阈值：原样透出（空串=用上游默认）。合法性在提交时由
@@ -3228,6 +3234,68 @@ function reminderText(cwd) {
   ].join('\n')
 }
 
+export async function installSearchTools(ctx, config) {
+  if (typeof ctx.on !== 'function' || val(config?.searchEnabled) !== true) return
+  const [{ createSearchTools }, { createContextSignals }] = await Promise.all([
+    import('./lib/search/tools.js'),
+    import('./lib/search/signals.js'),
+  ])
+  const seen = new WeakSet()
+  const runtimes = new Set()
+  const indexes = new Map()
+  const contextSignals = createContextSignals()
+  let workingDirectory = null
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['workingDirectory'], (rc) => { workingDirectory = rc?.workingDirectory ?? rc ?? null })
+  }
+  const workspaceOf = (exec) => {
+    const session = exec.agent?.session
+    return workingDirectory?.get?.(session) || session?.header?.cwd || ''
+  }
+  const install = (agent) => {
+    if (!agent || seen.has(agent)) return
+    seen.add(agent)
+    agent.ctx?.inject?.(['tools'], (rc) => {
+      const registry = rc?.tools ?? rc
+      if (typeof registry?.get !== 'function' || typeof registry?.register !== 'function') return
+      const originalRead = registry.get('read')
+      const originalGrep = registry.get('grep')
+      if (!originalRead || !originalGrep) return
+      const runtime = createSearchTools({
+        config: rc?.config ?? config,
+        originalRead,
+        originalGrep,
+        contextSignals,
+        workspaceOf,
+        indexes,
+        closeIndexes: false,
+      })
+      runtimes.add(runtime)
+      registry.register(runtime.search)
+      registry.register(runtime.read)
+    })
+  }
+  ctx.on('fs/observed', (target, _info, exec) => {
+    if (!exec?.agent || !target?.displayPath) return
+    contextSignals.record(exec.agent, workspaceOf(exec), target.displayPath)
+  })
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['agents'], (rc) => {
+      const agents = rc?.agents ?? rc
+      if (typeof agents?.list !== 'function') return
+      for (const agent of agents.list()) install(agent)
+    })
+  }
+  ctx.on('agent/created', ({ agent } = {}) => { install(agent) })
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => async () => {
+      for (const runtime of runtimes) await runtime.dispose()
+      for (const index of indexes.values()) index.close()
+      indexes.clear()
+    })
+  }
+}
+
 function installUpdateReminder(ctx, config) {
   if (typeof ctx.on !== 'function') return
   const seen = new WeakSet()
@@ -3460,5 +3528,6 @@ export function apply(ctx, config) {
   // 面板的编译入口只由用户按按钮触发——按下就是确认。带 confirmed 进去，
   // 否则「仓库里还没有 CodeWiki」的首次编译会被自己的确认闸门拦住。
   installWebServer(ctx, service, { config, schedState, compile: (args, exec) => generateDef.execute({ ...args, confirmed: true }, exec) })
+  void installSearchTools(ctx, config).catch(error => ctx.logger.error('codewiki 搜索工具注册失败：', error))
   installUpdateReminder(ctx, config)
 }
