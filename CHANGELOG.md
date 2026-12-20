@@ -4,6 +4,10 @@
 
 ### Fixed
 
+**修复搜索工具在真实 Cordis 4.2.1 作用域下仍未注册的问题。**
+
+- `agent.ctx.inject(['tools'], rc)` 回调里读取了 `rc.config`，但 `config` 不是声明的注入服务，运行中的 Cordis 直接抛出 `cannot get property "config" without inject`，回调中断导致两个工具都没有注册。现在直接使用插件自己的 `config`；注册测试的 mock 作用域也改为严格 Proxy，读取未声明属性会抛错，并补充与运行版 0.3.0-rc.4 Cordis/ToolsService 的真实最小复现验证。
+
 **PTC 根注册表下 `codewiki_search` / `codewiki_read` 现在可以正常注册。**
 
 - PTC 根注册表的 `tools.get('read'/'grep')` 只返回 `run_code`，原实现取不到原始工具定义后静默提前返回，导致重启后会话里没有两个搜索工具。现在优先从 `tools.get(name, agent)` 获取，拿不到时回退 `tools.visible(agent)` 读取该作用域真实可见的定义。

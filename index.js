@@ -3275,7 +3275,7 @@ export async function installSearchTools(ctx, config) {
       const originalGrep = resolveVisible('grep')
       if (!originalRead || !originalGrep) return
       const runtime = createSearchTools({
-        config: rc?.config ?? config,
+        config,
         originalRead,
         originalGrep,
         contextSignals,

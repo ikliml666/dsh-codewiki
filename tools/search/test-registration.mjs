@@ -27,7 +27,15 @@ const agent = {
   session: { header: { cwd: process.cwd() } },
   ctx: {
     inject(names, callback) {
-      if (names.includes('tools')) callback({ tools })
+      if (!names.includes('tools')) return
+      // 与运行中的 Cordis 一致：读取未 inject 的服务属性会直接抛错。
+      const scoped = new Proxy({ tools }, {
+        get(target, prop) {
+          if (prop in target) return target[prop]
+          throw new Error(`cannot get property "${String(prop)}" without inject`)
+        },
+      })
+      callback(scoped)
     },
   },
 }
