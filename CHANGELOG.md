@@ -9,8 +9,8 @@
 - 首次搜索按需建立 SQLite FTS5 trigram + unicode61 索引；复用固定版本 FSoft 的 `AnalysisService` 生成符号与调用行，不调用生成入口、不写 `.codewiki/`。`auto` 对标识符执行结构/精确双路 RRF，自然语言使用 BM25 与中文 bigram；`regex` 和远程调用保留 DSH 原生 grep 语义。
 - 统一有界 hits、分页游标、`path` / `include` 范围、`code` / `wiki` / `both` 语料、当前会话最近读取提升与调用图 PageRank。`codewiki_read` 保留原 read 的 canonical 输出、展示、执行主机和 `fs/observed`，引用带当前 revision / 文件 hash，新鲜度失配直接拒绝。
 - 新增设置页总开关与等待预算；基础检索默认开，语义检索默认关。搜索在启动时关闭不会加载搜索模块，运行中关闭会拒绝新调用并暂停 watcher 后台重建。
-- 真实验证：18 个搜索测试文件全绿，包含真实 DSH grep / read 定义和随包 ripgrep；修复了 lossless JSON 缺省参数与 1-based read offset 两处契约偏差。损坏 SQLite 隔离重建、冷启动回退、分页失效、远程回退、Git ignore、中文、生成模块零加载均有回归。
-- 性能：本仓暖态 p50 原生 31.76ms → 索引 15.14ms（2.10×），p95 37.49ms → 23.08ms；FSoft 多语言仓同源码范围 p50 29.84ms → 15.46ms（1.93×），p95 38.01ms → 19.14ms；20,000 文件合成树 p50 549.46ms → 15.83ms（34.71×），p95 582.04ms → 19.62ms。三组 exact 均与原生集合一致。补充 ripgrep 真实仓（Rust/Python）：p50 27.02ms → 15.47ms（1.75×），p95 30.51ms → 20.35ms。
+- 真实验证：19 个搜索测试文件全绿，包含真实 DSH grep / read 定义和随包 ripgrep；修复了 lossless JSON 缺省参数与 1-based read offset 两处契约偏差。损坏 SQLite 隔离重建、冷启动回退、分页失效、远程回退、Git ignore、中文、生成模块零加载均有回归。
+- 性能：本仓暖态 p50 原生 31.24ms → 索引 15.30ms（2.04×），p95 35.01ms → 17.68ms；FSoft 多语言仓同源码范围 p50 28.28ms → 15.75ms（1.79×），p95 33.14ms → 24.31ms；ripgrep 真实仓 p50 25.79ms → 15.64ms（1.65×），p95 28.88ms → 19.66ms；20,000 文件合成树 p50 513.39ms → 15.50ms（33.12×），p95 527.87ms → 20.07ms。三组 exact 均与原生集合一致。
 - 任务级：24 个由原生声明行独立定位的真实任务重复 3 轮，共 72 次测量，Recall@10 = 100%，全部找到目标，工具调用中位数 3 → 2，降低 33.3%。生成依赖图、模块树与状态文件 SHA-256 均与改动前一致。详见 `docs/search-index.md`。
 
 **首次编译确认改用 DSH 原生提问卡片，并支持在用户确认下取消排除项。**

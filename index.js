@@ -3235,7 +3235,7 @@ function reminderText(cwd) {
 }
 
 export async function installSearchTools(ctx, config) {
-  if (typeof ctx.on !== 'function' || val(config?.searchEnabled) !== true) return
+  if (typeof ctx.on !== 'function' || val(config?.searchEnabled) === false) return
   const [{ createSearchTools }, { createContextSignals }] = await Promise.all([
     import('./lib/search/tools.js'),
     import('./lib/search/signals.js'),
@@ -3282,7 +3282,10 @@ export async function installSearchTools(ctx, config) {
   }
   ctx.on('fs/observed', (target, info, exec) => {
     if (exec?.host || exec?.name !== 'read' || info?.kind !== 'present' || !exec.agent || !target?.displayPath) return
-    contextSignals.record(exec.agent, workspaceOf(exec), target.displayPath)
+    const session = exec.agent.session
+    const cwd = workingDirectory?.get?.(session) || session?.header?.cwd || ''
+    if (!cwd) return
+    contextSignals.record(exec.agent, cwd, target.displayPath)
   })
   if (typeof ctx.inject === 'function') {
     ctx.inject(['agents'], (rc) => {

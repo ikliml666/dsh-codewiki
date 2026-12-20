@@ -19,7 +19,12 @@ try {
 } finally {
   for (const entry of fs.readdirSync(os.tmpdir())) {
     if (!entry.startsWith('cw-search-') || before.has(entry)) continue
-    fs.rmSync(path.join(os.tmpdir(), entry), { recursive: true, force: true })
+    const target = path.join(os.tmpdir(), entry)
+    // Windows 上 Electron 的 fs.rmSync 可能被目录句柄卡住；cmd rd 在同一目录上可立即释放。
+    const result = process.platform === 'win32'
+      ? spawnSync('cmd', ['/d', '/c', 'rd', '/s', '/q', target], { stdio: 'inherit', windowsHide: true })
+      : spawnSync(process.execPath, ['-e', "require('node:fs').rmSync(process.argv[1], { recursive: true, force: true })", target], { stdio: 'inherit', windowsHide: true })
+    assert.equal(result.status, 0, `cleanup failed for ${target}`)
   }
 }
 console.log(`ok ${scripts.length} search test files`)

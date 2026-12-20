@@ -57,8 +57,9 @@ dsh.applyGrepTool(ctx, {
   rawOutputMaxBytes: 20000000, graceMs: 3000, stderrMaxBytes: 65536, timeoutMs: 30000,
 })
 const python = process.platform === 'win32' ? path.resolve('.probe-fsoft/venv/Scripts/python.exe') : path.resolve('.probe-fsoft/venv/bin/python')
+const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-search-bench-cache-'))
 const runtime = createSearchTools({
-  cacheRoot: path.join(os.tmpdir(), 'cw-search-bench-cache'),
+  cacheRoot,
   config: { searchEnabled: true, nativeEnginePython: python, searchIndexWaitMs: 120000 },
   originalRead: { execute: async args => args },
   originalGrep,
@@ -120,5 +121,9 @@ console.log(JSON.stringify({
   exactHits: indexed.hits.length,
 }, null, 2))
 await runtime.dispose()
+for (const dir of [cacheRoot, scale > 0 ? path.dirname(repo) : null].filter(Boolean)) {
+  if (process.platform === 'win32') spawnSync('cmd', ['/d', '/c', 'rd', '/s', '/q', dir], { windowsHide: true })
+  else fs.rmSync(dir, { recursive: true, force: true })
+}
 assert.ok(p50Speedup >= 1.5, `p50 speedup ${p50Speedup}`)
 assert.ok(p95Regression <= 0.1, `p95 regression ${p95Regression}`)

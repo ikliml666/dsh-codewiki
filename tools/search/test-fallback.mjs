@@ -42,6 +42,8 @@ assert.equal(read.offset, 2)
 const remoteExec = { ...exec, host: { id: 'ssh:test', cwd: '/remote/repo' } }
 const remote = JSON.parse(await runtime.search.execute({ query: 'alpha', mode: 'exact' }, remoteExec))
 assert.equal(remote.indexStatus, 'remote-bypass')
+await assert.rejects(() => runtime.search.execute({ query: 'alpha', mode: 'semantic' }, remoteExec), /SEMANTIC_DISABLED/)
+await assert.rejects(() => runtime.search.execute({ query: 'alpha', mode: 'semantic' }, exec), /SEMANTIC_DISABLED\b[\s\S]*$/)
 assert.equal(calls.length, 2)
 assert.equal(remote.hits[0].ref, null)
 await runtime.search.execute({ query: 'a.b', mode: 'exact' }, remoteExec)

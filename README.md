@@ -44,6 +44,8 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 
 `codewiki_search` 与 Wiki 编译完全解耦：没有编译过 Wiki 也能搜索代码；缓存只写系统临时目录，不写仓库，也不修改 `vendor/` 或生成状态。首次实际搜索才建索引，启动时已关闭总开关则不会加载搜索模块。详细设计与验收数据见 [本地索引设计与验证](./docs/search-index.md)。
 
+代码语料由随包 `@vscode/ripgrep` 的 `rg --files` 枚举，与 DSH 原生 grep 遵守同一套 `.gitignore` / `.ignore` / `.rgignore` 与隐藏文件规则；显式指向隐藏文件/目录、被忽略目录或单个文件时直接交给原生 grep。单文件超过 16MiB 会标记截断并使精确/自动查询回退原生 grep，不会返回截断集合。
+
 - `auto`：标识符走 FSoft 结构定义与精确检索双路融合，自然语言走 BM25 / 中文 bigram；结构分析不可用时保留 exact 并标 `degraded`。`exact` 是逐字匹配；`regex` 始终委托 DSH 原生 grep，保留正则与远程主机语义。
 - `corpus=code|wiki|both` 默认 `code`。Wiki 语料直接读取现有 `.codewiki/` 与根 `CodeWiki.md`，不会触发编译。
 - `path` 必须留在当前工作区内，`include` 遵循 ripgrep 的正向单 glob 语义。`nextCursor` 绑定查询与索引 revision，分页期间发生变化会明确要求重查。
@@ -178,7 +180,7 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 
 ### 依赖解析
 
-运行时 import 只有三个 `@deepseek-ai` 包：`schemastery`（Config）、`dsh-llm`（模型桥）、`dsh-client-ui-primitives`（客户端半侧）。工具、子代理、`systemPrompt`、`webServer`、`agents`、`llm` 全部走注入服务，不 import 宿主实现包。
+运行时 import 的 `@deepseek-ai` 包只有三个：`schemastery`（Config）、`dsh-llm`（模型桥）、`dsh-client-ui-primitives`（客户端半侧）；另有 `@vscode/ripgrep` 用于与原生搜索一致的源码文件枚举。工具、子代理、`systemPrompt`、`webServer`、`agents`、`llm` 全部走注入服务，不 import 宿主实现包。
 
 `engines`：`node >=24.9.0`、`dsh >=0.2.0-rc.0`。`engines.dsh` 刻意不写上界——写死上界会让插件在新宿主的 bundle 层被整条跳过。
 
