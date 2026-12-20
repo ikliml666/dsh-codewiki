@@ -17,6 +17,7 @@ try {
   fs.promises.open = async (...args) => {
     const handle = await originalOpen(...args)
     return {
+      stat: () => handle.stat(),
       read(buffer, offset, length, position) {
         return handle.read(buffer, offset, Math.min(length, 7), position)
       },
@@ -33,6 +34,7 @@ const started = new Promise(resolve => { readStarted = resolve })
 fs.promises.open = async (...args) => {
   const handle = await originalOpen(...args)
   return {
+    stat: () => handle.stat(),
     async read(...args) {
       readStarted()
       await new Promise(resolve => setTimeout(resolve, 30))
