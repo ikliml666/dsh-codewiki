@@ -59,7 +59,7 @@ graph LR
   A --> K["package.json 与 cordis.patch.yml"]
 ```
 
-- 工具注册入口位于 [index.js](../index.js.md) 的 `installSearchTools`：它从宿主注入 `workingDirectory`、`tools`、`agents`，捕获原始 `read` / `grep`，并把共享的 `indexes` 与 `contextSignals` 传给 `createSearchTools`。
+- 工具注册入口位于 [index.js](../index.js.md) 的 `installSearchTools`：它从宿主注入 `workingDirectory`、`tools`、`agents`，解析原始 `read` / `grep`（先按 agent 直接 `get`，取不到时再从 SDK 可见层 `registry.visible(agent)` 读取，因为 PTC root 的 `get()` 只返回 `run_code`），并把共享的 `indexes` 与 `contextSignals` 传给 `createSearchTools`。
 - 索引、引用、排序、游标和上下文信号的实现位于 [root_5](../root_5.md)。
 - Python 分析器由 `analyzeWorkspace` 启动，实际入口和原生运行时见 [root_4_entry](../root_4/root_4_entry.md)、[root_4_runtime](../root_4/root_4_runtime.md)。
 - 本包以 bundle 形态装载，`package.json` 声明 `exports`、`engines` 与 `dsh.bundle.patch`；配置合并规则见 [cordis.patch.yml](../cordis.patch.yml.md)，清单见 [root_6](../root_6.md)。Node 要求 `>=24.9.0`，DSH 要求 `>=0.2.0-rc.0`，依赖 `@deepseek-ai/schemastery` 与 `@vscode/ripgrep`。
@@ -105,7 +105,7 @@ graph LR
 | `limit` | `integer`，1–100 | 单页命中数，默认 20 |
 | `cursor` | `string` | 游标；签名或 revision 不匹配时拒绝复用 |
 
-工具声明 `host: 'bound'`，`isConcurrencySafe()` 返回 `true`，并通过 `originalGrep.resolveHost` 透传远程解析能力。
+工具声明 `host: 'bound'`，`isConcurrencySafe()` 返回 `true`，并通过 `originalGrep.resolveHost` 透传远程解析能力。此外还声明输出契约：`output.schema` 为 `{ type: 'string' }`，`render` 把返回的 JSON 字符串包装为 `[{ type: 'text', text: String(value) }]` 文本内容块，供 DSH 宿主展示。
 
 ### 3.3 搜索路由决策
 

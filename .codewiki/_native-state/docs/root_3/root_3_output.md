@@ -88,7 +88,7 @@ flowchart LR
 
 ### `relativeLinks(text)`
 
-收集页面正文里的相对 markdown 链接目标，跳过外链、锚点与图片 data URI。关键点是先调用 [`article-contract.js`](../root.md) 的 `stripCode` 做**等长替换**，把代码块与行内代码中的 `[文字](x.md)` 语法示例排除——本仓库自己的文章就在讲链接形态，真机 job 曾因此把示例判成死链、整轮从 done 掉成 partial。等长替换保证匹配偏移仍与原文一一对应。
+收集页面正文里的相对 markdown 链接目标，跳过外链、锚点与图片 data URI。关键点是先调用 [`article-contract.js`](../root.md) 的 `stripCode` 做**等长替换**，把代码块与行内代码中的 markdown 链接语法示例（链接到 `x.md` 的写法）排除——本仓库自己的文章就在讲链接形态，真机 job 曾因此把示例判成死链、整轮从 done 掉成 partial。等长替换保证匹配偏移仍与原文一一对应。
 
 ### `buildWritePlan({ docsDir, componentFiles, overviewName, repoRoot })`
 

@@ -3,12 +3,12 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "fc939a223a71d50441f374cacca1a9edc59537e8",
-    "headCommit": "b053737b5da3f60ffee3234abafd070288266ce0"
+    "headCommit": "f74d4efd39f943b4ee6915f76e2f47b823780ebd"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "fc939a223a71d50441f374cacca1a9edc59537e8",
-    "headCommit": "b053737b5da3f60ffee3234abafd070288266ce0",
+    "headCommit": "f74d4efd39f943b4ee6915f76e2f47b823780ebd",
     "committed": [
       "CHANGELOG.md",
       "README.md",
@@ -60,17 +60,15 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "full_fallback",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 4b05f65 与本次 cw 基线 fc939a2 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxvpan5x-1-native（39 个文件）",
-    "root/root_engine_client.md：校对改写 1 处失效链接（剩余 0 处）",
-    "root_2.md：校对改写 1 处失效链接（剩余 0 处）",
+    "清理 1 个不属于当前模块树的旧页（root_6/root_6_engine_env.md）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxvttagz-0-native（40 个文件）",
     "root_5/root_5_search.md：校对改写 1 处失效链接（剩余 0 处）",
-    "root_6/root_6_analyzer_tests.md：校对改写 2 处失效链接（剩余 0 处）",
-    "语义校对改写了 4 篇（root/root_engine_client.md、root_2.md、root_5/root_5_search.md、root_6/root_6_analyzer_tests.md），改后重新判门"
+    "root_6.md：校对改写 1 处失效链接（剩余 0 处）",
+    "语义校对改写了 2 篇（root_5/root_5_search.md、root_6.md），改后重新判门"
   ],
-  "updatedAt": "2026-12-20T11:09:17.034Z"
+  "updatedAt": "2026-12-20T12:42:02.874Z"
 }

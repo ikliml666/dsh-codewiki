@@ -116,7 +116,7 @@ flowchart TB
 
 `package.json` 是插件的身份与打包清单，关键事实：
 
-- 包名 `@ikliml666/dsh-codewiki`，版本 `0.21.0`，`type: module`，主入口 `index.js`，导出 `.` 与 `./client`。
+- 包名 `@ikliml666/dsh-codewiki`，版本 `0.21.1`，`type: module`，主入口 `index.js`，导出 `.` 与 `./client`。
 - 运行时依赖仅 `@deepseek-ai/schemastery` 与 `@vscode/ripgrep`；引擎侧 Python 依赖不在 npm 依赖树内，由 setup-env.sh 单独 provisioning。
 - `engines` 要求 `node >= 24.9.0`、`dsh >= 0.2.0-rc.0`。
 - `files` 明确把 `tools/fsoft-engine/setup-env.sh`、约束与锁文件纳入发布，但**不**把 fixture、探针脚本或 `bin/cw` 之外的工具脚本打进包——这些是开发/验收资产。

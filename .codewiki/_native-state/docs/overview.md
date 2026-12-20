@@ -79,6 +79,6 @@ sequenceDiagram
 
 ## 构建、运行与配置
 
-项目以 npm 包形态交付，`package.json` 定义插件身份、版本 `0.21.0`、入口 `index.js`、`./client`、`files` 与 `dsh.bundle.patch`；运行要求为 `node >= 24.9.0`、`dsh >= 0.2.0-rc.0`。推荐部署方式是让 profile 通过 bundle 依赖加载插件，在 profile 的 `package.json` 中增加依赖与 `dsh.profile.bundles`，执行 `pnpm install` 后重启 dsh；本地调试可使用 `file:///` 直挂 `index.js`。配置由 [cordis.patch.yml.md](cordis.patch.yml.md) 注册为 id `codewiki`，同 id 覆盖条目按整对象替换，未写键回落到默认配置。
+项目以 npm 包形态交付，`package.json` 定义插件身份、版本 `0.21.1`、入口 `index.js`、`./client`、`files` 与 `dsh.bundle.patch`；运行要求为 `node >= 24.9.0`、`dsh >= 0.2.0-rc.0`。推荐部署方式是让 profile 通过 bundle 依赖加载插件，在 profile 的 `package.json` 中增加依赖与 `dsh.profile.bundles`，执行 `pnpm install` 后重启 dsh；本地调试可使用 `file:///` 直挂 `index.js`。配置由 [cordis.patch.yml.md](cordis.patch.yml.md) 注册为 id `codewiki`，同 id 覆盖条目按整对象替换，未写键回落到默认配置。
 
 原生引擎环境由 `tools/fsoft-engine/setup-env.sh` 构造独立 venv，按冻结清单安装依赖，执行 `pip check`、预下载 grammar 并做 import 冒烟；图探针与分析器回归脚本属于开发验收资产，不打入发布包。包清单、环境脚本、探针和测试的详细说明见 [root_6.md](root_6.md)。

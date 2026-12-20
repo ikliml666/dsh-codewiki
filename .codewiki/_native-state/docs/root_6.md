@@ -49,7 +49,7 @@ flowchart TB
 | 子模块 | 覆盖文件 | 主题 | 文档 |
 | --- | --- | --- | --- |
 | 运行时工具 | `lib/search/tools.js`、`lib/update-record.js` | 搜索/读取工具、终态裁决 | [root_6_runtime_tools.md](root_6/root_6_runtime_tools.md) |
-| 引擎环境 | `tools/fsoft-engine/setup-env.sh`、fixtures 仓库 | 隔离 venv、中文空格路径 fixture | [root_6_engine_env.md](root_6/root_6_engine_env.md) |
+| 引擎环境 | `tools/fsoft-engine/setup-env.sh`、fixtures 仓库 | 隔离 venv、中文空格路径 fixture | root_6_engine_env.md |
 | 图探针 | `probe-graph-*.py`、`probe-no-llm-graph.py` | 依赖图正确性、性能与调用点比对 | [root_6_graph_probes.md](root_6/root_6_graph_probes.md) |
 | 分析器回归 | `test-vendored-analyzers.py`、`verify-vendored-analyzers.py` | vendor 分析器语义等价与变异验证 | [root_6_analyzer_tests.md](root_6/root_6_analyzer_tests.md) |
 
@@ -67,7 +67,7 @@ flowchart TB
 
 ### 引擎环境（root_6_engine_env）
 
-`tools/fsoft-engine/setup-env.sh` 在插件仓库**之外**构造可信的 Python venv：因上游依赖树约束互相冲突，脚本直接以 `--no-deps` 按冻结快照落盘，再用 `pip check` 与 import 冒烟兜底，并预下载 tree-sitter grammar。`fixtures/中文 空格 fixture/` 是一个刻意含中文与空格路径的小仓库，用于验证 artifact 采集、依赖边构建与 TS/JS 分析器在非 ASCII 路径下的行为。详见 [root_6_engine_env.md](root_6/root_6_engine_env.md)。
+`tools/fsoft-engine/setup-env.sh` 在插件仓库**之外**构造可信的 Python venv：因上游依赖树约束互相冲突，脚本直接以 `--no-deps` 按冻结快照落盘，再用 `pip check` 与 import 冒烟兜底，并预下载 tree-sitter grammar。`fixtures/中文 空格 fixture/` 是一个刻意含中文与空格路径的小仓库，用于验证 artifact 采集、依赖边构建与 TS/JS 分析器在非 ASCII 路径下的行为。详见 root_6_engine_env.md。
 
 ### 图探针（root_6_graph_probes）
 
@@ -92,8 +92,8 @@ flowchart TB
 
 `package.json` 是插件的身份与打包清单，关键事实：
 
-- 包名 `@ikliml666/dsh-codewiki`，版本 `0.21.0`，`type: module`，主入口 `index.js`，导出 `.` 与 `./client`。
-- 运行时依赖仅 `@deepseek-ai/schemastery` 与 `@vscode/ripgrep`；引擎侧 Python 依赖不在 npm 依赖树内，由 [setup-env.sh](root_6/root_6_engine_env.md) 单独 provisioning。
+- 包名 `@ikliml666/dsh-codewiki`，版本 `0.21.1`，`type: module`，主入口 `index.js`，导出 `.` 与 `./client`。
+- 运行时依赖仅 `@deepseek-ai/schemastery` 与 `@vscode/ripgrep`；引擎侧 Python 依赖不在 npm 依赖树内，由 setup-env.sh 单独 provisioning。
 - `engines` 要求 `node >= 24.9.0`、`dsh >= 0.2.0-rc.0`。
 - `files` 明确把 `tools/fsoft-engine/setup-env.sh`、约束与锁文件纳入发布，但**不**把 fixture、探针脚本或 `bin/cw` 之外的工具脚本打进包——这些是开发/验收资产。
 - `dsh.bundle.patch` 指向 `./cordis.patch.yml`，安装与配置方式见 [cordis.patch.yml.md](cordis.patch.yml.md)；客户端装配见 [client.js.md](client.js.md)。

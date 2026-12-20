@@ -368,7 +368,7 @@ sequenceDiagram
 运行时环境的关键约束：
 
 - 项目声明 Node `>= 24.9.0`、DSH `>= 0.2.0-rc.0`，并依赖 `@vscode/ripgrep`。
-- Python 分析器需要本机 Python 3.10+ 与闭合依赖；环境脚本见 [root_6_engine_env](../root_6/root_6_engine_env.md)。
+- Python 分析器需要本机 Python 3.10+ 与闭合依赖；环境脚本见 root_6_engine_env。
 - `CODEWIKI_NO_KEYRING=1` 禁止分析器访问本机凭证库，符合引擎侧“不读凭证库”的红线。
 - 搜索工具如何传入 `python`、如何处理索引超时/截断/不覆盖 scope，见 [root_6_runtime_tools](../root_6/root_6_runtime_tools.md)。
 
