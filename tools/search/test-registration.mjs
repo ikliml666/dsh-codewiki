@@ -4,17 +4,23 @@ import { installSearchTools } from '../../index.js'
 const registered = new Map()
 const originalRead = {
   name: 'read',
-  output: { marker: 'original-output' },
+  output: { marker: 'original-output', schema: { type: 'object' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
   execute: async args => ({ path: args.file_path, args }),
   presentResult: () => ({ card: 'read' }),
 }
 const originalGrep = { name: 'grep', execute: async () => ({ matches: [] }) }
+const visibleTools = new Map([['read', originalRead], ['grep', originalGrep]])
 const tools = {
-  get(name) { return name === 'read' ? originalRead : name === 'grep' ? originalGrep : null },
+  // 模拟 PTC 根：模型直接可见的只有 run_code，其余工具通过 visible(scope) 提供真实定义。
+  get(name) { return name === 'run_code' ? { name: 'run_code' } : undefined },
+  visible() { return new Map(visibleTools) },
   register(definition) {
     assert.equal(registered.has(definition.name), false, `duplicate ${definition.name}`)
+    assert.ok(definition.output && typeof definition.output.render === 'function', `${definition.name} 缺少 output.render`)
+    assert.equal(typeof definition.output.schema, 'object', `${definition.name} 缺少 output.schema`)
     registered.set(definition.name, definition)
-    return () => registered.delete(definition.name)
+    visibleTools.set(definition.name, definition)
+    return () => { registered.delete(definition.name); visibleTools.delete(definition.name) }
   },
 }
 const agent = {
