@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- 新增 `tools/search/test-ptc-registration.mjs`：直接加载运行版 DSH 的 Cordis、ToolsService、SystemPrompt、PtcToolRegistry 与 dsh-scope，用真实 agent 作用域建立 PTC 根，验证已有 agent（`agents.list()`）与插件加载后新建 agent（`agent/created`）两条路径都会把 `codewiki_search` / `codewiki_read` 绑定进 PTC SDK，且 `codewiki_read` 保留原始 `read` 的 `output` 与 `presentResult`；卸载后两个 agent 的 `codewiki_*` 绑定都被清理。
+- 红验：临时去掉 `tools.visible(agent)` 回退或改回读取未注入的 `rc.config`，该测试都在 3 秒等待后断言失败（exit 1）；恢复后通过。
+
 **修复搜索工具在真实 Cordis 4.2.1 作用域下仍未注册的问题。**
 
 - `agent.ctx.inject(['tools'], rc)` 回调里读取了 `rc.config`，但 `config` 不是声明的注入服务，运行中的 Cordis 直接抛出 `cannot get property "config" without inject`，回调中断导致两个工具都没有注册。现在直接使用插件自己的 `config`；注册测试的 mock 作用域也改为严格 Proxy，读取未声明属性会抛错，并补充与运行版 0.3.0-rc.4 Cordis/ToolsService 的真实最小复现验证。
