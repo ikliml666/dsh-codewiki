@@ -78,4 +78,39 @@ fs.writeSync(bigFd, Buffer.from('Y'), 0, 1, MAX_FILE_BYTES + 10)
 fs.closeSync(bigFd)
 await assert.rejects(bigRuntime.read.execute({ ref: bigResult.hits[0].ref }, { ...exec, agent: { session: { header: { cwd: bigRepo } } } }), /STALE_SEARCH_RESULT/)
 await bigRuntime.dispose()
-console.log('ok aborted before analyze cursor revision ref clamp oversized fallback')
+
+// corpus=both 时 wiki 索引存在超大文件也要回退原生，避免漏掉 16MiB 之后的命中。
+const wikiBigRepo = path.join(tmp, 'wiki-big')
+fs.mkdirSync(path.join(wikiBigRepo, '.codewiki', 'modules'), { recursive: true })
+fs.writeFileSync(path.join(wikiBigRepo, '.codewiki', 'modules', 'huge.md'), 'x'.repeat(MAX_FILE_BYTES + 32) + '\nbigWikiToken\n')
+let wikiGrepCalls = 0
+const wikiBigRuntime = createSearchTools({
+  cacheRoot: path.join(tmp, 'cache-d'),
+  config: { searchEnabled: true },
+  originalRead: { execute: async args => args },
+  originalGrep: { execute: async () => { wikiGrepCalls += 1; return { matches: [] } } },
+})
+const wikiBigExec = { ...exec, agent: { session: { header: { cwd: wikiBigRepo } } } }
+const bothBig = JSON.parse(await wikiBigRuntime.search.execute({ query: 'bigWikiToken', mode: 'exact', corpus: 'both' }, wikiBigExec))
+assert.equal(wikiGrepCalls, 2, 'both fallback greps root and .codewiki')
+assert.equal(bothBig.indexStatus, 'fallback')
+await wikiBigRuntime.dispose()
+
+// 非 UTF-8 文本的索引 hash 与引用 hash 必须同口径，命中后读取不能误报 STALE。
+const encRepo = path.join(tmp, 'encoding')
+fs.mkdirSync(encRepo, { recursive: true })
+fs.writeFileSync(path.join(encRepo, 'gbk.txt'), Buffer.concat([Buffer.from([0x81, 0x40]), Buffer.from('\nalphaToken\n')]))
+let readCalls = 0
+const encRuntime = createSearchTools({
+  cacheRoot: path.join(tmp, 'cache-e'),
+  config: { searchEnabled: true },
+  originalRead: { execute: async args => { readCalls += 1; return { path: args.file_path, offset: args.offset, limit: args.limit, lines: [] } } },
+  originalGrep: { execute: async () => { throw new Error('must not use grep') } },
+})
+const encExec = { ...exec, agent: { session: { header: { cwd: encRepo } } } }
+const encResult = JSON.parse(await encRuntime.search.execute({ query: 'alphaToken', mode: 'exact' }, encExec))
+assert.equal(encResult.hits.length, 1)
+await encRuntime.read.execute({ ref: encResult.hits[0].ref }, encExec)
+assert.equal(readCalls, 1)
+await encRuntime.dispose()
+console.log('ok aborted before analyze cursor revision ref clamp oversized both-fallback encoding')
