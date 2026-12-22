@@ -26,7 +26,7 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 | `codewiki_generate` | 工具 | 提交制编译：判态 → 提交后台任务立即返回 → 常驻服务按「准备 → 文章 → 校验 → 索引 → 提交」推进。全部模型环节在插件内完成，不派子代理、不占用发起会话的主模型 |
 | `codewiki_update` | 工具 | 日常维护入口：固定 `scope=auto`，调用即返回，不需要等待或轮询 |
 | `codewiki_progress` | 工具 | 只读查进度：stage / 百分比 / 已写 / 失败篇数 / 失败原因，立即返回。可按 `cwd` 或 `jobId` 过滤，都不传则列全部任务。另带 `baselineEligible`（质量门是否许可推进基线）与 `baselineAdvanced`（本轮基线事实上是否已前移） |
-| `codewiki_search` | 工具 | 独立本地代码 / Wiki 索引：`auto` / `exact` / `regex` / `symbol` / `references`；默认 20 条、最多 100 条，返回新鲜度受控的命中与 opaque ref |
+| `codewiki_search` | 工具 | 独立本地代码 / Wiki 索引：`auto` / `exact` / `regex` / `symbol` / `references`；仓库有编译 CodeWiki 时默认 `both` 并在融合排序中优先 Wiki 命中，否则默认 `code`；默认 20 条、最多 100 条，返回新鲜度受控的命中与 opaque ref |
 | `codewiki_read` | 工具 | 按搜索 ref 读取原文件，也接受原生 `file_path` / `offset` / `limit`；保留 DSH 原 read 的输出、沙箱、展示与观察事件 |
 | CodeWiki 设置页 | 插件页 UI | 插件管理页里出现 CodeWiki 条目（id `codewiki`），可改编译模型（provider/model 级联下拉，目录来自已注册的模型提供商）与运行选项 |
 
@@ -47,7 +47,8 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 代码语料由随包 `@vscode/ripgrep` 的 `rg --files` 枚举，与 DSH 原生 grep 遵守同一套 `.gitignore` / `.ignore` / `.rgignore` 与隐藏文件规则；显式指向隐藏文件/目录、被忽略目录或单个文件时直接交给原生 grep。单文件超过 16MiB 会标记截断并使精确/自动查询回退原生 grep，不会返回截断集合。
 
 - `auto`：标识符走 FSoft 结构定义与精确检索双路融合，自然语言走 BM25 / 中文 bigram；结构分析不可用时保留 exact 并标 `degraded`。`exact` 是逐字匹配；`regex` 始终委托 DSH 原生 grep，保留正则与远程主机语义。
-- `corpus=code|wiki|both` 默认 `code`。Wiki 语料直接读取现有 `.codewiki/` 与根 `CodeWiki.md`，不会触发编译。
+- `corpus=code|wiki|both`：仓库存在已编译 CodeWiki（`.codewiki/` 下可见文章）时默认 `both`，并在融合排序中优先返回 Wiki 命中；否则默认 `code`。显式 `corpus=code` 只搜源码。Wiki 语料直接读取现有 `.codewiki/` 与根 `CodeWiki.md`，不会触发编译。
+- 有编译 CodeWiki 时，系统提示会在 deployment persona 之后、所有其它指导之前（section order 1）注入【CodeWiki 优先】指引：先 `codewiki_search` / `codewiki_read`，仅精确原码或工具覆盖不到时回退原生 grep / read。该指引受 `updateReminder` 与 `searchEnabled` 开关控制。
 - `path` 必须留在当前工作区内，`include` 遵循 ripgrep 的正向单 glob 语义。`nextCursor` 绑定查询与索引 revision，分页期间发生变化会明确要求重查。
 - 活跃 watcher 负责增量失效，查询前保留元数据对账，返回前复核当前文件内容；监听不可用时退回每次元数据对账，不把旧命中伪装成最新。
 - `semantic` 首版没有上线，显式调用返回 `SEMANTIC_DISABLED`，不会偷偷调用云端嵌入模型。
@@ -221,7 +222,7 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
   生成 `mkdocs.yml` + `docs/`，落到 `.codewiki/_techdocs/`（以 `_` 开头，与 `_native-state/`
   一样不进 `cw` 索引、不算源码变化），随本轮文章一起提交。纯文件转换、不调模型，所以不增加
   token 成本，代价是每轮多约 37 个文件。站点里没有图片：落地器的写集通道只接受文本。
-- `updateReminder`：会话系统提示注入 wiki 维护提醒，默认开。仅当会话仓库根存在 `CodeWiki.md` 时出现；提醒收尾调用 `codewiki_generate`、不要手改 `.codewiki/` 下的文章、调用即返回不要轮询、产物由插件自动提交。另兼职**降级**提醒：最近一次成功编译的完成时间晚于产物的最后一次 git 提交时，注入一次「产物待提交」，插件提交后自动静默。
+- `updateReminder`：默认开。仓库有编译 CodeWiki 时，在系统提示最高优先位置（紧跟 deployment persona）注入【CodeWiki 优先】指引（`searchEnabled=false` 时不注入），提示先 `codewiki_search` / `codewiki_read`（此时搜索默认 `both` 且融合排序优先 Wiki 命中）；仅当会话仓库根存在 `CodeWiki.md` 时再注入维护提醒：收尾调用 `codewiki_generate`、不要手改 `.codewiki/` 下的文章、调用即返回不要轮询、产物由插件自动提交。另兼职**降级**提醒：最近一次成功编译的完成时间晚于产物的最后一次 git 提交时，注入一次「产物待提交」，插件提交后自动静默。
 
 ## 已知限制
 

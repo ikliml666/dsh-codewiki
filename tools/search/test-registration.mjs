@@ -4,7 +4,7 @@ import { installSearchTools } from '../../index.js'
 const registered = new Map()
 const originalRead = {
   name: 'read',
-  output: { marker: 'original-output', schema: { type: 'object' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+  output: { marker: 'original-output', schema: { type: 'object' }, render: (a, v) => [{ type: 'text', text: a.file_path + ':' + JSON.stringify(v) }] },
   execute: async args => ({ path: args.file_path, args }),
   presentResult: () => ({ card: 'read' }),
 }
@@ -53,7 +53,16 @@ let searchEnabled = true
 await installSearchTools(ctx, { searchEnabled: { get: () => searchEnabled }, nativeEnginePython: 'python' })
 assert.ok(registered.has('codewiki_search'))
 assert.ok(registered.has('codewiki_read'))
-assert.equal(registered.get('codewiki_read').output, originalRead.output)
+assert.equal(registered.get('codewiki_read').output.schema, originalRead.output.schema)
+assert.equal(registered.get('codewiki_read').output.marker, originalRead.output.marker)
+assert.equal(
+  registered.get('codewiki_read').output.render({ ref: 'r' }, { path: '/repo/a.md', offset: 3, lines: [{ number: 3, text: 'x' }] })[0].text,
+  '/repo/a.md:' + JSON.stringify({ path: '/repo/a.md', offset: 3, lines: [{ number: 3, text: 'x' }] }),
+)
+assert.equal(
+  registered.get('codewiki_read').output.render({ file_path: '/repo/a.md' }, { path: '/repo/a.md', offset: 1, lines: [] })[0].text,
+  '/repo/a.md:' + JSON.stringify({ path: '/repo/a.md', offset: 1, lines: [] }),
+)
 assert.deepEqual(registered.get('codewiki_read').presentResult({}, {}), { card: 'read' })
 assert.equal(originalRead.name, 'read')
 assert.equal(originalGrep.name, 'grep')

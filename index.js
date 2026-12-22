@@ -11,6 +11,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { hasCompiledWiki } from './lib/compiled-wiki.js'
 import z from '@deepseek-ai/schemastery'
 import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { collectChangeSet } from './lib/change-set.js'
@@ -80,7 +81,7 @@ export const Config = z.object({
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
   articleLanguage: z.string().default('中文').volatile().description('wiki 文章书写语言'),
-  updateReminder: z.boolean().default(true).volatile().description('会话系统提示注入 CodeWiki 维护提醒（仅当会话仓库根存在 wiki 入口 CodeWiki.md 时出现，收尾时提醒更新 wiki）'),
+  updateReminder: z.boolean().default(true).volatile().description('会话系统提示：有编译 CodeWiki 时把 Wiki 优先指引放在最高优先级；会话仓库根存在 CodeWiki.md 时在收尾注入维护提醒（提醒更新 wiki）。关闭后两者都不注入'),
   searchEnabled: z.boolean().default(true).volatile().description('运行时索引检索：新增 codewiki_search/codewiki_read，按需索引当前工作区；独立于 Wiki 生成，默认开启'),
   semanticEnabled: z.boolean().default(false).volatile().description('语义索引（预留）：默认关闭；首版显式 semantic 调用会返回 SEMANTIC_DISABLED，不调用云端或嵌入模型'),
   searchIndexWaitMs: z.number().default(5000).volatile().description('首次结构索引等待预算（毫秒）：默认 5000；超时后精确/正则回退原生 grep，结构查询明确报 INDEX_NOT_READY'),
@@ -3322,7 +3323,7 @@ export async function installSearchTools(ctx, config) {
   }
 }
 
-function installUpdateReminder(ctx, config) {
+export function installUpdateReminder(ctx, config) {
   if (typeof ctx.on !== 'function') return
   const seen = new WeakSet()
   const install = (agent) => {
@@ -3331,6 +3332,19 @@ function installUpdateReminder(ctx, config) {
     agent.ctx?.inject?.(['systemPrompt'], (rc2) => {
       const sp = rc2?.systemPrompt ?? rc2
       if (typeof sp?.section !== 'function') return
+      // 放 persona 之后、所有其它指导之前：有编译 Wiki 的仓库里，模型先看到工具选择规则。
+      const personaOrder = typeof sp.getSectionOrder === 'function' ? sp.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX') : undefined
+      const priorityOrder = (Number.isFinite(personaOrder) ? personaOrder : 0) + 1
+      sp.section({
+        name: 'codewiki:compiled-wiki-first',
+        order: priorityOrder,
+        text: () => {
+          if (val(config?.updateReminder) === false || val(config?.searchEnabled) === false) return ''
+          const cwd = String(agent.session?.header?.cwd ?? '')
+          if (!hasCompiledWiki(cwd)) return ''
+          return '【CodeWiki 优先】本仓库已有编译好的 CodeWiki（.codewiki/ 下存在文章）。检索或理解代码时先使用 codewiki_search / codewiki_read；已编译 Wiki 的仓库里，codewiki_search 默认同时检索代码与 Wiki，并在融合结果中把 Wiki 命中排在前面（显式 corpus 为 code 时只搜源码）。仅当需要精确原码或该工具覆盖不到时，再回退原生 grep / read。'
+        },
+      })
       sp.section({
         name: 'codewiki:update-reminder',
         order: (typeof sp.getSectionOrder === 'function' ? sp.getSectionOrder('TOOL_REPORT') : 2900) + 1,
