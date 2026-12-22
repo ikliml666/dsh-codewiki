@@ -142,7 +142,7 @@ flowchart TD
 
 `missingLinksOf` 先用 `stripCode`（见 [root.md](../root.md) 的 `article-contract.js`）抹掉代码块与行内代码，再用 `scanPageLinks`（见 [root_5.md](../root_5.md) 的 `wiki-links.js`）识别两种形态：
 
-- `[文字](x.md)` —— 引擎自己写的相对链接；
+- 形如 `[文字](...)`、目标以 `.md` 结尾的相对链接 —— 引擎自己写的相对链接；
 - `[[x]]` / `[[x|文字]]` —— wiki 索引语法，词条层同样当引用。
 
 `isExternalTarget` 过滤带 scheme 的外部链接；不带 `.md` 的目标按补后缀再判，任一写法命中已知页即视为有效；`../` 开头的越界目标不纳入。这条判据与质量门同源，避免因「门因 `[[x]]` 判死链、校对却看不见」而白跑一轮。

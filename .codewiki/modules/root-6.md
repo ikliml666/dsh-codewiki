@@ -28,7 +28,7 @@ fsoft_page: root_6.md
 
 `root_6` 是一个**混合职责模块**，把三类彼此独立但都属于 `@ikliml666/dsh-codewiki` 插件外围的能力收敛在一起：
 
-1. **运行时搜索/读取工具**（`lib/search/tools.js`）：向 DSH 宿主暴露 `codewiki_search` 与 `codewiki_read` 两个工具，负责索引新鲜度校验、原生 grep 回退、引用（ref）生成、结果个性化与游标分页。
+1. **运行时搜索/读取工具**（`lib/search/tools.js`）：向 DSH 宿主暴露 `codewiki_search` 与 `codewiki_read` 两个工具，负责索引新鲜度校验、已编译 wiki 检测（`lib/compiled-wiki.js` 的 `hasCompiledWiki`）与默认 `both` 语料、原生 grep 回退、引用（ref）生成、结果个性化与游标分页。
 2. **更新裁决记录**（`lib/update-record.js`）：把一次编译的变更集、更新计划与逐篇结果收成可机读的版本化记录，判定 `done / partial / failed / cancelled` 终态，并明确回答「能不能推进编译基线」。
 3. **FSoft 原生引擎工具链**（`tools/fsoft-engine/`）：独立于 DSH 的环境 provisioning、测试 fixture，以及一组用于验证依赖图性能修复正确性/收益、分析器语义等价性的探针与回归测试。
 
@@ -54,6 +54,7 @@ flowchart TB
     PKG["package.json<br/>插件清单与入口"]
 
     ST -->|"索引 / 引用 / 排序 / 游标"| S5["root_5 搜索内核"]
+    ST -->|"已编译 wiki 检测"| CW["lib/compiled-wiki.js"]
     ST -->|"工具注册"| IDX["index.js.md"]
     UR -->|"终态语义 / blocker 契约"| R2["root_2 契约与引擎"]
     ENV -->|"构造可信 venv"| R4["root_4 Python 引擎"]
@@ -72,7 +73,7 @@ flowchart TB
 
 | 子模块 | 覆盖文件 | 主题 | 文档 |
 | --- | --- | --- | --- |
-| 运行时工具 | `lib/search/tools.js`、`lib/update-record.js` | 搜索/读取工具、终态裁决 | [root_6_runtime_tools.md](root-6-runtime-tools.md) |
+| 运行时工具 | `lib/search/tools.js`、`lib/compiled-wiki.js`、`lib/update-record.js` | 搜索/读取工具、已编译 wiki 检测、终态裁决 | [root_6_runtime_tools.md](root-6-runtime-tools.md) |
 | 引擎环境 | `tools/fsoft-engine/setup-env.sh`、fixtures 仓库 | 隔离 venv、中文空格路径 fixture | root_6_engine_env.md |
 | 图探针 | `probe-graph-*.py`、`probe-no-llm-graph.py` | 依赖图正确性、性能与调用点比对 | [root_6_graph_probes.md](root-6-graph-probes.md) |
 | 分析器回归 | `test-vendored-analyzers.py`、`verify-vendored-analyzers.py` | vendor 分析器语义等价与变异验证 | [root_6_analyzer_tests.md](root-6-analyzer-tests.md) |
@@ -81,11 +82,11 @@ flowchart TB
 
 `lib/search/tools.js` 的 `createSearchTools()` 返回一个对象，包含 `search`（`codewiki_search`）、`read`（`codewiki_read`）、`recordObservation()` 与 `dispose()`。核心行为：
 
-- **工作区解析**：`defaultWorkspaceOf(exec)` 从 `exec.agent.session.header.cwd` 取工作区，缺失即抛 `WORKSPACE_UNAVAILABLE`；搜索时结合 `resolveSearchScope()` 计算作用域。
+- **工作区解析**：`defaultWorkspaceOf(exec)` 从 `exec.agent.session.header.cwd` 取工作区，缺失即抛 `WORKSPACE_UNAVAILABLE`；搜索时结合 `resolveSearchScope()` 计算作用域，并用 `hasCompiledWiki(workspace)` 检测 `.codewiki/` 下可见 `.md` 文件，存在时 `corpus` 默认 `both`、否则默认 `code`。
 - **模式分派**：`auto / exact / regex / symbol / references / semantic` 六类模式；`regex:` 前缀自动切到 regex；`semantic` 明确禁用。
 - **原生 grep 回退**：远程 host、regex、短 exact、显式 path/文件作用域，或索引超时/截断/不覆盖 scope 时，走 `nativeSearch()` 调原始 grep 工具，返回 `source: native-grep` 的覆盖标记，绝不把部分结果当完整结果。
 - **索引与结构**：`indexFor()` 按 `corpus` 缓存 `WorkspaceIndex` 并 reconcile；`structureFor()` 触发 `analyzeWorkspace()` 生成组件/调用图，且每个调用方只取消自己的等待，避免跨 agent 取消连坐。
-- **个性化与引用**：`graphPersonalization` + `personalizeHits` 结合最近读取路径与查询串做图排序；`computeRef()` 基于文件哈希生成可供 `codewiki_read` 消费的 ref。
+- **个性化与引用**：`graphPersonalization` + `personalizeHits` 结合最近读取路径与查询串做图排序；`both` 语料下 wiki 通道使用 `WIKI_FUSION_WEIGHT` 使融合结果中 wiki 命中优先；`computeRef()` 基于文件哈希生成可供 `codewiki_read` 消费的 ref，`codewiki_read` 的 `output.render` 在 `ref` 入口回填 `file_path` / `offset` / `limit`。
 
 `lib/update-record.js` 以纯函数为主：`isTerminalStage()` 判定终态集合；`judgeOutcome()` 把逐篇结果与计划收敛为 `outcome / blockers / canAdvanceBaseline / writtenCount / failedCount`；`buildUpdateRecord()` 组装可序列化记录；`saveUpdateRecord()` 落盘到 `temp/update-record.json`。详尽的 blocker 分类与基线语义见 [root_6_runtime_tools.md](root-6-runtime-tools.md)。
 
@@ -116,7 +117,7 @@ flowchart TB
 
 `package.json` 是插件的身份与打包清单，关键事实：
 
-- 包名 `@ikliml666/dsh-codewiki`，版本 `0.21.1`，`type: module`，主入口 `index.js`，导出 `.` 与 `./client`。
+- 包名 `@ikliml666/dsh-codewiki`，版本 `0.22.0`，`type: module`，主入口 `index.js`，导出 `.` 与 `./client`。
 - 运行时依赖仅 `@deepseek-ai/schemastery` 与 `@vscode/ripgrep`；引擎侧 Python 依赖不在 npm 依赖树内，由 setup-env.sh 单独 provisioning。
 - `engines` 要求 `node >= 24.9.0`、`dsh >= 0.2.0-rc.0`。
 - `files` 明确把 `tools/fsoft-engine/setup-env.sh`、约束与锁文件纳入发布，但**不**把 fixture、探针脚本或 `bin/cw` 之外的工具脚本打进包——这些是开发/验收资产。

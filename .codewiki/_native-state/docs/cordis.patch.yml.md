@@ -100,7 +100,7 @@ flowchart TD
 | `moduleConcurrency` | `0` | 原生引擎的模块生成并行度（1–8，`0` = 跟随 `maxConcurrency`） |
 | `serialProjects` | 开 | 单项目串行；同一时刻只推进一个仓库的编译任务，其余排队 |
 | `articleLanguage` | 中文 | 文章语言 |
-| `updateReminder` | 开 | 会话系统提示注入 wiki 维护提醒，仅当会话仓库存在 `CodeWiki.md` |
+| `updateReminder` | 开 | 会话系统提示注入总开关：为 `false` 时不注入「已编译 Wiki 优先」提示与维护提醒。维护提醒仅当会话仓库存在 `CodeWiki.md` 时注入；「已编译 Wiki 优先」提示另需 `searchEnabled` 开启，且仅当 `.codewiki/` 下已有编译文章时注入 |
 | `autoCommit` | 开 | 编译完成后自动提交 wiki 产物 |
 | `techdocs` | 关 | 导出 Backstage TechDocs 站点到 `.codewiki/_techdocs/` |
 | `nativeEngine` | `true` | 编译交给上游 FSoft Python 引擎 |

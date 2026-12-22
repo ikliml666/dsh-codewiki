@@ -1,6 +1,6 @@
 # root_6_runtime_tools 模块：运行时搜索工具与更新记录终态
 
-本模块由 `lib/search/tools.js` 与 `lib/update-record.js` 两个文件组成，提供两类彼此独立但都面向“运行时决策”的能力：
+本模块由 `lib/search/tools.js`、`lib/compiled-wiki.js` 与 `lib/update-record.js` 三个文件组成，提供两类彼此独立但都面向“运行时决策”的能力：
 
 1. 面向 DSH 会话的 `codewiki_search` / `codewiki_read` 工具实现，负责在原始 `grep` / `read` 工具、本地索引、结构分析器和结果引用之间做新鲜度感知的路由。
 2. 面向编译流水线的更新记录与终态判定，把变更集、更新计划、逐篇结果和质量闸门收敛为可机读的 `temp/update-record.json`，并明确回答“能否推进编译基线”。
@@ -11,7 +11,8 @@
 
 | 文件 | 关键导出 / 组件 | 职责 | 主要下游 |
 | --- | --- | --- | --- |
-| `lib/search/tools.js` | `createSearchTools`、`defaultWorkspaceOf`、内部 `onAbort` 监听 | 注册并实现搜索、读取工具；决定走原生 `grep` 还是本地索引；生成可校验的搜索引用 | DSH 工具注册表、`WorkspaceIndex`、原始 `read` / `grep` |
+| `lib/search/tools.js` | `createSearchTools`、`defaultWorkspaceOf`、内部 `onAbort` 监听 | 注册并实现搜索、读取工具；按已编译 wiki 决定默认语料；决定走原生 `grep` 还是本地索引；生成可校验的搜索引用 | DSH 工具注册表、`WorkspaceIndex`、原始 `read` / `grep` |
+| `lib/compiled-wiki.js` | `hasCompiledWiki` | 递归检查 `.codewiki/` 下是否存在可见 `.md` 文件，判断工作区是否已编译 CodeWiki | `codewiki_search` 默认 `corpus` 决策 |
 | `lib/update-record.js` | `isTerminalStage`、`judgeOutcome`、`buildUpdateRecord`、`saveUpdateRecord`、`describeOutcome` | 判定 `done` / `partial` / `failed` / `cancelled` 终态，汇总 blocker，落盘更新记录 | 编译任务、面板文案、基线推进逻辑 |
 
 本模块**不负责**：
@@ -26,6 +27,7 @@
 ```mermaid
 flowchart LR
   A["DSH 宿主"] -->|"注入 read 与 grep"| B["createSearchTools"]
+  U["hasCompiledWiki"] -->|"已编译 wiki 检测"| B
   B --> C["codewiki_search"]
   B --> D["codewiki_read"]
   C --> E["scope 与 corpus 路由"]
@@ -48,6 +50,7 @@ flowchart LR
 ```mermaid
 graph LR
   A["root_6_runtime_tools"] --> B["index.js 的 installSearchTools"]
+  A --> W["lib/compiled-wiki.js 的 hasCompiledWiki"]
   A --> C["lib/search/store.js"]
   A --> D["lib/search/refs.js"]
   A --> E["lib/search/rank.js"]
@@ -99,7 +102,7 @@ graph LR
 | --- | --- | --- |
 | `query` | `string`，必填 | 查询文本；空串触发 `EMPTY_QUERY` |
 | `mode` | `auto` / `exact` / `regex` / `symbol` / `references` / `semantic` | 默认 `auto`；`regex:` 前缀会自动切到 `regex`；`semantic` 当前被拒绝 |
-| `corpus` | `code` / `wiki` / `both` | 默认 `code` |
+| `corpus` | `code` / `wiki` / `both` | 未显式指定时，若本机工作区存在已编译 CodeWiki（`.codewiki/` 下有可见 `.md` 文件，`hasCompiledWiki`）则默认 `both`，否则默认 `code` |
 | `path` | `string` | 路径作用域，经 `resolveSearchScope` 解析 |
 | `include` | `string` | 包含模式，传递给 scope 与原生 grep |
 | `limit` | `integer`，1–100 | 单页命中数，默认 20 |
@@ -111,16 +114,22 @@ graph LR
 
 搜索执行的核心原则是：**精确、正则和结构模式不能把过期或不完整的结果伪装成完整结果**。
 
+未显式传入 `corpus` 时，本机先通过 `hasCompiledWiki(workspace)` 检查 `.codewiki/` 下是否存在可见 `.md` 文件：存在则默认 `both`，同时搜索代码与 wiki；否则默认 `code`。远程 host 下该检查跳过，默认仍为 `code`，显式指定 `wiki` / `both` 会被拒绝。默认 `corpus` 会写回 `args.corpus`，因而也参与游标签名与 `nativeSearch` 的语料判定。
+
 ```mermaid
 flowchart TD
   A["调用 codewiki_search"] --> B{"searchEnabled 为 false?"}
   B -->|"是"| C["抛出 SEARCH_DISABLED"]
-  B -->|"否"| D["解析 query mode corpus"]
+  B -->|"否"| D["解析 query mode 与 workspace"]
   D --> E{"mode 为 semantic?"}
   E -->|"是"| F["抛出 SEMANTIC_DISABLED"]
-  E -->|"否"| G{"远程 host 且 corpus 非 code?"}
+  E -->|"否"| V{"hasCompiledWiki 为真?"}
+  V -->|"是"| W["默认 corpus 为 both"]
+  V -->|"否"| X["默认 corpus 为 code"]
+  W --> G{"远程 host 且 corpus 非 code?"}
+  X --> G
   G -->|"是"| H["抛出 INDEX_NOT_READY"]
-  G -->|"否"| I["解析 workspace 与 scope"]
+  G -->|"否"| I["解析 scope"]
   I --> J{"host 或 regex 或直接作用域或短 query?"}
   J -->|"是"| K["nativeSearch 调用 originalGrep"]
   J -->|"否"| L["indexFor 等待 reconcile"]
@@ -145,19 +154,19 @@ flowchart TD
 
 `directScope` 的判断包括路径段以 `.` 开头、`scope.grepPath` 指向文件、或目标不存在（`ENOENT`），用于避免对隐藏目录、单文件或缺失路径返回索引近似结果。
 
-`semantic` 模式明确抛出 `SEMANTIC_DISABLED`。远程 host 下 `wiki` / `both` 语料也明确拒绝，避免远程端误用本地 wiki 索引。
+`semantic` 模式明确抛出 `SEMANTIC_DISABLED`。远程 host 下 `wiki` / `both` 语料也明确拒绝，避免远程端误用本地 wiki 索引。由于本机已编译 wiki 会默认 `both`，`corpus !== 'code'` 时 `regex` 或 `directScope` 不再直接走原生 grep，而是先加载 `code` 与 `wiki` 索引；`exact` / `auto` 模式遇到任一索引截断或 scope 未覆盖时仍会退回 `nativeSearch`。
 
 ### 3.4 索引模式与结果融合
 
-索引路径上的模式行为如下：
+索引路径上的模式行为如下（`both` 语料下 wiki 通道统一使用 `WIKI_FUSION_WEIGHT`，使融合结果中 wiki 命中排在代码命中之前）：
 
 | `mode` / 条件 | 行为 |
 | --- | --- |
-| `auto` + 标识符 query 且长度至少 3 | 尝试 `structureFor`，融合 `searchSymbol` 权重 2、`searchExact` 权重 1、可选 wiki `searchExact` 权重 0.75 |
-| `auto` + 非标识符 | `searchLexical`；`both` 时与 wiki `searchLexical` 通过 `rrfFuse` 融合 |
-| `symbol` | `searchSymbol`；`wiki` 语料退化为 `searchExact` |
-| `references` | `searchReferences`，并把 `unresolved` 写入 coverage |
-| `exact` | `searchExact`；`both` 时与 wiki `searchExact` 融合 |
+| `auto` + 标识符 query 且长度至少 3 | 尝试 `structureFor`，融合 `searchSymbol` 权重 2、`searchExact` 权重 1、可选 wiki `searchExact` 权重 `WIKI_FUSION_WEIGHT` |
+| `auto` + 非标识符 | `searchLexical`；`both` 时与 wiki `searchLexical` 通过 `rrfFuse` 融合，代码权重 1、wiki 权重 `WIKI_FUSION_WEIGHT` |
+| `symbol` | `searchSymbol`；`wiki` 语料退化为 `searchExact`；`both` 时与 wiki `searchExact` 融合（结构命中权重 2、wiki 权重 `WIKI_FUSION_WEIGHT`） |
+| `references` | `searchReferences`，并把 `unresolved` 写入 coverage；`both` 时与 wiki `searchExact` 融合（结构命中权重 2、wiki 权重 `WIKI_FUSION_WEIGHT`） |
+| `exact` | `searchExact`；`both` 时与 wiki `searchExact` 融合（代码权重 1、wiki 权重 `WIKI_FUSION_WEIGHT`） |
 | 其它未知模式 | 抛出 `INDEX_NOT_READY` |
 
 结构搜索通过 `structureFor(index, workspace, exec)` 完成：
@@ -203,6 +212,8 @@ flowchart TD
 
 读取成功后调用 `recordRead`，把文件路径记录到 `contextSignals`。插件安装时还会监听 `fs/observed`，把宿主展示的 read 结果路径写入同一信号，从而让随后搜索的个性化排序感知最近阅读上下文。
 
+`codewiki_read` 继承宿主原始 `read` 的 `output` 契约；当通过 `ref` 调用时，入参没有 `file_path`，因此 `render` 会从已读结果回填 `file_path`、`offset`（`value.offset`）和 `limit`（`Math.max(1, value.lines?.length ?? 0)`）再交给原生 `render`，避免渲染阶段解析 `args.file_path` 报错；直接传 `file_path` 时沿用原生 `render`。
+
 ```mermaid
 sequenceDiagram
   participant A as Agent
@@ -238,7 +249,7 @@ sequenceDiagram
   participant R as rank 与 ref
   participant X as originalGrep
   G->>S: execute(rawArgs, exec)
-  S->>S: 解析 mode 与 corpus
+  S->>S: 解析 mode、workspace 与默认 corpus
   alt native 条件成立
     S->>X: execute(pattern, path, include)
     X-->>S: canonical matches

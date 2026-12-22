@@ -97,6 +97,7 @@
       "finishJob",
       "flush",
       "guard",
+      "hasCompiledWiki",
       "installSearchTools",
       "installUpdateReminder",
       "installWebServer",
@@ -567,8 +568,7 @@
       "root_2_llm_bridge",
       "root_4",
       "root_5",
-      "root_6",
-      "x"
+      "root_6"
     ],
     "names": [
       "ChannelBreaker",
@@ -952,7 +952,6 @@
       "root_5_quality_gate",
       "root_5_runtime_support",
       "root_6",
-      "root_6_engine_env",
       "root_6_runtime_tools"
     ],
     "names": [
@@ -996,7 +995,6 @@
       "root_4",
       "root_5",
       "root_6_analyzer_tests",
-      "root_6_engine_env",
       "root_6_graph_probes",
       "root_6_runtime_tools"
     ],
@@ -1009,6 +1007,7 @@
       "defaultWorkspaceOf",
       "done",
       "graphPersonalization",
+      "hasCompiledWiki",
       "indexFor",
       "isTerminalStage",
       "judgeOutcome",
@@ -1100,6 +1099,7 @@
       "describeOutcome",
       "done",
       "graphPersonalization",
+      "hasCompiledWiki",
       "hashFileContent",
       "indexFor",
       "installSearchTools",

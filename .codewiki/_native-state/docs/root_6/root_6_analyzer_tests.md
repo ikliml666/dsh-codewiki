@@ -15,7 +15,7 @@
 
 | 职责 | 承载组件 | 说明 |
 | --- | --- | --- |
-| 包元数据与发布清单 | `package.json::package.json` | 声明包名 `@ikliml666/dsh-codewiki` v0.21.1；通过 `files` 字段把环境脚本与锁文件打进发布包 |
+| 包元数据与发布清单 | `package.json::package.json` | 声明包名 `@ikliml666/dsh-codewiki` v0.22.0；通过 `files` 字段把环境脚本与锁文件打进发布包 |
 | 可信运行环境构建 | `tools/fsoft-engine/setup-env.sh::setup-env.sh` | 在独立目录建 venv，按冻结快照 `--no-deps` 落盘、editable 装引擎、`pip check`、预下载 grammar、import 冒烟 |
 | 中文空格路径夹具 | `tools\fsoft-engine\fixtures\中文 空格 fixture\...` | 提供跨语言（Python/TypeScript）最小样例，验证「中文 + 空格」路径下也能正确建节点与依赖边 |
 | 行为回归 | `tools\fsoft-engine\test-vendored-analyzers.py::main` | 14 条用例，在两份源码各自的子进程中跑出 `components` 与 `edges`，父进程逐项比对 |
@@ -54,7 +54,7 @@ root_6_analyzer_tests/
 ```mermaid
 flowchart TB
   subgraph Pkg["包清单"]
-    PJ["package.json<br/>@ikliml666/dsh-codewiki v0.21.1"]
+    PJ["package.json<br/>@ikliml666/dsh-codewiki v0.22.0"]
   end
 
   subgraph Env["环境自举"]
