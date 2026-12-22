@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { installSearchTools } from '../../index.js'
+import { encodeSearchRef } from '../../lib/search/refs.js'
 
 const registered = new Map()
 const originalRead = {
@@ -56,7 +57,7 @@ assert.ok(registered.has('codewiki_read'))
 assert.equal(registered.get('codewiki_read').output.schema, originalRead.output.schema)
 assert.equal(registered.get('codewiki_read').output.marker, originalRead.output.marker)
 assert.equal(
-  registered.get('codewiki_read').output.render({ ref: 'r' }, { path: '/repo/a.md', offset: 3, lines: [{ number: 3, text: 'x' }] })[0].text,
+  registered.get('codewiki_read').output.render({ ref: encodeSearchRef({ path: 'a.md', line: 3, endLine: 3, contentHash: '0'.repeat(64) }) }, { path: '/repo/a.md', offset: 3, lines: [{ number: 3, text: 'x' }] })[0].text,
   '/repo/a.md:' + JSON.stringify({ path: '/repo/a.md', offset: 3, lines: [{ number: 3, text: 'x' }] }),
 )
 assert.equal(

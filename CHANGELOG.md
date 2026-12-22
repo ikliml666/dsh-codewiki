@@ -7,15 +7,15 @@
 **有编译 CodeWiki 的仓库里，CodeWiki 工具与 Wiki 命中获得最高优先级。**
 
 - 系统提示新增 `codewiki:compiled-wiki-first` section（order 1，紧跟 `DEPLOYMENT_PERSONA_PREFIX`，位于其它指导之前）：当 `.codewiki/` 下存在对外可见文章时注入【CodeWiki 优先】指引，要求先 `codewiki_search` / `codewiki_read`，仅需精确原码或工具覆盖不到时回退原生 grep / read；受 `updateReminder` 与 `searchEnabled` 开关控制。
-- `codewiki_search` 在同一条件下不传 `corpus` 时默认 `both`；`both` 融合（auto 标识符/自然语言、exact、symbol/references）把 Wiki 命中权重设为 5，高于代码双路合并与上下文增益，Wiki 命中排在代码前。显式 `corpus=code` 仍只搜源码；`regex` 与原生回退保持原顺序。无编译 Wiki 的仓库保持原默认 `code`。新增 `lib/compiled-wiki.js` 统一“已编译”判据（与搜索对 Wiki 文章的可见性判据一致）。
-- 验证：新增 `tools/search/test-wiki-priority.mjs`（默认 both 与 Wiki 优先排序、显式 code 隔离、无编译/仅骨架不启用、section order 对照真实 DSH 0.3.0-rc.4、两个开关与 volatile 配置）；全部 21 个搜索测试文件通过（ELECTRON_RUN_AS_NODE=1 + DSH_CHECKOUT，`tools/search/run-tests.mjs`）。真实仓库运行源码版 `codewiki_search`：默认 exact 查 `createJobService` 前 6 条全为 `.codewiki/modules` 文章；默认 auto 查 `编译任务 失败 自动提交` 前 6 条也全为 Wiki 命中。
+- `codewiki_search` 在同一条件下不传 `corpus` 时默认 `both`；`both` 融合（auto 标识符/自然语言、exact、symbol/references）把 Wiki 命中权重设为 5，高于代码双路合并与上下文增益，保证 Wiki 首位命中（5/61 > 3×1.35/61）排在代码前（后续低名次命中仍按 RRF 得分排序）。显式 `corpus=code` 仍只搜源码；`regex` 与原生回退保持原顺序。无编译 Wiki 的仓库保持原默认 `code`。新增 `lib/compiled-wiki.js` 统一“已编译”判据（与搜索对 Wiki 文章的可见性判据一致）。
+- 验证：新增 `tools/search/test-wiki-priority.mjs`（默认 both 与 Wiki 优先得分/排序、显式 code 隔离、无编译/仅骨架不启用、auto 标识符与 symbol 路径权重、代码双路叠加 recent/graph 满加成的最坏场景、section order 对照真实 DSH 0.3.0-rc.4、两个开关与 volatile 配置）；全部 21 个搜索测试文件通过（ELECTRON_RUN_AS_NODE=1 + DSH_CHECKOUT，`tools/search/run-tests.mjs`）。真实仓库运行源码版 `codewiki_search`：默认 exact 查 `createJobService` 前 6 条全为 `.codewiki/modules` 文章；默认 auto 查 `编译任务 失败 自动提交` 前 6 条也全为 Wiki 命中。
 
 ### Fixed
 
 **`codewiki_read` 用搜索 ref 读取时的输出渲染崩溃。**
 
 - 原生 read 的 `output.render` 会在渲染阶段读取 `args.file_path`；`codewiki_read` 用 `ref` 调用时入参没有 `file_path`，真实宿主报 `tool "codewiki_read" returned invalid output: output.render failed: Cannot read properties of undefined (reading 'trim')`。现在保留原生 output 的 schema 与其余字段，仅在 `ref` 调用时用已读结果回填 `file_path` / `offset` / `limit` 再调用原生 render；`file_path` 调用原样透传。
-- 验证：`tools/search/test-real-read.mjs` 增加真实原生 read 的 ref 渲染断言（修复前在同一处失败，修复后输出 `<path>` 与行号正文）；`test-registration.mjs` / `test-ptc-registration.mjs` 更新 output 断言。
+- 验证：`tools/search/test-real-read.mjs` 增加真实原生 read 的 ref 渲染断言（含 120 行大文件 ref 窗口的字节截断 `Output capped` 页脚；修复前在同一处失败，修复后输出 `<path>` 与行号正文）；`test-registration.mjs` / `test-ptc-registration.mjs` 更新 output 断言。
 
 - 新增 `tools/search/test-ptc-registration.mjs`：直接加载运行版 DSH 的 Cordis、ToolsService、SystemPrompt、PtcToolRegistry 与 dsh-scope，用真实 agent 作用域建立 PTC 根，验证已有 agent（`agents.list()`）与插件加载后新建 agent（`agent/created`）两条路径都会把 `codewiki_search` / `codewiki_read` 绑定进 PTC SDK，且 `codewiki_read` 保留原始 `read` 的 `output` 与 `presentResult`；卸载后两个 agent 的 `codewiki_*` 绑定都被清理。
 - 红验：临时去掉 `tools.visible(agent)` 回退或改回读取未注入的 `rc.config`，该测试都在 3 秒等待后断言失败（exit 1）；恢复后通过。

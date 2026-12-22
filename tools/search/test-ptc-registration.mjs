@@ -57,6 +57,7 @@ ctx.provide('workingDirectory', { get: () => cwd })
 const readOutput = {
   schema: { type: 'object', properties: {}, additionalProperties: false },
   render: () => [{ type: 'text', text: 'read' }],
+  presentationMeta: () => ({ path: 'value.js' }),
 }
 const readDef = defineTool({
   name: 'read', description: 'Read a file.', parameters: {},
@@ -101,6 +102,8 @@ assert.equal(typeof search.output.render, 'function')
 assert.equal(search.output.schema.type, 'string')
 assert.equal(read.output.schema, originalRead.output.schema)
 assert.equal(typeof read.output.render, 'function')
+assert.equal(typeof read.output.presentationMeta, 'function')
+assert.deepEqual(read.output.presentationMeta({}, {}), { path: 'value.js' })
 assert.deepEqual(read.presentResult({}, {}), { card: 'read' })
 assert.ok(tools.visible(agent).has('codewiki_search'))
 assert.ok(tools.visible(agent).has('codewiki_read'))

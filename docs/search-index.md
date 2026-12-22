@@ -12,7 +12,7 @@
 - `codewiki_read`：读取搜索返回的 opaque `ref`，或原样委托 `file_path` / 1-based `offset` / `limit` 给 DSH read。
 - 默认 20 条，最大 100 条。`path` 限制在工作区内，`include` 是 ripgrep 风格的单个正向 glob。
 - `corpus=code|wiki|both`：`wiki` 搜索已有 `.codewiki/` 与根 `CodeWiki.md`；`both` 融合两路结果。不传 `corpus` 时，仓库存在已编译 CodeWiki（`.codewiki/` 下有可见文章）默认 `both`，否则默认 `code`；显式 `corpus=code` 始终只搜源码。本地 exact/regex/auto 与 symbol/references 均支持语料组合；远程仅委托原生 code 语料，远程 wiki/both 明确报未启用。
-- **Wiki 优先**：`both` 融合的 auto（标识符 / 自然语言）、exact、symbol / references 路径把 Wiki 命中的权重设为 5，高于代码权重（symbol 2、exact/lexical 1）及上下文最多 ×1.35 的加成（代码双路合并最多 4.05），因此 Wiki 命中有匹配时排在代码前。`regex` 与原生回退保留原生匹配顺序。仓库存在已编译 Wiki 时，`updateReminder` 开启且 `searchEnabled` 未关闭会在系统提示的 `codewiki:compiled-wiki-first`（order 高于所有其它指导、紧跟 deployment persona）注入【CodeWiki 优先】指引，明确先 `codewiki_search` / `codewiki_read`、仅精确原码时回退原生工具。
+- **Wiki 优先**：`both` 融合的 auto（标识符 / 自然语言）、exact、symbol / references 路径把 Wiki 命中的权重设为 5；Wiki 首位命中（5/61）高于代码最高可能得分（symbol+exact 双路 3，叠 recent/graph 最大 ×1.35 = 4.05），因此有 Wiki 命中时首位是 Wiki。名次靠后的 Wiki 命中受 RRF 分母（60+rank+1）影响可能被代码双路命中超过，不承诺所有 Wiki 命中都排在代码前。`regex` 与原生回退保留原生匹配顺序。仓库存在已编译 Wiki 时，`updateReminder` 开启且 `searchEnabled` 未关闭会在系统提示的 `codewiki:compiled-wiki-first`（order 高于所有其它指导、紧跟 deployment persona）注入【CodeWiki 优先】指引，明确先 `codewiki_search` / `codewiki_read`、仅精确原码时回退原生工具。
 
 ## 正确性与生命周期
 

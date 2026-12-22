@@ -14,10 +14,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-search-wiki-priority-'))
 const makeRepo = (name, { compiled = false, codeWiki = false, skeleton = false } = {}) => {
   const repo = path.join(tmp, name)
   fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
-  fs.writeFileSync(path.join(repo, 'src', 'engine.js'), "export function createEngine() {\n  // the generation pipeline ignores this\n  return 'createEngine'\n}\n")
+  fs.writeFileSync(path.join(repo, 'src', 'engine.js'), "export function createEngine() {\n  // the generation pipeline ignores this unique priority token\n  return 'createEngine'\n}\n")
   if (compiled) {
     fs.mkdirSync(path.join(repo, '.codewiki', 'modules'), { recursive: true })
-    fs.writeFileSync(path.join(repo, '.codewiki', 'modules', 'engine.md'), '# Engine\nThe generation pipeline preserves module boundaries.\ncreateEngine explains the generation pipeline.\n')
+    fs.writeFileSync(path.join(repo, '.codewiki', 'modules', 'engine.md'), '# Engine\nThe generation pipeline preserves module boundaries.\nunique priority token: createEngine explains the generation pipeline.\n')
   }
   if (codeWiki) fs.writeFileSync(path.join(repo, 'CodeWiki.md'), '# Wiki\nSee the generation pipeline module.\n')
   if (skeleton) {
@@ -54,18 +54,20 @@ const runtime = createSearchTools({
 const execFor = repo => ({ agent: { session: { header: { cwd: repo } } }, signal: new AbortController().signal })
 const search = async (repo, args) => JSON.parse(await runtime.search.execute(args, execFor(repo)))
 
-const auto = await search(wikiRepo, { query: 'generation pipeline', mode: 'auto' })
+const auto = await search(wikiRepo, { query: 'unique priority token', mode: 'auto' })
 assert.ok(auto.hits.some(hit => hit.path === 'src/engine.js'), '默认检索仍要包含代码命中')
 assert.ok(auto.hits.some(hit => hit.path === '.codewiki/modules/engine.md'), '有编译 Wiki 时默认检索要包含 Wiki 命中')
 const isWikiHit = hit => hit.path === 'CodeWiki.md' || hit.path.startsWith('.codewiki/')
 const indexOfPath = (hits, target) => hits.findIndex(hit => hit.path === target)
 assert.ok(isWikiHit(auto.hits[0]), 'Wiki 命中要排在代码命中之前')
 assert.ok(indexOfPath(auto.hits, '.codewiki/modules/engine.md') < indexOfPath(auto.hits, 'src/engine.js'))
+assert.ok(auto.hits[0].score > auto.hits.find(hit => !isWikiHit(hit)).score, 'natural auto 的 Wiki 首位得分必须高于代码，不能依赖同分路径排序')
 
-const exact = await search(wikiRepo, { query: 'generation pipeline', mode: 'exact' })
+const exact = await search(wikiRepo, { query: 'unique priority token', mode: 'exact' })
 assert.ok(isWikiHit(exact.hits[0]), 'exact 模式下 Wiki 同样优先')
 assert.ok(indexOfPath(exact.hits, '.codewiki/modules/engine.md') < indexOfPath(exact.hits, 'src/engine.js'))
 assert.ok(exact.hits.some(hit => hit.path === 'src/engine.js'))
+assert.ok(exact.hits[0].score > exact.hits.find(hit => !isWikiHit(hit)).score, 'exact 的 Wiki 首位得分必须高于代码，不能依赖同分路径排序')
 
 const autoIdentifier = await search(wikiRepo, { query: 'createEngine', mode: 'auto' })
 assert.ok(isWikiHit(autoIdentifier.hits[0]), 'auto 标识符路径 Wiki 也要优先')
@@ -74,19 +76,26 @@ const symbolSearch = await search(wikiRepo, { query: 'createEngine', mode: 'symb
 assert.ok(isWikiHit(symbolSearch.hits[0]), 'symbol 路径 Wiki 也要优先')
 assert.ok(symbolSearch.hits.some(hit => hit.path === 'src/engine.js' && hit.kind === 'definition'))
 
-const codeOnly = await search(wikiRepo, { query: 'generation pipeline', mode: 'exact', corpus: 'code' })
+const heavyExec = execFor(wikiRepo)
+runtime.recordObservation('src/engine.js', heavyExec)
+const heavy = JSON.parse(await runtime.search.execute({ query: 'createEngine', mode: 'auto' }, heavyExec))
+assert.ok(isWikiHit(heavy.hits[0]), '代码 symbol+exact 双路并叠满 recent/graph 加成时 Wiki 首位仍优先')
+const heavyCode = heavy.hits.find(hit => hit.path === 'src/engine.js' && hit.kind === 'definition')
+assert.ok(heavyCode && heavyCode.scoreBreakdown.context.recent > 0 && heavyCode.scoreBreakdown.context.graph > 0, '最坏场景夹具必须叠满 recent/graph 加成')
+
+const codeOnly = await search(wikiRepo, { query: 'unique priority token', mode: 'exact', corpus: 'code' })
 assert.ok(codeOnly.hits.length > 0)
 assert.ok(codeOnly.hits.every(hit => !hit.path.startsWith('.codewiki/')), '显式 corpus=code 不得混入 Wiki')
 
-const wikiOnly = await search(wikiRepo, { query: 'generation pipeline', mode: 'exact', corpus: 'wiki' })
+const wikiOnly = await search(wikiRepo, { query: 'unique priority token', mode: 'exact', corpus: 'wiki' })
 assert.ok(wikiOnly.hits.length > 0)
 assert.ok(wikiOnly.hits.every(hit => hit.path.startsWith('.codewiki/') || hit.path === 'CodeWiki.md'))
 
-const plain = await search(plainRepo, { query: 'generation pipeline', mode: 'exact' })
+const plain = await search(plainRepo, { query: 'unique priority token', mode: 'exact' })
 assert.ok(plain.hits.some(hit => hit.path === 'src/engine.js'))
 assert.ok(plain.hits.every(hit => !hit.path.startsWith('.codewiki/')), '没有编译 Wiki 时默认只搜 code 语料')
 
-const skeleton = await search(skeletonRepo, { query: 'generation pipeline', mode: 'exact' })
+const skeleton = await search(skeletonRepo, { query: 'unique priority token', mode: 'exact' })
 assert.ok(skeleton.hits.every(hit => !hit.path.startsWith('.codewiki/')), '只有骨架目录时默认不搜 Wiki')
 
 await runtime.dispose()
