@@ -21,7 +21,7 @@ fsoft_page: index.js.md
 - 创建并启动后台 `JobService`，以节拍推进任务状态机。
 - 注册 `cw`、`codewiki_generate`、`codewiki_update`、`codewiki_progress` 工具。
 - 注册只读 Web API 与控制端点，供侧边栏面板读取任务、仓库状态、日志和模型目录。
-- 在模型侧安装搜索工具与 CodeWiki 维护提醒。
+- 在模型侧安装搜索工具、已编译 Wiki 优先提示与 CodeWiki 维护提醒。
 - 将原生引擎返回的 `progress`、`result`、质量门与落地结果整理成统一的 `jobSummary`。
 - 处理首次编译确认、排除清单、工作区过滤、worktree 与空壳目录闸门。
 - 在多实例并存时维护任务现场一致性、取消标记、孤儿任务接管与幂等提交。
@@ -82,7 +82,7 @@ flowchart TB
 7. 构造 `generateDef`、`updateDef`，启动自动更新扫描定时器，并注册四个工具。
 8. 调用 `installWebServer(ctx, service, { config, schedState, compile: ... })` 注册面板 API。面板编译入口强制带 `confirmed: true`，因为用户按下按钮本身就是确认。
 9. 异步调用 `installSearchTools(ctx, config)`，失败只写宿主日志，不影响主插件。
-10. 调用 `installUpdateReminder(ctx, config)`，在已有 `CodeWiki.md` 的会话工作区注入维护提醒。
+10. 调用 `installUpdateReminder(ctx, config)`，在工作区已有编译 Wiki 时注入「已编译 Wiki 优先」提示，并在已有 `CodeWiki.md` 的会话工作区注入维护提醒。
 
 ```mermaid
 sequenceDiagram
@@ -115,6 +115,15 @@ sequenceDiagram
 - 跳过排除清单、worktree 目录和无可编译源码的空壳目录。
 - 对“没有任务历史且 `cw status` 为 `missing` 或 `uncompiled`”的仓库，只登记到 `schedState.pendingConfirm`，不自动替用户决定首次编译。
 - 其余仓库以 `scope=auto`、`auto=true`、`confirmed=true` 提交，结果是 `submitted`、`busy`、`noop` 三类计数分别累加。
+
+### 3.3 系统提示注入：已编译 Wiki 优先
+
+`installUpdateReminder(ctx, config)` 通过 `ctx.inject(['systemPrompt'])` 拿到宿主的 `systemPrompt` 服务，并为每个 agent（存量代理经 `ctx.inject(['agents'])` 取得，新会话经 `agent/created` 事件）注入两条 `sp.section(...)`：
+
+- `codewiki:compiled-wiki-first`：本次新增。排在 persona 之后、其它指导之前，`order` 取 `sp.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX') + 1`（该值不可用时按 `0 + 1`）。其 `text()` 在 `updateReminder` 或 `searchEnabled` 任一为 `false` 时返回空；否则从 `agent.session.header.cwd` 取工作区，用 `hasCompiledWiki(cwd)` 判断 `.codewiki/` 下是否已有文章，只有存在时才注入提示。提示内容要求模型检索或理解代码时先使用 `codewiki_search` / `codewiki_read`：在已编译 Wiki 的仓库里，`codewiki_search` 默认同时检索代码与 Wiki，并在融合结果中把 Wiki 命中排在前面（显式 `corpus` 为 `code` 时只搜源码），仅当需要精确原码或该工具覆盖不到时才回退原生 `grep` / `read`。
+- `codewiki:update-reminder`：沿用原有维护提醒，`order` 为 `sp.getSectionOrder('TOOL_REPORT') + 1`（缺省 `2900 + 1`），仅在 `updateReminder` 非 `false` 且会话仓库根目录存在 `CodeWiki.md` 时注入。
+
+两条 section 都通过 `hasCompiledWiki` / `CodeWiki.md` 的存在性判定按需出现，在无编译 Wiki、无搜索能力或用户关闭提醒时静默不注入，不改变工具的注册与执行逻辑。
 
 ## 4. 核心组件速查
 
@@ -303,7 +312,8 @@ sequenceDiagram
 | `nativeEnginePython` | 空 | venv 解释器；留空依次尝试 `DSH_CODEWIKI_PYTHON`、`python` |
 | `nativeEngineEntry` | 空 | 引擎入口脚本；留空使用默认入口 |
 | `nativeEngineTimeoutMs` | `0` | 单次引擎调用上限，`0` 表示使用引擎默认 |
-| `searchEnabled` / `semanticEnabled` | `false` | 搜索与语义能力开关 |
+| `searchEnabled` / `semanticEnabled` | `false` | 搜索与语义能力开关；`searchEnabled` 为 `false` 时不注入「已编译 Wiki 优先」提示 |
+| `updateReminder` | `true` | 会话系统提示注入开关：为 `false` 时不注入维护提醒，也不注入「已编译 Wiki 优先」提示 |
 | `searchIndexWaitMs` | `5000` | 搜索索引等待上限 |
 | `techdocs` | `false` | 是否导出 Backstage TechDocs 站点 |
 | `updateRung` / `updateTau*` | 空 | 增量档位与阈值，留空使用上游默认 |

@@ -18,7 +18,7 @@ fsoft_page: root_5/root_5_search.md
 
 `root_5_search` 是 `@ikliml666/dsh-codewiki` 的**工作区检索内核**：它把源码或 Wiki 语料索引到本地 SQLite，配合 FSoft 分析器产出的组件/调用图，提供符号、引用、精确串、词法、图个性化、稳定分页与可校验引用等底层能力。
 
-本模块是一组**库组件**，本身不注册 DSH 工具，也不决定何时回退到原生 grep。宿主侧的工具封装（`codewiki_search` / `codewiki_read`）、模式分派、索引新鲜度裁决和原生 grep 回退策略在 [root_6_runtime_tools](root-6-runtime-tools.md) 中；本页只描述检索内核的实现、边界与依赖关系。
+本模块是一组**库组件**，本身不注册 DSH 工具，也不决定何时回退到原生 grep。宿主侧的工具封装（`codewiki_search` / `codewiki_read`）、模式分派、已编译 wiki 检测与默认语料（`both` / `code`）、索引新鲜度裁决和原生 grep 回退策略在 [root_6_runtime_tools](root-6-runtime-tools.md) 中；本页只描述检索内核的实现、边界与依赖关系。
 
 核心职责可分为六类：
 

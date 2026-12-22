@@ -29,6 +29,7 @@ flowchart TB
   Q --> H
   D --> R["root_6 的搜索工具与更新裁决"]
   R --> S["root_5 的搜索内核"]
+  R --> W[".codewiki 已编译 wiki 检测"]
 ```
 
 一次编译任务从用户动作或自动调度开始，经任务服务推进状态机，再进入原生引擎与质量闸门，最后落地为 wiki 产物并回传到面板。
@@ -73,12 +74,12 @@ sequenceDiagram
 | [root_3.md](root_3.md) | 跨轮状态、OpenAI 协议桥、产物校验、运行时调控 |
 | [root_4.md](root_4.md) | Python 协议入口、阶段映射、并行运行时、源码面与分析辅助 |
 | [root_5.md](root_5.md) | 质量门、工作区快照、作业持久化、日志与搜索子系统 |
-| [root_6.md](root_6.md) | 运行时搜索工具、更新裁决、FSoft 引擎工具链与包元数据 |
+| [root_6.md](root_6.md) | 运行时搜索工具（含已编译 wiki 检测与默认 both 语料）、更新裁决、FSoft 引擎工具链与包元数据 |
 
 各模块总览页内还提供子模块文档索引，可继续查看具体组件的不变量、流程图与边界条件。
 
 ## 构建、运行与配置
 
-项目以 npm 包形态交付，`package.json` 定义插件身份、版本 `0.21.1`、入口 `index.js`、`./client`、`files` 与 `dsh.bundle.patch`；运行要求为 `node >= 24.9.0`、`dsh >= 0.2.0-rc.0`。推荐部署方式是让 profile 通过 bundle 依赖加载插件，在 profile 的 `package.json` 中增加依赖与 `dsh.profile.bundles`，执行 `pnpm install` 后重启 dsh；本地调试可使用 `file:///` 直挂 `index.js`。配置由 [cordis.patch.yml.md](cordis.patch.yml.md) 注册为 id `codewiki`，同 id 覆盖条目按整对象替换，未写键回落到默认配置。
+项目以 npm 包形态交付，`package.json` 定义插件身份、版本 `0.22.0`、入口 `index.js`、`./client`、`files` 与 `dsh.bundle.patch`；运行要求为 `node >= 24.9.0`、`dsh >= 0.2.0-rc.0`。推荐部署方式是让 profile 通过 bundle 依赖加载插件，在 profile 的 `package.json` 中增加依赖与 `dsh.profile.bundles`，执行 `pnpm install` 后重启 dsh；本地调试可使用 `file:///` 直挂 `index.js`。配置由 [cordis.patch.yml.md](cordis.patch.yml.md) 注册为 id `codewiki`，同 id 覆盖条目按整对象替换，未写键回落到默认配置。
 
 原生引擎环境由 `tools/fsoft-engine/setup-env.sh` 构造独立 venv，按冻结清单安装依赖，执行 `pip check`、预下载 grammar 并做 import 冒烟；图探针与分析器回归脚本属于开发验收资产，不打入发布包。包清单、环境脚本、探针和测试的详细说明见 [root_6.md](root_6.md)。

@@ -2,35 +2,58 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
-    "headCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10"
+    "baseCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
+    "headCommit": "66e8304c9c195f43f1af63804cb1a9ecda63ce58"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "92bb4b9ae651938ca40d3491b3f8bd39ea7d45a0",
-    "headCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
-    "committed": [
-      "CHANGELOG.md",
-      "docs/search-index.md",
-      "tools/search/test-ptc-registration.mjs"
-    ],
+    "baseCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
+    "headCommit": "66e8304c9c195f43f1af63804cb1a9ecda63ce58",
+    "committed": [],
     "staged": [],
-    "unstaged": [],
-    "untracked": [],
+    "unstaged": [
+      "CHANGELOG.md",
+      "README.md",
+      "docs/search-index.md",
+      "index.js",
+      "lib/search/tools.js",
+      "package.json",
+      "tools/search/test-ptc-registration.mjs",
+      "tools/search/test-real-read.mjs",
+      "tools/search/test-registration.mjs"
+    ],
+    "untracked": [
+      "lib/compiled-wiki.js",
+      "tools/search/test-wiki-priority.mjs"
+    ],
     "deleted": [],
     "renamed": [],
     "reason": ""
   },
-  "unconsumed": [],
+  "unconsumed": [
+    "CHANGELOG.md",
+    "README.md",
+    "docs/search-index.md",
+    "index.js",
+    "lib/compiled-wiki.js",
+    "lib/search/tools.js",
+    "package.json",
+    "tools/search/test-ptc-registration.mjs",
+    "tools/search/test-real-read.mjs",
+    "tools/search/test-registration.mjs",
+    "tools/search/test-wiki-priority.mjs"
+  ],
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 f74d4ef 与本次 cw 基线 92bb4b9 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxvxys6x-0-native（40 个文件）"
+    "持久化基线 92bb4b9 与本次 cw 基线 1c3c8c2 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "工作区未提交改动已合成临时 commit 5019aa07b35a（11 个文件，不挂 ref）：本轮记账指向它，下一轮增量据此对齐",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxy276kc-0-native（40 个文件）",
+    "本轮把 11 个未提交源码改动一并写进产物（快照 5019aa07b35a）：CHANGELOG.md、README.md、docs/search-index.md、index.js、lib/search/tools.js 等"
   ],
-  "updatedAt": "2026-12-20T14:28:54.039Z"
+  "updatedAt": "2026-12-22T02:41:51.394Z"
 }
