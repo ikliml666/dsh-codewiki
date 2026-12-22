@@ -15,7 +15,7 @@
 **`codewiki_read` 用搜索 ref 读取时的输出渲染崩溃。**
 
 - 原生 read 的 `output.render` 会在渲染阶段读取 `args.file_path`；`codewiki_read` 用 `ref` 调用时入参没有 `file_path`，真实宿主报 `tool "codewiki_read" returned invalid output: output.render failed: Cannot read properties of undefined (reading 'trim')`。现在保留原生 output 的 schema 与其余字段，仅在 `ref` 调用时用已读结果回填 `file_path` / `offset` / `limit` 再调用原生 render；`file_path` 调用原样透传。
-- 验证：`tools/search/test-real-read.mjs` 增加真实原生 read 的 ref 渲染断言（修复前在同一处失败，修复后输出 `<path>` 与行号正文）；`test-registration.mjs` / `test-ptc-registration.mjs` 更新 output 断言；21 个搜索测试文件全绿。
+- 验证：`tools/search/test-real-read.mjs` 增加真实原生 read 的 ref 渲染断言（修复前在同一处失败，修复后输出 `<path>` 与行号正文）；`test-registration.mjs` / `test-ptc-registration.mjs` 更新 output 断言。
 
 - 新增 `tools/search/test-ptc-registration.mjs`：直接加载运行版 DSH 的 Cordis、ToolsService、SystemPrompt、PtcToolRegistry 与 dsh-scope，用真实 agent 作用域建立 PTC 根，验证已有 agent（`agents.list()`）与插件加载后新建 agent（`agent/created`）两条路径都会把 `codewiki_search` / `codewiki_read` 绑定进 PTC SDK，且 `codewiki_read` 保留原始 `read` 的 `output` 与 `presentResult`；卸载后两个 agent 的 `codewiki_*` 绑定都被清理。
 - 红验：临时去掉 `tools.visible(agent)` 回退或改回读取未注入的 `rc.config`，该测试都在 3 秒等待后断言失败（exit 1）；恢复后通过。

@@ -7,14 +7,17 @@ import { createSearchTools } from '../../lib/search/tools.js'
 import { hasCompiledWiki } from '../../lib/compiled-wiki.js'
 import { installUpdateReminder } from '../../index.js'
 
+const checkout = process.env.DSH_CHECKOUT
+assert.ok(checkout, 'DSH_CHECKOUT is required for the wiki priority test')
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-search-wiki-priority-'))
 const makeRepo = (name, { compiled = false, codeWiki = false, skeleton = false } = {}) => {
   const repo = path.join(tmp, name)
   fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
-  fs.writeFileSync(path.join(repo, 'src', 'engine.js'), '// the generation pipeline ignores this\n')
+  fs.writeFileSync(path.join(repo, 'src', 'engine.js'), "export function createEngine() {\n  // the generation pipeline ignores this\n  return 'createEngine'\n}\n")
   if (compiled) {
     fs.mkdirSync(path.join(repo, '.codewiki', 'modules'), { recursive: true })
-    fs.writeFileSync(path.join(repo, '.codewiki', 'modules', 'engine.md'), '# Engine\nThe generation pipeline preserves module boundaries.\n')
+    fs.writeFileSync(path.join(repo, '.codewiki', 'modules', 'engine.md'), '# Engine\nThe generation pipeline preserves module boundaries.\ncreateEngine explains the generation pipeline.\n')
   }
   if (codeWiki) fs.writeFileSync(path.join(repo, 'CodeWiki.md'), '# Wiki\nSee the generation pipeline module.\n')
   if (skeleton) {
@@ -31,10 +34,20 @@ assert.equal(hasCompiledWiki(wikiRepo), true)
 assert.equal(hasCompiledWiki(plainRepo), false, 'CodeWiki.md 单独存在不算有编译 Wiki')
 assert.equal(hasCompiledWiki(skeletonRepo), false, '_ 开头的骨架目录不算对外 Wiki 文章')
 assert.equal(hasCompiledWiki(path.join(tmp, 'missing')), false)
+const fileRepo = path.join(tmp, 'not-dir')
+fs.mkdirSync(fileRepo, { recursive: true })
+fs.writeFileSync(path.join(fileRepo, '.codewiki'), 'not a directory')
+assert.equal(hasCompiledWiki(fileRepo), false, '.codewiki 是文件时按没有目录处理')
 
+const structure = {
+  components: [{ id: 1, name: 'createEngine', component_type: 'function', relative_path: 'src/engine.js', start_line: 1, end_line: 4, language: 'javascript' }],
+  calls: [],
+  coverage: { components: 1, calls: 0 },
+}
 const runtime = createSearchTools({
   cacheRoot: path.join(tmp, 'cache'),
   config: { searchEnabled: true },
+  analyzeWorkspace: async () => structure,
   originalRead: { execute: async args => args },
   originalGrep: { execute: async () => { throw new Error('compiled-wiki priority search must not call native grep') } },
 })
@@ -53,6 +66,13 @@ const exact = await search(wikiRepo, { query: 'generation pipeline', mode: 'exac
 assert.ok(isWikiHit(exact.hits[0]), 'exact 模式下 Wiki 同样优先')
 assert.ok(indexOfPath(exact.hits, '.codewiki/modules/engine.md') < indexOfPath(exact.hits, 'src/engine.js'))
 assert.ok(exact.hits.some(hit => hit.path === 'src/engine.js'))
+
+const autoIdentifier = await search(wikiRepo, { query: 'createEngine', mode: 'auto' })
+assert.ok(isWikiHit(autoIdentifier.hits[0]), 'auto 标识符路径 Wiki 也要优先')
+assert.ok(autoIdentifier.hits.some(hit => hit.path === 'src/engine.js' && hit.kind === 'definition'), 'auto 标识符仍要保留代码结构命中')
+const symbolSearch = await search(wikiRepo, { query: 'createEngine', mode: 'symbol' })
+assert.ok(isWikiHit(symbolSearch.hits[0]), 'symbol 路径 Wiki 也要优先')
+assert.ok(symbolSearch.hits.some(hit => hit.path === 'src/engine.js' && hit.kind === 'definition'))
 
 const codeOnly = await search(wikiRepo, { query: 'generation pipeline', mode: 'exact', corpus: 'code' })
 assert.ok(codeOnly.hits.length > 0)
@@ -111,23 +131,21 @@ function sectionsFor(repo, config) {
   return sections
 }
 
-if (process.env.DSH_CHECKOUT) {
-  const systemPromptModule = await import(pathToFileURL(path.join(
-    process.env.DSH_CHECKOUT, 'node_modules', '@deepseek-ai', 'dsh-system-prompt', 'lib', 'index.js',
-  )).href)
-  const Service = systemPromptModule.SystemPrompt ?? systemPromptModule.default
-  const actualOrder = name => Service.prototype.getSectionOrder.call(null, name)
-  assert.equal(actualOrder('DEPLOYMENT_PERSONA_PREFIX'), 0)
-  assert.equal(actualOrder('HARNESS_IDENTITY'), -1000)
-  assert.equal(actualOrder('BEHAVIOR_PROGRESS_UPDATES'), 100)
-  assert.equal(actualOrder('PLAN_POLICY'), 500)
-  assert.equal(actualOrder('PTC_ONLY'), 800)
-  assert.equal(actualOrder('TOOL_GREP'), 1500)
-  assert.equal(actualOrder('TOOL_REPORT'), 2900)
-  assert.equal(actualOrder('TOOLS_SDK'), 5000)
-  for (const [name, value] of Object.entries(orders)) {
-    assert.equal(actualOrder(name), value, `mock order drifted from real DSH for ${name}`)
-  }
+const systemPromptModule = await import(pathToFileURL(path.join(
+  checkout, 'node_modules', '@deepseek-ai', 'dsh-system-prompt', 'lib', 'index.js',
+)).href)
+const Service = systemPromptModule.SystemPrompt ?? systemPromptModule.default
+const actualOrder = name => Service.prototype.getSectionOrder.call(null, name)
+assert.equal(actualOrder('DEPLOYMENT_PERSONA_PREFIX'), 0)
+assert.equal(actualOrder('HARNESS_IDENTITY'), -1000)
+assert.equal(actualOrder('BEHAVIOR_PROGRESS_UPDATES'), 100)
+assert.equal(actualOrder('PLAN_POLICY'), 500)
+assert.equal(actualOrder('PTC_ONLY'), 800)
+assert.equal(actualOrder('TOOL_GREP'), 1500)
+assert.equal(actualOrder('TOOL_REPORT'), 2900)
+assert.equal(actualOrder('TOOLS_SDK'), 5000)
+for (const [name, value] of Object.entries(orders)) {
+  assert.equal(actualOrder(name), value, `mock order drifted from real DSH for ${name}`)
 }
 
 const enabled = { updateReminder: true, searchEnabled: true }
@@ -166,36 +184,32 @@ const volatileSections = sectionsFor(wikiRepo, {
 })
 assert.match(volatileSections.find(section => section.name === 'codewiki:compiled-wiki-first').text(), /codewiki_search/)
 
-if (process.env.DSH_CHECKOUT) {
-  const checkout = process.env.DSH_CHECKOUT
-  const dshPackage = name => pathToFileURL(path.join(checkout, 'node_modules', '@deepseek-ai', name, 'lib', 'index.js')).href
-  const { Context } = await import(dshPackage('cordis'))
-  const { createScope } = await import(dshPackage('dsh-scope'))
-  const systemPromptModule = await import(dshPackage('dsh-system-prompt'))
-  const { renderPrompt } = systemPromptModule
-  const ctx = new Context()
-  ctx.provide('sessionProjections', { register: async () => ({ stateOf: () => undefined }) })
-  await ctx.plugin(systemPromptModule.default ?? systemPromptModule.SystemPrompt)
-  const sp = ctx.get('systemPrompt')
-  const agent = { id: 'wiki-priority', session: { header: { cwd: wikiRepo } } }
-  const scope = createScope(ctx, agent)
-  agent.ctx = scope.ctx
-  ctx.provide('agents', { list: () => [agent] })
-  installUpdateReminder(ctx, enabled)
-  ctx.emit('agent/created', { agent })
-  await new Promise(resolve => setTimeout(resolve, 50))
-  const assembly = await sp.assemble({ scope: agent })
-  const prioritySection = assembly.sections.find(section => section.name === 'codewiki:compiled-wiki-first')
-  assert.ok(prioritySection, '真实 DSH SystemPrompt 必须装配出 codewiki:compiled-wiki-first')
-  assert.equal(prioritySection.order, 1)
-  const names = assembly.sections.map(section => section.name)
-  assert.ok(names.indexOf('codewiki:compiled-wiki-first') < names.indexOf('codewiki:update-reminder'))
-  assert.ok(assembly.sections.every(section => section.name === 'codewiki:compiled-wiki-first' || section.order <= 0 || section.order > 1),
-    'Wiki 优先指引必须位于 identity / persona 之外所有 section 之前')
-  assert.match(renderPrompt(assembly), /【CodeWiki 优先】/)
-  assert.match(renderPrompt(assembly), /codewiki_search/)
-  await scope.dispose?.()
-  await ctx.fiber.dispose()
-}
+const dshPackage = name => pathToFileURL(path.join(checkout, 'node_modules', '@deepseek-ai', name, 'lib', 'index.js')).href
+const { Context } = await import(dshPackage('cordis'))
+const { createScope } = await import(dshPackage('dsh-scope'))
+const { renderPrompt } = systemPromptModule
+const ctx = new Context()
+ctx.provide('sessionProjections', { register: async () => ({ stateOf: () => undefined }) })
+await ctx.plugin(systemPromptModule.default ?? systemPromptModule.SystemPrompt)
+const sp = ctx.get('systemPrompt')
+const agent = { id: 'wiki-priority', session: { header: { cwd: wikiRepo } } }
+const scope = createScope(ctx, agent)
+agent.ctx = scope.ctx
+ctx.provide('agents', { list: () => [agent] })
+installUpdateReminder(ctx, enabled)
+ctx.emit('agent/created', { agent })
+await new Promise(resolve => setTimeout(resolve, 50))
+const assembly = await sp.assemble({ scope: agent })
+const prioritySection = assembly.sections.find(section => section.name === 'codewiki:compiled-wiki-first')
+assert.ok(prioritySection, '真实 DSH SystemPrompt 必须装配出 codewiki:compiled-wiki-first')
+assert.equal(prioritySection.order, 1)
+const names = assembly.sections.map(section => section.name)
+assert.ok(names.indexOf('codewiki:compiled-wiki-first') < names.indexOf('codewiki:update-reminder'))
+assert.ok(assembly.sections.every(section => section.name === 'codewiki:compiled-wiki-first' || section.order <= 0 || section.order > 1),
+  'Wiki 优先指引必须位于 identity / persona 之外所有 section 之前')
+assert.match(renderPrompt(assembly), /【CodeWiki 优先】/)
+assert.match(renderPrompt(assembly), /codewiki_search/)
+await scope.dispose?.()
+await ctx.fiber.dispose()
 
 console.log('ok compiled-wiki tools are first: prompt priority + default both with wiki-ranked hits')
