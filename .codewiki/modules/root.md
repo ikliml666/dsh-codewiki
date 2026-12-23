@@ -7,6 +7,7 @@ source_files:
   - lib/change-set.js
   - lib/engine/apply-plan.js
   - lib/engine/client.js
+  - lib/compiled-wiki.js
 tags: []
 generated_by: fsoft-native
 fsoft_page: root.md

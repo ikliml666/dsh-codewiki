@@ -3,6 +3,7 @@ title: root_apply_plan：原生产物落地器
 type: module
 source_files:
   - lib/engine/apply-plan.js
+  - lib/compiled-wiki.js
 tags: []
 generated_by: fsoft-native
 fsoft_page: root/root_apply_plan.md
