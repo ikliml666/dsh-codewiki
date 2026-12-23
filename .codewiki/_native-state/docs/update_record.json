@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-12-23T09:41:17+0800",
-  "finished_at": "2026-12-23T09:43:40+0800",
-  "outcome": "incremental",
+  "started_at": "2026-12-23T09:46:51+0800",
+  "finished_at": "2026-12-23T09:46:51+0800",
+  "outcome": "no_change",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -25,308 +25,56 @@
   },
   "revision": {
     "old_commit": "5019aa07b35a9b659e981a07d9e0f5ae0d56e4f7",
-    "new_commit": "6f84992e871f5f7c9a98dc55ede881b14e1b6645",
+    "new_commit": "cfba646724bf4f609ba991339d00e60ddbe6152f",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
   },
   "diff": {
     "counts": {
-      "added": 4,
-      "deleted": 1,
+      "added": 0,
+      "deleted": 0,
       "interface": 0,
-      "body": 8,
+      "body": 0,
       "edge": 0,
       "renamed": 0
     },
-    "added": [
-      "lib\\compiled-wiki.js::hasCompiledWiki",
-      "lib\\compiled-wiki.js::isVisibleWikiPath",
-      "lib\\search\\refs.js::parseSearchRef",
-      "lib\\search\\refs.js::searchRefWindow"
-    ],
-    "deleted": [
-      "lib\\search\\tools.js::visibleWikiHit"
-    ],
+    "added": [],
+    "deleted": [],
     "interface": [],
-    "body": [
-      "index.js::install",
-      "index.js::installUpdateReminder",
-      "lib\\search\\refs.js::resolveSearchRef",
-      "lib\\search\\store.js::visit",
-      "lib\\search\\store.js::walkWikiSources",
-      "lib\\search\\tools.js::createSearchTools",
-      "lib\\search\\tools.js::nativeSearch",
-      "package.json::package.json"
-    ],
+    "body": [],
     "edge": [],
     "renamed": {}
   },
-  "repair": {
-    "renamed": {},
-    "removed": [],
-    "routing": [
-      {
-        "component_id": "lib\\compiled-wiki.js::hasCompiledWiki",
-        "rule": "untracked",
-        "leaf_path": null,
-        "new_leaf": false,
-        "detail": "not a selected leaf node"
-      },
-      {
-        "component_id": "lib\\compiled-wiki.js::isVisibleWikiPath",
-        "rule": "untracked",
-        "leaf_path": null,
-        "new_leaf": false,
-        "detail": "not a selected leaf node"
-      },
-      {
-        "component_id": "lib\\search\\refs.js::parseSearchRef",
-        "rule": "untracked",
-        "leaf_path": null,
-        "new_leaf": false,
-        "detail": "not a selected leaf node"
-      },
-      {
-        "component_id": "lib\\search\\refs.js::searchRefWindow",
-        "rule": "untracked",
-        "leaf_path": null,
-        "new_leaf": false,
-        "detail": "not a selected leaf node"
-      }
-    ],
-    "orphans": [],
-    "deleted_nodes": [],
-    "created_leaves": [],
-    "growth": {},
-    "growth_flagged": []
-  },
+  "repair": {},
   "reclustered": [],
-  "reports": {
-    "index.js": {
-      "leaf_path": [
-        "index.js"
-      ],
-      "mode": "edit",
-      "own": [
-        "index.js::install",
-        "index.js::installUpdateReminder"
-      ],
-      "adopted": {
-        "index.js::install": "1:same_file",
-        "index.js::installUpdateReminder": "1:same_file"
-      },
-      "up": [],
-      "context": [],
-      "refch": [],
-      "entered": [],
-      "left": [],
-      "children_added": [],
-      "children_removed": [],
-      "reclustered": false,
-      "page": "index.js"
-    },
-    "root_5/root_5_search": {
-      "leaf_path": [
-        "root_5",
-        "root_5_search"
-      ],
-      "mode": "edit",
-      "own": [
-        "lib\\search\\store.js::visit",
-        "lib\\search\\store.js::walkWikiSources",
-        "lib\\search\\refs.js::resolveSearchRef"
-      ],
-      "adopted": {
-        "lib\\search\\store.js::visit": "1:same_file",
-        "lib\\search\\store.js::walkWikiSources": "1:same_file",
-        "lib\\search\\refs.js::resolveSearchRef": "1:same_file"
-      },
-      "up": [],
-      "context": [],
-      "refch": [],
-      "entered": [],
-      "left": [],
-      "children_added": [],
-      "children_removed": [],
-      "reclustered": false,
-      "page": "root_5_search"
-    },
-    "root_6/root_6_runtime_tools": {
-      "leaf_path": [
-        "root_6",
-        "root_6_runtime_tools"
-      ],
-      "mode": "edit",
-      "own": [
-        "lib\\search\\tools.js::visibleWikiHit",
-        "lib\\search\\tools.js::createSearchTools",
-        "lib\\search\\tools.js::nativeSearch"
-      ],
-      "adopted": {
-        "lib\\search\\tools.js::visibleWikiHit": "1:same_file",
-        "lib\\search\\tools.js::createSearchTools": "1:same_file",
-        "lib\\search\\tools.js::nativeSearch": "1:same_file"
-      },
-      "up": [],
-      "context": [],
-      "refch": [
-        "visibleWikiHit"
-      ],
-      "entered": [],
-      "left": [],
-      "children_added": [],
-      "children_removed": [],
-      "reclustered": false,
-      "page": "root_6_runtime_tools"
-    },
-    "root_6/root_6_analyzer_tests": {
-      "leaf_path": [
-        "root_6",
-        "root_6_analyzer_tests"
-      ],
-      "mode": "edit",
-      "own": [
-        "package.json::package.json"
-      ],
-      "adopted": {},
-      "up": [],
-      "context": [],
-      "refch": [],
-      "entered": [],
-      "left": [],
-      "children_added": [],
-      "children_removed": [],
-      "reclustered": false,
-      "page": "root_6_analyzer_tests"
-    }
-  },
-  "ownership": [
-    {
-      "component_id": "index.js::install",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "index.js"
-      ],
-      "detail": "10 tracked components in file",
-      "deleted": false
-    },
-    {
-      "component_id": "index.js::installUpdateReminder",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "index.js"
-      ],
-      "detail": "10 tracked components in file",
-      "deleted": false
-    },
-    {
-      "component_id": "lib\\search\\refs.js::resolveSearchRef",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "root_5",
-        "root_5_search"
-      ],
-      "detail": "1 tracked components in file",
-      "deleted": false
-    },
-    {
-      "component_id": "lib\\search\\store.js::visit",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "root_5",
-        "root_5_search"
-      ],
-      "detail": "1 tracked components in file",
-      "deleted": false
-    },
-    {
-      "component_id": "lib\\search\\store.js::walkWikiSources",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "root_5",
-        "root_5_search"
-      ],
-      "detail": "1 tracked components in file",
-      "deleted": false
-    },
-    {
-      "component_id": "lib\\search\\tools.js::createSearchTools",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "root_6",
-        "root_6_runtime_tools"
-      ],
-      "detail": "2 tracked components in file",
-      "deleted": false
-    },
-    {
-      "component_id": "lib\\search\\tools.js::nativeSearch",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "root_6",
-        "root_6_runtime_tools"
-      ],
-      "detail": "2 tracked components in file",
-      "deleted": false
-    },
-    {
-      "component_id": "lib\\search\\tools.js::visibleWikiHit",
-      "rule": "1:same_file",
-      "leaf_path": [
-        "root_6",
-        "root_6_runtime_tools"
-      ],
-      "detail": "2 tracked components in file",
-      "deleted": true
-    }
-  ],
-  "active": [
-    {
-      "leaf": "index.js",
-      "page": "index.js",
-      "mode": "edit",
-      "order": 0
-    },
-    {
-      "leaf": "root_5/root_5_search",
-      "page": "root_5_search",
-      "mode": "edit",
-      "order": 1
-    },
-    {
-      "leaf": "root_6/root_6_runtime_tools",
-      "page": "root_6_runtime_tools",
-      "mode": "edit",
-      "order": 2
-    },
-    {
-      "leaf": "root_6/root_6_analyzer_tests",
-      "page": "root_6_analyzer_tests",
-      "mode": "edit",
-      "order": 3
-    }
-  ],
+  "reports": {},
+  "ownership": [],
+  "active": [],
   "write_sets": {},
-  "fallback": {
-    "r_leaf": 0.16,
-    "r_tree": 0.0,
-    "n_active": 4,
-    "n_leaves": 25,
-    "n_structural": 0,
-    "tau_full": 0.5,
-    "tau_tree": 0.3,
-    "fired": false
-  },
+  "fallback": {},
   "verdicts": [],
   "pages_written": [],
   "pages_removed": [],
   "write_set_violations": [],
   "stale_scan": {},
   "calls": [],
-  "detector_notes": [
-    "补齐 1 个未归属文件到已有叶子：lib\\compiled-wiki.js"
-  ],
+  "detector_notes": [],
   "errors": [],
-  "wall_seconds": 142.59,
-  "usage_report": null,
-  "run_id": "e3a1333d-df01-4333-b11c-a8da92b57a78"
+  "wall_seconds": 0.06,
+  "usage_report": {
+    "schema_version": 2,
+    "scope": "this run only (modules resumed from disk cost nothing)",
+    "currency": "USD",
+    "cost_status": "complete",
+    "incomplete": false,
+    "unknown_usage_calls": 0,
+    "n_calls": 0,
+    "totals": {
+      "cost_usd": 0.0
+    },
+    "by_phase": {},
+    "by_model": {},
+    "unpriced_models": [],
+    "calls": []
+  },
+  "run_id": "5fc6e2ea-341a-4a6a-be44-a436de9e4ad0"
 }

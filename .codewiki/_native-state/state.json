@@ -3,12 +3,12 @@
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
     "baseCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
-    "headCommit": "6f84992e871f5f7c9a98dc55ede881b14e1b6645"
+    "headCommit": "cfba646724bf4f609ba991339d00e60ddbe6152f"
   },
   "pendingChanges": {
     "state": "ok",
     "baseCommit": "1c3c8c20c2fbad1e78c93250ff72083c5b33bd10",
-    "headCommit": "6f84992e871f5f7c9a98dc55ede881b14e1b6645",
+    "headCommit": "cfba646724bf4f609ba991339d00e60ddbe6152f",
     "committed": [
       "CHANGELOG.md",
       "README.md",
@@ -35,11 +35,11 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "incremental",
+  "updateOutcome": "no_change",
   "fallbackReason": "",
   "missingRepair": null,
   "notes": [
     "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-mxzgv6a5-0-native（40 个文件）"
   ],
-  "updatedAt": "2026-12-23T01:43:40.836Z"
+  "updatedAt": "2026-12-23T01:46:52.178Z"
 }
