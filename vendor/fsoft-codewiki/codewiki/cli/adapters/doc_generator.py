@@ -680,7 +680,9 @@ class CLIDocumentationGenerator:
             backend_config = getattr(self, "_backend_config", None)
             if artifacts is not None and backend_config is not None:
                 artifacts.add_generation_info(metadata, backend_config)
-            metadata["usage"] = report
+            from codewiki.src.be.updater.record import append_update_history
+
+            metadata["usage"] = {k: v for k, v in report.items() if k != "calls"}
             record = getattr(self, "_last_update_record", None)
             if record is not None:
                 record.usage_report = report
@@ -688,14 +690,7 @@ class CLIDocumentationGenerator:
                 summary = record.summary()
                 if getattr(self, "_preserved_docs_dir", None):
                     summary["previous_docs"] = self._preserved_docs_dir
-                history = metadata.get("update_history", [])
-                if not isinstance(history, list):
-                    history = []
-                if history and history[-1].get("run_id") == record.run_id:
-                    history[-1] = summary
-                else:
-                    history.append(summary)
-                metadata.update(last_update=summary, update_history=history)
+                append_update_history(metadata, summary)
             save_metadata(path, metadata)
         except Exception:
             logging.getLogger(__name__).warning("Could not save the run usage report")

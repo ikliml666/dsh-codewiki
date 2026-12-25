@@ -1,8 +1,12 @@
 import ast
+import json
 import logging
+import os
+import re
 import traceback
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from codewiki.src.be.cluster_batch_cache import (
@@ -167,6 +171,43 @@ def partition_leaf_nodes_by_structure(
     return batches
 
 
+_JSON_LITERAL_RE = re.compile(r"\b(true|false|null)\b")
+_JSON_LITERAL_MAP = {"true": "True", "false": "False", "null": "None"}
+
+
+def _parse_mapping_text(text: str | None) -> dict[str, Any] | None:
+    """Parse a dict from Python literal, JSON, or markdown-fenced LLM text."""
+    if not text or not isinstance(text, str):
+        return None
+    cleaned = re.sub(r"```[A-Za-z_+-]*\s*", "", text).replace("```", "").strip()
+    candidates = [cleaned]
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start != -1 and end > start:
+        candidates.append(cleaned[start : end + 1])
+    for candidate in candidates:
+        try:
+            value = ast.literal_eval(candidate)
+            if isinstance(value, dict):
+                return value
+        except Exception:
+            pass
+        try:
+            value = json.loads(candidate)
+            if isinstance(value, dict):
+                return value
+        except Exception:
+            pass
+        try:
+            value = ast.literal_eval(
+                _JSON_LITERAL_RE.sub(lambda m: _JSON_LITERAL_MAP[m.group(1)], candidate)
+            )
+            if isinstance(value, dict):
+                return value
+        except Exception:
+            pass
+    return None
+
+
 def _cluster_via_llm(
     leaf_nodes: list[str],
     components: dict[str, Node],
@@ -202,22 +243,21 @@ def _cluster_via_llm(
         return {}
 
     try:
-        if "<GROUPED_COMPONENTS>" not in response or "</GROUPED_COMPONENTS>" not in response:
+        if "<GROUPED_COMPONENTS>" in response and "</GROUPED_COMPONENTS>" in response:
+            response_content = response.split("<GROUPED_COMPONENTS>")[1].split("</GROUPED_COMPONENTS>")[
+                0
+            ]
+        else:
             logger.warning(
-                "Invalid LLM clustering response for %s: missing <GROUPED_COMPONENTS> "
-                "tags; falling back. Response preview: %s...",
+                "LLM clustering response for %s has no <GROUPED_COMPONENTS> tags; "
+                "trying raw/JSON mapping parse.",
                 module_label,
-                str(response)[:200],
             )
-            return {}
+            response_content = response
 
-        response_content = response.split("<GROUPED_COMPONENTS>")[1].split("</GROUPED_COMPONENTS>")[
-            0
-        ]
-        module_tree = ast.literal_eval(response_content)
-
+        module_tree = _parse_mapping_text(response_content)
         if not isinstance(module_tree, dict):
-            logger.error(f"Invalid module tree format - expected dict, got {type(module_tree)}")
+            logger.error("Invalid module tree format - expected dict, got %s", type(module_tree))
             return {}
 
     except Exception as e:  # noqa: BLE001 — a failed LLM call must not abort clustering
@@ -270,14 +310,48 @@ def _merge_module_trees(target: dict[str, Any], addition: dict[str, Any]) -> Non
         )
 
 
+_GENERIC_DIR_SEGMENTS = {
+    "src", "lib", "app", "apps", "pkg", "packages", "source", "sources", "code",
+    "python", "java", "javascript", "typescript",
+}
+
+
 def _batch_fallback_name(
     batch: list[str], components: dict[str, Node], existing: dict[str, Any]
 ) -> str:
-    """Directory-derived module name for a batch whose LLM clustering failed."""
-    prefix = _common_path_prefix(
-        [components[node].relative_path for node in batch if node in components]
-    )
-    name = sanitize_module_name(prefix.replace("/", "_")) if prefix else "root"
+    """Directory-derived module name for a batch whose LLM clustering failed.
+
+    A cross-directory batch often has an empty common prefix; naming all of them
+    ``root`` merges unrelated components under one meaningless module. Pick the
+    most frequent meaningful directory segment instead, falling back to the
+    top file's stem.
+    """
+    rels = [str(components[node].relative_path or "").replace("\\", "/") for node in batch if node in components]
+    prefix = _common_path_prefix(rels)
+    meaningful_prefix = [
+        seg for seg in prefix.split("/") if seg and seg.lower() not in _GENERIC_DIR_SEGMENTS
+    ] if prefix else []
+    if meaningful_prefix:
+        name = sanitize_module_name("_".join(meaningful_prefix))
+    else:
+        seg_counts: Counter[str] = Counter()
+        stems: list[str] = []
+        for rel in rels:
+            parts = [p for p in rel.split("/") if p]
+            for seg in parts[:-1]:
+                if seg.lower() not in _GENERIC_DIR_SEGMENTS:
+                    seg_counts[seg] += 1
+            if parts:
+                stem = parts[-1].rsplit(".", 1)[0]
+                if stem and stem.lower() not in {"__init__", "index", "mod", "main"}:
+                    stems.append(stem)
+        if seg_counts:
+            best = sorted(seg_counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+            name = sanitize_module_name(best)
+        elif stems:
+            name = sanitize_module_name(Counter(stems).most_common(1)[0][0])
+        else:
+            name = "module"
     return resolve_unique_name(name, None, set(existing))
 
 
@@ -450,6 +524,24 @@ def cluster_modules(
                 batch_cache.scope_entry_count(cache_scope),
                 len(batches),
             )
+        # 并发只发生在「纯 LLM 拉取」段：prompt、缓存 lookup/store、合并、fallback
+        # 命名全部留在主线程按批次原序执行，保证合并顺序、缓存键与串行完全一致。
+        # 每个批次仍拿未变的 current_module_tree（不传入累积中的 merge），所以批次间
+        # 互不依赖，天然可并行。
+        try:
+            concurrency = int(
+                getattr(config, "cluster_batch_concurrency", None)
+                or os.getenv("CODEWIKI_CLUSTER_CONCURRENCY")
+                or 4
+            )
+        except (TypeError, ValueError):
+            concurrency = 4
+        concurrency = max(1, min(concurrency, 8))
+
+        prepared: dict[int, tuple[list[str], str, str, str]] = {}
+        partials: dict[int, dict[str, Any] | None] = {}
+        errors: dict[int, BaseException] = {}
+        missing: list[int] = []
         for i, batch in enumerate(batches, 1):
             batch_label = f"{module_label} (batch {i}/{len(batches)})"
             potential_core_components, _ = format_potential_core_components(batch, components)
@@ -459,34 +551,65 @@ def cluster_modules(
             request_fingerprint = (
                 clustering_request_fingerprint(config, prompt) if batch_cache is not None else ""
             )
+            prepared[i] = (batch, batch_label, prompt, request_fingerprint)
             if batch_cache is not None:
                 cached = batch_cache.lookup(
                     cache_scope, i, batch, request_fingerprint=request_fingerprint
                 )
                 if cached is not None:
                     cache_hits += 1
-                    _merge_module_trees(module_tree, cached)
+                    partials[i] = cached
                     continue
-            # Each batch gets the *unmodified* current_module_tree: passing the
-            # accumulating merge would flip format_cluster_prompt into its
-            # module-level variant mid-partition.
-            partial = _cluster_via_llm(
-                batch,
-                components,
-                config,
-                current_module_tree,
-                current_module_name,
-                batch_label,
-                completer,
-                prompt=prompt,
-            )
+            missing.append(i)
+
+        def _fetch_batch(i: int) -> tuple[int, dict[str, Any] | None, BaseException | None]:
+            batch, batch_label, prompt, _ = prepared[i]
+            try:
+                # Each batch gets the *unmodified* current_module_tree: passing the
+                # accumulating merge would flip format_cluster_prompt into its
+                # module-level variant mid-partition.
+                res = _cluster_via_llm(
+                    batch,
+                    components,
+                    config,
+                    current_module_tree,
+                    current_module_name,
+                    batch_label,
+                    completer,
+                    prompt=prompt,
+                )
+                return i, res, None
+            except Exception as exc:  # noqa: BLE001 — re-raised on main thread in batch order
+                return i, None, exc
+
+        if missing and concurrency > 1 and len(missing) > 1:
+            with ThreadPoolExecutor(max_workers=min(concurrency, len(missing))) as pool:
+                for i, res, err in pool.map(_fetch_batch, missing):
+                    partials[i] = res
+                    if err is not None:
+                        errors[i] = err
+        else:
+            for i in missing:
+                _, res, err = _fetch_batch(i)
+                partials[i] = res
+                if err is not None:
+                    errors[i] = err
+
+        for i, batch in enumerate(batches, 1):
+            batch_label = prepared[i][1]
+            request_fingerprint = prepared[i][3]
+            if i in errors:
+                err = errors[i]
+                # 熔断是 BaseException 不走这里；普通异常保持上游「单批失败降级、不拖垮整轮」语义。
+                logger.warning("Clustering LLM call raised for %s: %s", batch_label, err)
+            partial = partials.get(i)
             # Only validated LLM responses are resumable. A structural fallback
             # keeps this pass usable but must be retried after a later failure.
-            if batch_cache is not None and partial:
+            if batch_cache is not None and partial and i not in errors and i in missing:
                 batch_cache.store(
                     cache_scope, i, batch, partial, request_fingerprint=request_fingerprint
                 )
-            if not partial:
+            if not partial or i in errors:
                 name = _batch_fallback_name(batch, components, module_tree)
                 partial = {
                     name: {
@@ -591,22 +714,15 @@ def _parse_super_group_response(response: str | None) -> dict[str, Any] | None:
             "likely output truncation); keeping the flat module tree."
         )
         return None
-    if "<GROUPED_MODULES>" not in response or "</GROUPED_MODULES>" not in response:
-        logger.warning(
-            "Invalid super-grouping response: missing <GROUPED_MODULES> tags; "
-            "keeping the flat module tree. Response preview: %s...",
-            str(response)[:200],
-        )
-        return None
-    try:
-        grouping = ast.literal_eval(
-            response.split("<GROUPED_MODULES>")[1].split("</GROUPED_MODULES>")[0]
-        )
-    except Exception as e:  # noqa: BLE001 — a failed LLM call must not abort clustering
+    if "<GROUPED_MODULES>" in response and "</GROUPED_MODULES>" in response:
+        content = response.split("<GROUPED_MODULES>")[1].split("</GROUPED_MODULES>")[0]
+    else:
+        content = response
+    grouping = _parse_mapping_text(content)
+    if grouping is None:
         logger.warning(
             "Failed to parse super-grouping response; keeping the flat module "
-            "tree. Error: %s. Response preview: %s...",
-            e,
+            "tree. Response preview: %s...",
             str(response)[:200],
         )
         return None

@@ -18,6 +18,7 @@ const observations = []
 const ctx = {
   tools: { register(definition) { if (definition.name === 'read') originalRead = definition } },
   inject() {},
+  systemPrompt: { section() {}, getSectionOrder: () => 0 },
   emit(name, target, info, exec) { observations.push({ name, target, info, exec }) },
   workingDirectory: { ensure: async () => repo },
   fs: {

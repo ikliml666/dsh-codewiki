@@ -41,6 +41,24 @@
 
 六处改后增长指数 k 从 1.47–1.85 降到 0.86–1.12（线性）。
 
+### 3. `metadata.json` 跨轮无界膨胀与打断轮 outcome 谎报（`updater/record.py`、`cli/adapters/doc_generator.py`）
+
+| 文件 | 改动 | 为什么 |
+| --- | --- | --- |
+| `updater/record.py` | `HISTORY_LIMIT = 12`；新增 `compact_update_summary` / `append_update_history`，`merge_into_metadata` 改走它；`UpdateRecord.outcome` 默认 `None` | 原实现 `update_history` 无上限 append 含完整 `usage.calls` 明细的 `summary`（单轮明细可达百 KB 级），且 `_finish_usage` 与 `_merge_update_summary` 两处写法不一致（后者不去重），几十轮后 `metadata.json` 膨胀到数十 MB 并随基线提交进 git。现只保留聚合用量（`n_calls`/`totals`/`by_phase`/`by_model`），剥掉逐请求 `calls` 列表（仍在单轮 `update_record.json` 中完整保留），按 `run_id` 去重并截断到最近 12 条，顺带清理存量历史里的 `calls`。`outcome` 原默认 `'incremental'`，中途熔断/崩溃经 `finally` 落盘会把未完成轮写成 `incremental`；改为默认 `None`（orchestrator 四条正常结局路径均显式赋值），打断轮如实报未知 |
+
+### 4. 桥侧 400 熔断码不再被误判为「不支持 prompt caching」（`be/llm_services.py`）
+
+`_PromptCachingChatModel._completions_create` 原先把所有 HTTP 400/422 都当成缓存标记不被支持：桥侧空产出熔断返回的正是 400（`error.code='empty_response_breaker'`），结果它立刻去掉缓存标记重发一次必败请求，并把该模型进程内永久标成不支持缓存。现识别 `provider_error_code == 'empty_response_breaker'` 直接上抛，交给外层 `GuardedModel` / `guarded_call_llm` 转熔断。
+
+### 5. 聚类解析容错、多批次并发与兜底命名（`be/cluster_modules.py`）
+
+| 改动 | 为什么 |
+| --- | --- |
+| `_parse_mapping_text` 支持 markdown 代码围栏、JSON `true/false/null`、缺标签时的 `{...}` 提取；`_cluster_via_llm` 与 `_parse_super_group_response` 共用它 | 上游只认裸 `<GROUPED_COMPONENTS>` + `ast.literal_eval`，模型用 ```python 包裹或返回 JSON 布尔值就整批解析失败退化成兜底；解析后仍走原有 `normalize_module_partition` 与 super-group 成员校验，不放松结构约束 |
+| 多批次循环改为「主线程按序 lookup/merge/store/fallback + 线程池（默认 4，可用 `CODEWIKI_CLUSTER_CONCURRENCY` 或 `config.cluster_batch_concurrency` 调，1 为串行）并发拉取未命中批次」 | 原实现 N 个批次串行各等一次 LLM 往返；各批次输入都是未变的 `current_module_tree`，互不依赖。缓存读写与合并只在主线程做，合并顺序与串行逐字节一致；`ChannelBreakerTripped`（BaseException）不被 worker 捕获，直接中止本轮 |
+| `_batch_fallback_name` 在公共前缀为空/纯通用段（`src`/`lib` 等）时，按 batch 内最高频有意义目录段命名（同频取字典序），无则取文件 stem，经 `sanitize_module_name` + `resolve_unique_name` 去重 | 原实现跨目录 batch 公共前缀为空一律命名 `root`，多个失败批次以 `root`/`root_2` 形式把无关组件揉成伪模块 |
+
 ## 升级上游
 
 1. 拉取新 commit 到临时目录，**逐字节比对**当前本目录与旧 commit，确认本地差异只有上面的魔改点。

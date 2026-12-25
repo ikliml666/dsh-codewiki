@@ -2,6 +2,36 @@
 
 ## 未发布
 
+### Performance
+
+**侧边栏「编译任务 / 仓库总览」加载提速，不再空态闪烁或超时假死。**
+
+- 端点热路径去阻塞：`/jobs` 改走 `list({ panel: true })` 与 `isDeadCompileTarget(cwd, { cachedOnly: true })`，不在 HTTP 事件循环里同步 `spawnSync git` 或全盘扫源码目录；终态任务 `taskList` 清空、`blockers` 截 3 条并附 `blockerCount`。`/logs` 改走 `service.findSummary(jobId)`，不再为查一个任务跑全量 `list()` 摘要。
+- `/repos` 并发与缓存：多仓 `cw status` 用 `mapLimit(8)` 并发执行（去掉每仓第二次 `cw path` 子进程），单仓超时从 20s 收紧到 8s；结果缓存 30s，过期时先返回旧结果并后台单飞刷新（SWR），响应附 `stale: true`；`computeReposSig` 纳入已知仓库清单避免新登记仓库签名不变。`cw status` 非零退出或超时且 stdout 无明确状态时返回 `state: 'error'`，不再谎报 `clean`。`articleCount` 只数非 `_` 段可见 `.md`。
+- 任务存储读取：`JobStore` 新增 `loadIfChanged()`（签名含主文件 `mtime/ctime/size/ino` 与 `.corrupt` 隔离标记；`load()` 前后签名一致才缓存，`writeAtomic` 核对 rename 后 inode 未变才缓存），面板轮询不再每次全量 JSON.parse 任务文件，也不会漏掉外部新增 `.corrupt` 标记导致 fail-closed 失效；导出 `jobSummary(job, { panel: true })` 面向面板裁剪字段。合并回主题分支 `merge --no-ff` 补 `--no-verify`，与 `commit` 一致不被 husky/commit-msg 拦截。`isDeadCompileTargetAsync` 回退改走纯异步 `scanRepoFilesAsync`（去掉同步全盘扫描）。
+- 客户端渲染：默认落在「总览」页且不预拉 `/jobs`（进「任务」页才拉）；总览组件常驻挂载、切走仅隐藏 DOM 并暂停轮询（`active`），切回不闪「0 仓库 / 还没有可编译的仓库」假空态。`ReposTab` 分首次 loading / 错误可重试 / 就绪三态，`stale: true` 且无 `refreshError` 时 800ms 后自动补拉（有 `refreshError` 直接展示错误并交 10s 周期重试，不再 800ms 死循环）；活动任务存在时即使 `/jobs` 载荷不变也刷新渲染以保证耗时/ETA 走动。`apiGet` 增加 15s `AbortSignal.timeout`。
+- 实测：8 个本机真实仓库冷缓存 `/repos` 从 939ms 降至 219ms（约 4.3×），热缓存约 8.9ms；真实 React DOM（Edge headless + 宿主 React 19）首屏仓库列表约 190ms 出现，切 Tab 往返无假空态。
+
+### Fixed
+
+**原生编译提交产物与基线的原子性、可恢复性缺陷。**
+
+- `native-state.js` 的状态采集（`isStateDocPath` / `captureDocsDir`）排除 `*.prev.json` 与 `dsh_leaf_checkpoint`，不再把上一轮快照或检查点混入状态底稿；`buildStatePayload` 不再从 `prev` 继承 `forceFullReason`（避免一次失败后永久强制全量）。
+- 依赖图重建（`native-run.js`）`hydrate` 使用 `overwrite: true`，防止旧缓存污染新图；`persistState` 仅在 `done + canAdvance + capture 齐全` 时写入；idle 轮不写状态文件；`noChangeDrift`（引擎报 `no_change` 但受管旧图与新图在该文件上的组件增删/`body_hash`/签名/依赖边确有变化）写入 `forceFullReason` 与 `blocker` 而非静默跳过；纯顶层 import/注释/格式等非组件文本改动导致的正常 `no_change` 不误判为漂移（避免正常增量被降级 `partial` 并误触发下一轮全量重建）。
+- 提交器（`apply-plan.js`）：`isArticleProductPath` 只统计 `.codewiki/` 下非 `_` 段的 `.md` 正式文章（`CodeWiki.md` 入口、`_index.md`、状态目录都不算「已产出文章」）；`commitWikiArtifacts` 只检测真正的 `MERGE_HEAD` / `CHERRY_PICK_HEAD` 与 `rebase-merge` / `rebase-apply` 目录（不再因普通 rebase 的 `REBASE_HEAD` 或残留文件误拒提交）；`CodeWiki.md` 入口统一 `entryMode='keep'`（保护仓库手写入口不被覆盖，含无「人工维护」标记的既有入口）。
+
+### Performance
+
+**检索索引、引擎记录与 LLM 熔断链路开销收敛。**
+
+- 本地搜索（`lib/search/store.js`）：`reconcileNow` 对账查询去掉 `content` 大字段 SELECT；`searchCjkLexical` 先用 SQL `LIKE ... ESCAPE` 预筛（最多 400 个 token 超集）再走原 JS 打分，避免全表扫；`watchEventRelevant` 对 code 语料排除 `.git` / `.codewiki` / `node_modules`，wiki 语料只放行可见文章与非 `_` 段的目录路径（目录改名/删除不漏对账，同时排除 `_native-state` 与 `.json` 等非文章文件），减少无关文件触发的重索引。
+- 上游引擎（`vendor/fsoft-codewiki`）：`UpdateRecord` 历史记录设 `HISTORY_LIMIT=12` 上限并剥离 `usage.calls`、去重（此前每次 LLM 调用全量追加 `calls` 数组导致状态文件随轮次平方膨胀）；`doc_generator._finish_usage` 补写 `append_update_history`；`llm_services` 遇 `empty_response_breaker` 直接抛出，不再污染 `_CACHE_UNSUPPORTED` 缓存能力标记；`cluster_modules` 映射解析加固、`ThreadPoolExecutor` 默认 4 并发处理模块 fallback 命名，并让 `ChannelBreakerTripped` 穿透不吞。
+- 熔断（`channel_breaker.py`）：patch `create_fallback_models` 与全部 `call_llm` 绑定，确保子模块导入早期绑定后熔断依然生效；`note` / `note_compaction` / `trip` 加 `threading.Lock` 保证并发批次下计数与熔断置位原子、异常在锁外抛出。
+
+### Added
+
+- 新增回归测试：`tests/verify-panel-workspace-perf.mjs`（8 项，HTTP 端点 + SWR/tick 故障注入 + vm mini-React 客户端渲染）、`tests/verify-artifact-commit-perf.mjs`（13 项）、`tests/verify-search-index-perf.mjs`（6 项，含深层目录源码探测、半截 `.corrupt` 标记与 Unicode 折叠 LIKE 超集一致性）、`tests/test_batch3_perf.py`（11 项 unittest）、`tests/browser-panel-harness.mjs`（真实浏览器 DOM 验证脚本）。全部在当前代码通过，且四组单测在基点 `02a6e62` worktree 上均失败（先红后绿）；宿主 Electron 下 `tools/search/run-tests.mjs` 21 个搜索测试文件全过。两轮独立审核的必改项（含 `.corrupt` 签名与缓存掩盖绕过、运行期 `jobs.json` 损坏触发 `tick()` 未处理 Promise 拒绝、`scanRepoFilesAsync` 漏扫深层目录、SWR 刷新异常漏写 `refreshError`、`merge` 补 `--no-verify`）均已先写红测试复现、修根因后转绿并做变异验证。
+
 ### Added
 
 **有编译 CodeWiki 的仓库里，CodeWiki 工具与 Wiki 命中获得最高优先级。**

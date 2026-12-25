@@ -9,13 +9,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { hasCompiledWiki } from './lib/compiled-wiki.js'
 import z from '@deepseek-ai/schemastery'
 import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { collectChangeSet } from './lib/change-set.js'
-import { withQuotepathOff } from './lib/git-paths.js'
+import { withQuotepathOff, decodeGitPaths } from './lib/git-paths.js'
 import {
   buildUpdateRecord, saveUpdateRecord,
   describeOutcome, TERMINAL, UPDATE_RECORD_REL,
@@ -418,19 +418,36 @@ export function parseStatus(stdout) {
   return { state, changedFiles: sourceChanges, staleArticles, wikiChanges }
 }
 
-// wiki 篇数：递归统计 <repo>/.codewiki/ 下的 .md 文章（含 _index），总览卡展示用
+// wiki 篇数：只数对外可见的正式文章 .md（跳过 _index.md 与 _native-state/ 下的状态副本，
+// 判据与 isVisibleWikiPath / cw index 一致——否则篇数会把整棵状态底稿再算一遍）。
 function countWikiArticles(wikiPath) {
   try {
     let n = 0
     const walk = (dir) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.name.startsWith('_')) continue
         if (e.isDirectory()) walk(path.join(dir, e.name))
-        else if (e.name.endsWith('.md')) n++
+        else if (e.isFile() && e.name.endsWith('.md')) n++
       }
     }
     walk(wikiPath)
     return n
   } catch { return null }
+}
+
+async function mapLimit(items, limit, fn) {
+  const list = Array.from(items)
+  const out = new Array(list.length)
+  let next = 0
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++
+      out[i] = await fn(list[i], i)
+    }
+  }
+  const lanes = Math.min(Math.max(1, limit), list.length)
+  await Promise.all(Array.from({ length: lanes }, worker))
+  return out
 }
 
 
@@ -528,13 +545,14 @@ export function pickOverviewJob(jobs) {
   const stamp = (j) => String(j.updatedAt ?? j.finishedAt ?? j.createdAt ?? '')
   return pool.reduce((best, j) => (stamp(j) > stamp(best) ? j : best))
 }
-export function isWorktreeCwd(cwd) {
+export function isWorktreeCwd(cwd, { cachedOnly = false } = {}) {
   const dir = String(cwd ?? '').trim()
   if (!dir) return false
   const key = normPathKey(dir)
   const hit = worktreeCache.get(key)
   const now = Date.now()
   if (hit && now - hit.at < WORKTREE_CACHE_TTL_MS) return hit.wt
+  if (cachedOnly) return false // HTTP 热路径不在事件循环里 spawnSync git，缓存由后台扫描/总览预热填充
   let wt = false
   try { wt = detectLinkedWorktree(dir) !== null } catch { wt = false }
   worktreeCache.set(key, { wt, at: now })
@@ -551,7 +569,7 @@ export function isWorktreeCwd(cwd) {
 const SOURCE_PROBE_TTL_MS = 10 * 60 * 1000
 const SOURCE_PROBE_EMPTY_TTL_MS = Math.max(0, Number(process.env.DSH_CODEWIKI_SOURCE_PROBE_EMPTY_TTL_MS) || 60 * 1000)
 const sourceProbeCache = new Map() // normKey → { has, at }
-export function hasCompilableSources(cwd) {
+export function hasCompilableSources(cwd, { cachedOnly = false } = {}) {
   const dir = String(cwd ?? '').trim()
   if (!dir) return false
   let st
@@ -564,6 +582,7 @@ export function hasCompilableSources(cwd) {
     const ttl = hit.has ? SOURCE_PROBE_TTL_MS : SOURCE_PROBE_EMPTY_TTL_MS
     if (now - hit.at < ttl) return hit.has
   }
+  if (cachedOnly) return true // 未知时保守按「有源码」放行（不隐藏任务），且不在 HTTP 线程同步扫目录
   let has = false
   try { has = scanRepoFiles(dir).length > 0 } catch { has = false }
   sourceProbeCache.set(key, { has, at: now })
@@ -580,14 +599,75 @@ export function clearSourceProbeCache(cwd) {
 //   · 目录在、但扫不出可编译源码  → 空壳/只剩 node_modules 的残留，编译必然失败（1.2.1 起拒绝）
 // 目录已不存在时不算 dead：那是「历史任务的目录后来被删了」，历史记录仍有查看价值，
 // 不能因为 statSync 失败就把用户的历史数据从面板上抹掉。
-export function isDeadCompileTarget(cwd) {
+export function isDeadCompileTarget(cwd, { cachedOnly = false } = {}) {
   const dir = String(cwd ?? '').trim()
   if (!dir) return false
-  if (isWorktreeCwd(dir)) return true
+  if (isWorktreeCwd(dir, { cachedOnly })) return true
   let exists = false
   try { exists = fs.statSync(dir).isDirectory() } catch { exists = false }
   if (!exists) return false
-  return !hasCompilableSources(dir)
+  return !hasCompilableSources(dir, { cachedOnly })
+}
+
+const execFileAsync = (cmd, args, opts) => new Promise((resolve, reject) => {
+  execFile(cmd, args, opts, (error, stdout, stderr) => {
+    if (error) { error.stdout = stdout; error.stderr = stderr; reject(error); return }
+    resolve({ stdout, stderr })
+  })
+})
+
+async function scanRepoFilesAsync(dir) {
+  const matchEntry = async (base, e) => {
+    if (!e.isFile() || SCAN_SKIP_EXT.has(path.extname(e.name).toLowerCase())) return false
+    try {
+      const st = await fs.promises.stat(path.join(base, e.name))
+      return st.size > 0 && st.size <= SCAN_MAX_FILE_BYTES
+    } catch { return false }
+  }
+  const stack = [dir]
+  while (stack.length) {
+    const cur = stack.pop()
+    let entries
+    try { entries = await fs.promises.readdir(cur, { withFileTypes: true }) } catch { continue }
+    for (const e of entries) {
+      if (e.isDirectory()) {
+        if (!SCAN_SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) stack.push(path.join(cur, e.name))
+      } else if (await matchEntry(cur, e)) return true
+    }
+  }
+  return false
+}
+
+export async function isDeadCompileTargetAsync(cwd) {
+  const dir = String(cwd ?? '').trim()
+  if (!dir) return false
+  const key = normPathKey(dir)
+  const now = Date.now()
+  const wtHit = worktreeCache.get(key)
+  let wt = wtHit && now - wtHit.at < WORKTREE_CACHE_TTL_MS ? wtHit.wt : null
+  if (wt === null) {
+    let r = null
+    try {
+      const out = await execFileAsync('git', ['rev-parse', '--git-dir', '--git-common-dir'], { cwd: dir, encoding: 'utf8', timeout: 5000, windowsHide: true })
+      const [gitDirRaw, commonDirRaw] = String(out.stdout ?? '').trim().split(/\r?\n/)
+      if (gitDirRaw && commonDirRaw) {
+        const gitDir = path.resolve(dir, gitDirRaw)
+        const commonDir = path.resolve(dir, commonDirRaw)
+        r = path.normalize(gitDir).toLowerCase() !== path.normalize(commonDir).toLowerCase() ? { gitDir, commonDir } : null
+      }
+    } catch { r = null }
+    wt = Boolean(r)
+    worktreeCache.set(key, { wt, at: now })
+  }
+  if (wt) return true
+  let exists = false
+  try { exists = (await fs.promises.stat(dir)).isDirectory() } catch { exists = false }
+  if (!exists) return false
+  const srcHit = sourceProbeCache.get(key)
+  if (srcHit && now - srcHit.at < (srcHit.has ? SOURCE_PROBE_TTL_MS : SOURCE_PROBE_EMPTY_TTL_MS)) return !srcHit.has
+  const has = await scanRepoFilesAsync(dir)
+  sourceProbeCache.set(key, { has, at: Date.now() })
+  return !has
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,11 +1091,29 @@ function nativeResultBrief(nr) {
   }
 }
 
-function jobSummary(job) {
+// 面板日志块只渲染这几列（client.js engineLogBlock）；chunks/usage 等大对象留在 NDJSON
+// 全量日志（/api/codewiki/logs）里，不进内存 job.nativeLogs、不进 jobs.json、不进 2s 轮询。
+function nativeLogBrief(e) {
+  if (!e || typeof e !== 'object') return { at: '' }
+  const out = { at: e.at ?? '' }
+  for (const k of ['phase', 'kind', 'detail', 'method', 'path', 'status', 'ms', 'text', 'message', 'reason']) {
+    const v = e[k]
+    if (v === undefined || v === null) continue
+    out[k] = typeof v === 'string' ? v.slice(0, 500) : v
+  }
+  return out
+}
+
+export function jobSummary(job, { panel = false } = {}) {
   // tps：最近任务样本的聚合（总输出 token / 总生成毫秒），尚无完成任务时为 null
   const samples = job.tpsSamples ?? []
   const tok = samples.reduce((a, x) => a + (x.outputTokens ?? 0), 0)
   const ms = samples.reduce((a, x) => a + (x.durationMs ?? 0), 0)
+  const taskList = [
+    ...(job.articles ?? []).map((a) => ({ name: a.name, state: a.ok ? 'done' : 'failed' })),
+    ...(() => { const settled = new Set((job.articles ?? []).map((a) => a.name)); return (job.tasks ?? []).filter((t) => !settled.has(t.name)).map((t) => ({ name: t.name, state: 'pending' })) })(),
+  ]
+  const blockers = Array.isArray(job.blockers) ? job.blockers : []
   return {
     id: job.id,
     cwd: job.cwd,
@@ -1028,11 +1126,9 @@ function jobSummary(job) {
     failedCount: job.failedCount,
     cancelRequested: job.cancelRequested === true,
     articles: (job.articles ?? []).map((a) => ({ name: a.name, ok: a.ok })),
-    // 全程任务明细：已结算（done/failed）在前，当前批次待办（pending）在后；进度条分母即其长度
-    taskList: [
-      ...(job.articles ?? []).map((a) => ({ name: a.name, state: a.ok ? 'done' : 'failed' })),
-      ...(() => { const settled = new Set((job.articles ?? []).map((a) => a.name)); return (job.tasks ?? []).filter((t) => !settled.has(t.name)).map((t) => ({ name: t.name, state: 'pending' })) })(),
-    ],
+    // 终态任务面板只渲染 articles 计数（client.js jobCard 在非 active 时不展开 taskList，
+    // 分母回退 articles.length）；taskList 全量留给 codewiki_progress 逐篇清单与活动任务。
+    taskList: (panel && JOB_TERMINAL.has(job.stage)) ? [] : taskList,
     batchProgress: job.batchProgress ?? null,
     batchSubmittedAt: job.batchSubmittedAt ?? null,
     stageStartedAt: job.stageStartedAt ?? null,
@@ -1043,7 +1139,8 @@ function jobSummary(job) {
     // 「部分文章写成但仍有未消化/失败/质量问题的变化」，failed 表示没有任何成果可交付。
     // 面板与 codewiki_progress 共用本结构，缺了这三个字段用户只能从 stage 猜。
     outcome: job.outcome ?? null,
-    blockers: (job.blockers ?? []).slice(0, 20),
+    blockers: panel ? blockers.slice(0, 3) : blockers.slice(0, 20),
+    blockerCount: blockers.length,
     canAdvanceBaseline: job.canAdvanceBaseline === true,
     baselineEligible: job.baselineEligible === true,
     baselineAdvanced: job.baselineAdvanced === true,
@@ -1070,7 +1167,7 @@ function jobSummary(job) {
     nativeResult: nativeResultBrief(job.nativeResult),
     // 引擎事件日志：内存里最近 40 条给面板即时看；完整 NDJSON 在仓库外的
     // 临时目录（见 lib/job-logs.js），端点 /api/codewiki/logs 按需翻全量。
-    nativeLogs: (job.nativeLogs ?? []).slice(-40),
+    nativeLogs: (job.nativeLogs ?? []).slice(-40).map(nativeLogBrief),
     logFile: job.channel === 'native' ? logFileFor(job.id) : null,
     logError: job.logError ?? null,
     error: job.error ?? null,
@@ -1099,7 +1196,7 @@ export function autoCommitState(job) {
   return 'pending'
 }
 
-function createJobService(config) {
+export function createJobService(config) {
   const jobs = loadJobs()
   for (const j of jobs) rememberRepo(j.cwd) // 一次性种子：旧历史进已知仓库清单
   let timer = null
@@ -1168,7 +1265,8 @@ function createJobService(config) {
   // 磁盘吸收：另一实例新增的 job、或同 id 但磁盘更新且本实例没动过的 job，并回内存——
   // 防止 flush 用本实例的过期快照覆盖掉对方的活动 job。
   function mergeFromDisk() {
-    const snap = store.loadForIdempotency()
+    const snap = store.loadIfChanged()
+    if (snap.unchanged) return null
     if (!snap.safe) throw new Error(`CodeWiki 任务现场不可读：${snap.error ?? snap.state}；已停止推进，避免重复执行`)
     const merged = mergeJobLists({ mine: jobs, disk: snap.jobs, dirtyIds })
     // 幽灵任务回收：owner 不是我、本实例也没动过的任务，磁盘上已不存在，说明它被
@@ -1177,9 +1275,11 @@ function createJobService(config) {
     const diskIds = new Set(snap.jobs.map((j) => j.id))
     const kept = merged.jobs.filter((j) => diskIds.has(j.id) || !j.owner || j.owner === instanceId || dirtyIds.has(j.id))
     const dropped = merged.jobs.length - kept.length
-    if (!merged.changed && !dropped) return
-    jobs.length = 0
-    jobs.push(...kept)
+    if (merged.changed || dropped) {
+      jobs.length = 0
+      jobs.push(...kept)
+    }
+    return snap.jobs
   }
   const flush = () => {
     if (stopped) return
@@ -1217,8 +1317,9 @@ function createJobService(config) {
   }
   // 跨实例取消：另一实例 cancel 的 job 不在本实例内存现场（dirtyIds 之外才允许被磁盘覆盖，
   // 但本实例若正在推进它，内存对象永远不被磁盘覆盖）——每轮 tick 开头从磁盘拾取取消标记。
-  function syncCancelFlags() {
-    const disk = store.load().jobs
+  function syncCancelFlags(diskJobs) {
+    if (diskJobs === null) return // 磁盘签名自本实例上次读/写未变，不可能有外部写入的新取消标记
+    const disk = Array.isArray(diskJobs) ? diskJobs : store.load().jobs
     if (!disk.length) return
     for (const j of jobs) {
       if (JOB_TERMINAL.has(j.stage) || j.cancelRequested) continue
@@ -1331,7 +1432,7 @@ function createJobService(config) {
   function recordNativeLog(job, entry) {
     const at = entry?.at || new Date().toISOString()
     const item = { at, ...entry }
-    job.nativeLogs = [...(job.nativeLogs ?? []), item].slice(-NATIVE_LOG_MEMORY)
+    job.nativeLogs = [...(job.nativeLogs ?? []), nativeLogBrief(item)].slice(-NATIVE_LOG_MEMORY)
     if (appendLog(job.id, item)) {
       job.logError = null
     } else if (!job.logError) {
@@ -1339,6 +1440,7 @@ function createJobService(config) {
       job.logError = '引擎日志写入失败（详见宿主临时目录权限）'
       note(job, `引擎日志写入失败 —— 后续事件只在内存里保留最近 ${NATIVE_LOG_MEMORY} 条`)
     }
+    touch(job)
   }
 
   // 原生通道单次编译：起一条长任务，结果为 EngineResult（含 gate/apply 现场）。
@@ -1465,13 +1567,19 @@ function createJobService(config) {
         onLog: (e) => recordNativeLog(job, e),
       }))
       .then(
-        (res) => nativeResults.set(job.id, res),
+        (res) => {
+          nativeResults.set(job.id, res)
+          // 引擎已落地/提交完成：立刻推一步收割并落盘终态，不等下一个 10s tick——
+          // 缩短「git 已有产物提交但 jobs.json 仍是非终态」窗口，避免重启后被当孤儿整轮重放。
+          void tick()
+        },
         (err) => {
           nativeResults.set(job.id, null)
           if (!JOB_TERMINAL.has(job.stage)) {
             const msg = `原生引擎执行失败 —— ${String(err?.message ?? err)}`
             note(job, msg)
             fail(job, msg)
+            flush()
           }
         },
       )
@@ -1530,25 +1638,10 @@ function createJobService(config) {
       // 在 res.error 里（如「引擎正常退出但没有 result 消息（协议破坏）」），
       // 不搬过来，面板与 codewiki_progress 就只剩一句「编译未成立」，等于要人去猜。
       if (res.error && !job.error) job.error = String(res.error.message ?? '').slice(0, 500) || null
-      job.nativeResult = {
-        outcome: res.outcome,
-        stage: res.stage ?? null,
-        engine: res.engine ?? null,
-        gate: res.gate ?? null,
-        apply: res.apply ?? null,
-        engineLock: res.engineLock ?? null,
-        // 产物位置要随结果出去：`rawTree` 是引擎原始 docs 树在被消费之前的留档
-        // （设计文档 L20 的事实来源）。不搬出来的话，留档虽然写成了，却没有任何
-        // 人能从 job 结果里找到它 —— 等于没留。
-        artifacts: res.artifacts ?? null,
-        // 增量现场必须随结果出去：决议（full/update）、变化集、水合清单、
-        // 引擎自报的 updateOutcome、未消费凭据。面板与 codewiki_progress 靠它
-        // 回答「这一轮到底走了增量还是退了全量、变化有没有被吃干净」；
-        // 不搬过来的话，外层只能看到一个 outcome，增量语义又变成不可观测。
-        incremental: res.incremental ?? null,
-        usage: res.usage ?? null,
-        notes: (res.notes ?? []).slice(-10),
-      }
+      // 完整明细已消费进 job 的 usage/articles/blockers/stageTimings 与留档目录、update-record 文件；
+      // 下游（jobSummary / client.js）只读 nativeResultBrief 形状。此前把 gate/incremental 全量塞进
+      // job.nativeResult 随 jobs.json 持久化（实测占 jobs.json 518KB），每次 flush 整文件重写都背着它。
+      job.nativeResult = nativeResultBrief(res)
       if (Array.isArray(res.gate?.articles) && res.gate.articles.length) {
         // 文章明细取质量门的真实产物清单：面板的「已写/失败」是这里来的，
         // 不是从引擎自报的计数推——引擎说写了 20 篇、门说只有 17 篇合格，以门为准。
@@ -1583,6 +1676,7 @@ function createJobService(config) {
         // done）。再提交一次只会重复提交同一批产物。
         finishJob(job, res.outcome, res.blockers ?? [])
       }
+      flush() // 收割即落盘：不把终态押在「下一个 tick 还会按时到来」上
       return true
     }
     if (nativeRuns.has(job.id)) return true // 在跑，等下轮
@@ -1633,8 +1727,24 @@ function createJobService(config) {
     if (!tickLockToken) return // 另一实例正在推进，本轮让路
     ticking = true
     try {
-      mergeFromDisk()
-      syncCancelFlags()
+      try {
+        await tickBody()
+      } catch (err) {
+        // jobs 现场损坏（mergeFromDisk fail-closed）或落盘异常：停止本轮推进并记录，
+        // 绝不让定时器/引擎回调里的 void tick() 变成 unhandledRejection 拖垮宿主进程。
+        console.error(`[codewiki] tick 中止：${String(err?.message ?? err)}`)
+      }
+    } finally {
+      store.releaseTickLock(tickLockToken)
+      tickLockToken = null
+      ticking = false
+    }
+  }
+
+  async function tickBody() {
+    {
+      const diskJobs = mergeFromDisk()
+      syncCancelFlags(diskJobs)
       for (const job of jobs) {
         if (!JOB_TERMINAL.has(job.stage) && heartbeat(job, { instanceId })) touch(job)
       }
@@ -1757,10 +1867,6 @@ function createJobService(config) {
         if (JOB_TERMINAL.has(job.stage)) persist()
       }
       flush()
-    } finally {
-      store.releaseTickLock(tickLockToken)
-      tickLockToken = null
-      ticking = false
     }
   }
 
@@ -1903,7 +2009,9 @@ function createJobService(config) {
     return true
   }
 
-  const list = () => { mergeFromDisk(); return jobs.map(jobSummary) }
+  const list = (opts) => { mergeFromDisk(); return jobs.map((j) => jobSummary(j, opts)) }
+  const listActiveCwds = () => { mergeFromDisk(); return jobs.filter((j) => !JOB_TERMINAL.has(j.stage)).map((j) => String(j.cwd ?? '')) }
+  const findSummary = (id) => { mergeFromDisk(); const j = jobs.find((x) => x.id === id); return j ? jobSummary(j) : null }
   const findActive = (cwd) => {
     mergeFromDisk()
     const key = normPathKey(cwd)
@@ -1925,7 +2033,7 @@ function createJobService(config) {
     timer = null
   }
 
-  return { submit, cancel, list, findActive, start, stop }
+  return { submit, cancel, list, listActiveCwds, findSummary, findActive, start, stop, tick }
 }
 
 
@@ -2796,16 +2904,15 @@ export function installWebServer(ctx, service, extra = {}) {
       handler: (req, res) => {
         if (!guard(req, res)) return
         try {
-          let list = service.list()
+          let list = service.list({ panel: true })
           // workspaceOnly（默认开）：Temp 沙箱与任意路径的**终态**任务不出现在面板。
           // 非终态（queued/编译中）始终显示：单项目串行下闸门可能被一个不在工作区
           // 清单里的项目（如 worktree）占住，藏掉它用户既看不到谁在编译也无法取消。
           const wsPaths = wsFilterPaths()
           if (wsPaths) list = list.filter((j) => !JOB_TERMINAL.has(j.stage) || isExcluded(j.cwd, wsPaths))
-          // 编译对象闸门（1.2.1）：worktree 目录与无可编译源码的空壳目录的任务一律不出现在
-          // 任务列表——这类任务本身就不该存在（submit 闸门已拦），残留条目只会在面板上
-          // 占位并干扰「在等谁」的队列可见性判断。判定带 60s/10min 缓存，2s 轮询不会打爆 git。
-          list = list.filter((j) => !isDeadCompileTarget(j.cwd))
+          // 编译对象闸门（1.2.1）：只查已填充的缓存（cachedOnly），缓存未命中先保守放行——
+          // 绝不在 2s 轮询的 HTTP handler 里 spawnSync git / 同步扫上千文件阻塞事件循环。
+          list = list.filter((j) => !isDeadCompileTarget(j.cwd, { cachedOnly: true }))
           // 排队可见性：queued 任务标注「在等谁」——正在跑的项目 + 排在它前面的 queued
           //（按提交顺序，jobs 列表本身已按 createdAt 升序）。面板直接渲染，不再让用户猜。
           const running = list.filter((j) => !JOB_TERMINAL.has(j.stage) && j.stage !== 'queued' && j.stage !== 'submitting')
@@ -2827,9 +2934,103 @@ export function installWebServer(ctx, service, extra = {}) {
         }
       },
     })
-    // 仓库总览：jobs 历史工作区的 wiki 状态（cw status 现算，30s 缓存——面板 2s 轮询不打爆 git）
+    // 仓库总览：并发拉取（有界并发 8 跑 cw status）+ SWR 缓存 + 单飞刷新 + 启动预热。
+    // 旧实现缓存 miss 时串行 for 每个仓 await `cw status` 再 await `cw path`（各 30s 超时），
+    // N 个仓冷缓存要串行跑 2N 个子进程，前端只能干等首包（界面上同时挂着全 0 与「从未扫描」假空态）。
     let reposCache = null
     let reposCacheAt = 0
+    let reposInflight = null
+    let reposRefreshError = null
+    const computeReposSig = () => {
+      // 缓存签名 = 工作区清单 + 已知仓库清单 + 当前非终态任务的工作区 + 排除清单变更版本
+      const p = wsFilterPaths()
+      const known = loadKnownRepos().map((dir) => normPathKey(dir)).sort()
+      const active = service.listActiveCwds().map((dir) => normPathKey(dir)).sort()
+      return [...(p ? [...p].map(normPathKey).sort() : []), ...known, ...active, `exclude:${schedState.excludeVersion ?? 0}`].join('|')
+    }
+    const buildReposSnapshot = async (sig) => {
+      const c = liveConfig(config ?? {})
+      const seen = new Map() // normKey → 展示用 cwd
+      const jobsByCwd = new Map() // 展示用 cwd → 该仓全部候选任务
+      const wsPaths = wsFilterPaths()
+      const inWs = (dir) => !wsPaths || isExcluded(dir, wsPaths)
+      const candidates = []
+      const addCandidate = (dir, job) => {
+        if (!dir) return
+        const k = normPathKey(dir)
+        const shown = seen.get(k) ?? dir
+        seen.set(k, shown)
+        if (!jobsByCwd.has(shown)) jobsByCwd.set(shown, [])
+        if (job) jobsByCwd.get(shown).push(job)
+      }
+      for (const j of service.list()) if (!JOB_TERMINAL.has(j.stage) || inWs(j.cwd)) addCandidate(j.cwd, j)
+      for (const dir of loadKnownRepos()) if (inWs(dir)) addCandidate(dir, undefined)
+      await mapLimit([...seen.values()], 8, async (dir) => {
+        if (await isDeadCompileTargetAsync(dir)) seen.delete(normPathKey(dir))
+      })
+      const binary = resolveBinary(c)
+      const repos = await mapLimit([...seen.values()], 8, async (cwd) => {
+        const last = pickOverviewJob(jobsByCwd.get(cwd))
+        const base = {
+          cwd,
+          excluded: isExcluded(cwd, c.excludePaths),
+          lastJob: last ? {
+            id: last.id, kind: last.kind, stage: last.stage, auto: last.auto === true,
+            finishedAt: last.finishedAt ?? null, writtenCount: last.writtenCount ?? 0,
+            tps: last.tps ?? null, batchProgress: last.batchProgress ?? null,
+            batchSubmittedAt: last.batchSubmittedAt ?? null,
+            taskList: JOB_TERMINAL.has(last.stage) ? [] : (last.taskList ?? []),
+          } : null,
+        }
+        try {
+          const st = await runCw(binary, cwd, ['status'], 8000)
+          const status = parseStatus(st.stdout)
+          // runCw 子进程 ENOENT / 超时 SIGKILL / 非零退出也 resolve：stdout 为空时 parseStatus 会落到
+          // 默认 clean，把已删目录或超时谎报成「干净」。
+          if (st.timedOut || st.exitCode !== 0) {
+            const reason = st.timedOut ? 'cw status 超时（8s）' : `cw status 失败（exit ${st.exitCode}）`
+            return { ...base, state: 'error', error: `${reason}${st.stderr ? `：${String(st.stderr).trim().slice(0, 200)}` : ''}`, wikiPath: path.join(cwd, '.codewiki'), articleCount: null }
+          }
+          // wiki 固定在仓库内 .codewiki（与 cw wiki_path() 一致），省掉每仓一次 `cw path` 子进程。
+          const wp = path.join(cwd, '.codewiki')
+          return {
+            ...base,
+            state: status.state,
+            staleArticles: status.staleArticles.length,
+            changedFiles: status.changedFiles.length,
+            wikiPath: wp,
+            articleCount: countWikiArticles(wp),
+          }
+        } catch (err) {
+          return { ...base, state: 'error', error: String(err?.message ?? err), wikiPath: path.join(cwd, '.codewiki'), articleCount: null }
+        }
+      })
+      return {
+        sig,
+        repos,
+        scheduler: {
+          enabled: c.autoUpdate,
+          intervalMin: c.autoUpdateMin,
+        },
+      }
+    }
+    const refreshRepos = async () => {
+      if (reposInflight) return reposInflight // 单飞：并发请求/预热共享同一次扫描
+      reposInflight = (async () => {
+        const sig = computeReposSig()
+        const snap = await buildReposSnapshot(sig)
+        reposCache = snap
+        reposCacheAt = Date.now()
+        reposRefreshError = null
+        return snap
+      })()
+        .catch((err) => {
+          reposRefreshError = String(err?.message ?? err)
+          throw err
+        })
+        .finally(() => { reposInflight = null })
+      return reposInflight
+    }
     ws.register({
       kind: 'exact',
       path: '/api/codewiki/repos',
@@ -2837,71 +3038,32 @@ export function installWebServer(ctx, service, extra = {}) {
       handler: async (req, res) => {
         if (!guard(req, res)) return
         try {
-        const wsSig = (() => {
-          // 缓存签名 = 工作区清单 + 当前非终态任务的工作区 + 排除清单变更版本：编译中的仓库进出总览
-          // （如 worktree 任务开始/收尾）或排除状态刚被工具改动时必须立即反映，不吃 30s 陈旧缓存。
-          const p = wsFilterPaths()
-          const active = service.list().filter((j) => !JOB_TERMINAL.has(j.stage)).map((j) => path.normalize(String(j.cwd ?? ''))).sort()
-          return [...(p ? [...p].sort() : []), ...active, `exclude:${schedState.excludeVersion}`].join('|')
-        })()
-        if (!reposCache || reposCache.sig !== wsSig || Date.now() - reposCacheAt > 30000) {
+          let wsSig = null
+          try { wsSig = computeReposSig() } catch { wsSig = null }
+          const fresh = Boolean(reposCache && reposCache.sig === wsSig && Date.now() - reposCacheAt <= 30000)
+          let stale = false
+          if (!fresh) {
+            if (!reposCache) {
+              // 首次没有任何缓存：并行拉完后直接回真实数据；失败显式报 500，不伪造空仓库。
+              await refreshRepos().catch(() => {})
+              if (!reposCache) throw new Error(reposRefreshError ?? '仓库总览刷新失败')
+            } else {
+              // 已有旧结果：先立即返回旧结果并后台单飞刷新（SWR），前端拿到 stale:true 后短延迟补拉一次。
+              void refreshRepos().catch(() => {})
+              stale = true
+            }
+          }
+          // 调度状态与待确认每次从内存实时合并，不吃 30s 缓存。
           const c = liveConfig(config ?? {})
-          const normKey = (p) => path.normalize(String(p ?? '')).replace(/[\\/]+$/, '').toLowerCase()
-          const seen = new Map() // normKey → 展示用 cwd（job 历史形态优先，knownRepos 补缺）
-          const jobsByCwd = new Map() // 展示用 cwd → 该仓全部候选任务
-          const putCwd = (dir, job) => {
-            if (!dir) return
-            // 编译对象闸门（1.2.1）：worktree 目录与无可编译源码的空壳目录不进仓库总览——
-            // 它们永远编译不出东西，出现在总览里只会诱导用户反复手动提交。
-            if (isDeadCompileTarget(dir)) return
-            const k = normKey(dir)
-            const shown = seen.get(k) ?? dir
-            seen.set(k, shown)
-            if (!jobsByCwd.has(shown)) jobsByCwd.set(shown, [])
-            if (job) jobsByCwd.get(shown).push(job)
-          }
-          // workspaceOnly（默认开）：总览只显示已添加工作区（含其子仓库）——knownRepos/job
-          // 历史里的 Temp 沙箱与任意路径目录不再出现；无清单时不过滤。
-          // 非终态任务的工作区例外放行（同 jobs 端点）：编译中的仓库必须可见。
-          const wsPaths = wsFilterPaths()
-          const inWs = (dir) => !wsPaths || isExcluded(dir, wsPaths)
-          for (const j of service.list()) if (!JOB_TERMINAL.has(j.stage) || inWs(j.cwd)) putCwd(j.cwd, j)
-          for (const dir of loadKnownRepos()) if (inWs(dir)) putCwd(dir, undefined)
-          const repos = []
-          for (const cwd of seen.values()) {
-            const last = pickOverviewJob(jobsByCwd.get(cwd))
-            const base = {
-              cwd,
-              excluded: isExcluded(cwd, c.excludePaths),
-              lastJob: last ? {
-                id: last.id, kind: last.kind, stage: last.stage, auto: last.auto === true,
-                finishedAt: last.finishedAt ?? null, writtenCount: last.writtenCount ?? 0,
-                tps: last.tps ?? null, batchProgress: last.batchProgress ?? null,
-                batchSubmittedAt: last.batchSubmittedAt ?? null,
-                taskList: JOB_TERMINAL.has(last.stage) ? [] : (last.taskList ?? []),
-              } : null,
-            }
-            try {
-              const binary = resolveBinary(c)
-              const st = await runCw(binary, cwd, ['status'], 20000)
-              const status = parseStatus(st.stdout)
-              const wp = await wikiPathFor(cwd, binary).catch(() => null)
-              repos.push({
-                ...base,
-                state: status.state,
-                staleArticles: status.staleArticles.length,
-                changedFiles: status.changedFiles.length,
-                wikiPath: wp,
-                articleCount: wp ? countWikiArticles(wp) : null,
-              })
-            } catch (err) {
-              repos.push({ ...base, state: 'error', error: String(err?.message ?? err) })
-            }
-          }
-          reposCache = {
-            sig: wsSig,
-            repos,
+          const livePending = (schedState.pendingConfirm ?? []).map((p) => p.cwd)
+          const livePendingKeys = new Set(livePending.map(normPathKey))
+          writeJson(res, 200, {
+            ...reposCache,
+            stale,
+            refreshError: reposRefreshError,
+            repos: (reposCache.repos ?? []).map((r) => ({ ...r, needsConfirm: livePendingKeys.has(normPathKey(r.cwd)) })),
             scheduler: {
+              ...reposCache.scheduler,
               enabled: c.autoUpdate,
               intervalMin: c.autoUpdateMin,
               lastScan: schedState.lastScan ? new Date(schedState.lastScan).toISOString() : null,
@@ -2909,26 +3071,13 @@ export function installWebServer(ctx, service, extra = {}) {
               lastError: schedState.lastError ?? null,
               lastScanRepos: schedState.lastScanRepos ?? null,
               lastScanSubmitted: schedState.lastScanSubmitted ?? null,
-              // 分工口径：本轮扫到但已有活动任务（幂等命中）、以及判态干净/无变更可做的仓数。
-              // 只暴露 submitted 时，「扫到 N 仓、提交 0」无法区分「正在编译」与「无事可做」。
               lastScanBusy: schedState.lastScanBusy ?? null,
               lastScanNoop: schedState.lastScanNoop ?? null,
-              // 因 workspaceOnly 被跳过（不在已添加工作区里）的仓数：否则「清单里有 N 个仓库、
-              // 扫到 M 个」的缺口在面板上无法解释，用户会以为调度器丢了仓库。
               lastScanSkipped: schedState.lastScanSkipped ?? null,
+              lastScanPending: schedState.lastScanPending ?? null,
+              pendingConfirm: livePending,
             },
-          }
-          reposCacheAt = Date.now()
-        }
-        // 待确认状态与 needsConfirm 不进 30s 缓存：它随调度心跳实时变化，缓存会让用户
-        // 在「已登记待确认」后 30 秒内看不到确认按钮（面板每 2s 拉一次）。这两项每次求值。
-        const livePending = (schedState.pendingConfirm ?? []).map((p) => p.cwd)
-        const livePendingKeys = new Set(livePending.map(normPathKey))
-        writeJson(res, 200, {
-          ...reposCache,
-          repos: (reposCache.repos ?? []).map((r) => ({ ...r, needsConfirm: livePendingKeys.has(normPathKey(r.cwd)) })),
-          scheduler: { ...reposCache.scheduler, lastScanPending: schedState.lastScanPending ?? null, pendingConfirm: livePending },
-        })
+          })
         } catch (err) {
           writeJson(res, 500, { error: String(err?.message ?? err), stack: String(err?.stack ?? '').split('\n').slice(0, 8) })
         }
@@ -2948,7 +3097,7 @@ export function installWebServer(ctx, service, extra = {}) {
           const jobId = String(url.searchParams.get('jobId') ?? '').trim()
           const limit = Number(url.searchParams.get('limit')) || 200
           if (!jobId) { writeJson(res, 400, { error: '缺少 jobId 查询参数' }); return }
-          const job = service.list().find((j) => j.id === jobId)
+          const job = service.findSummary(jobId)
           writeJson(res, 200, {
             jobId,
             stage: job?.stage ?? null,
@@ -3063,6 +3212,9 @@ export function installWebServer(ctx, service, extra = {}) {
         writeJson(res, 400, { error: '未知 action；支持 {"action":"cancel","jobId":"..."} / {"action":"compile","cwd":"..."} / {"action":"confirm","cwd":"..."} / {"action":"refresh"}' })
       },
     })
+    // 启动后后台预热一次总览：用户首次点开总览页即命中热缓存，无需等待首轮扫描。
+    const prewarmTimer = setTimeout(() => { void refreshRepos().catch(() => {}) }, 800)
+    prewarmTimer.unref?.()
   })
 }
 
@@ -3097,7 +3249,7 @@ const commitHintCache = new Map() // cwd -> { at, text }
 //     合并冲突/失败 → 中止合并、保留主题分支，绝不强合、绝不丢产物
 // 返回值：{ committed, sha?, message?, noChanges?, reason?, mode?, branch?, fallback? }
 // ---------------------------------------------------------------------------
-export function autoCommitWiki(cwd, { jobId = null, writtenCount = 0 } = {}) {
+export function autoCommitWiki(cwd, { jobId = null } = {}) {
   const opts = { cwd, encoding: 'utf8', timeout: 20000, windowsHide: true }
   // 统一关掉 core.quotepath：中文页名在默认设置下会被 git 输出成八进制转义串，
   // 本函数下面所有「读回路径清单」的地方都要能当真实路径用（见 lib/git-paths.js）。
@@ -3136,32 +3288,43 @@ export function autoCommitWiki(cwd, { jobId = null, writtenCount = 0 } = {}) {
     if (!out(run('config', 'user.email')) || !out(run('config', 'user.name'))) {
       return { committed: false, reason: '仓库未配置 git user.name/user.email' }
     }
-    const tail = [jobId ? `任务 ${jobId}` : '', writtenCount ? `${writtenCount} 篇文章` : ''].filter(Boolean).join('，')
-    const message = `docs(wiki): 更新 CodeWiki 编译产物${tail ? `（${tail}）` : ''}`
     const commitOn = () => {
       // pathspec 形式：改动被限定在这两个路径内，与 -A 无关（注释与文档都按此描述）
       const add = run('add', '--', ...paths)
       if (add.status !== 0) return { committed: false, reason: `git add 失败：${(add.stderr || add.stdout || '').trim().slice(0, 200)}` }
+      const stagedOut = out(run('diff', '--cached', '--name-only', '--', ...paths))
       // add 后仍无暂存内容：路径被 .gitignore 忽略（.codewiki 常被忽略）
-      if (!out(run('diff', '--cached', '--name-only', '--', ...paths))) {
+      if (!stagedOut) {
         return { committed: false, reason: '目标路径被 .gitignore 忽略，无内容可提交' }
       }
+      // 按实际暂存的正式文章 .md 计文章数（排除 _index.md、_native-state/ 底稿、json/yaml 状态与入口）
+      const files = decodeGitPaths(stagedOut.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))
+      const articleCount = files.filter((f) => {
+        const inner = String(f).replace(/\\/g, '/').replace(/^\.codewiki\//, '')
+        return String(f).replace(/\\/g, '/').startsWith('.codewiki/') && inner.endsWith('.md') && !inner.split('/').some((s) => s.startsWith('_'))
+      }).length
+      const tail = [jobId ? `任务 ${jobId}` : '', articleCount > 0 ? `${articleCount} 篇文章` : '更新 wiki 状态'].filter(Boolean).join('，')
+      const message = `docs(wiki): 更新 CodeWiki 编译产物（${tail}）`
       // --no-verify：不跑仓库钩子——自动提交不该被 husky/lint-staged 卡住或改写
       const commit = run('commit', '--no-verify', '-m', message, '--', ...paths)
       if (commit.status !== 0) return { committed: false, reason: `git commit 失败：${(commit.stderr || commit.stdout || '').trim().slice(0, 200)}` }
-      return { committed: true, sha: out(run('rev-parse', '--short', 'HEAD')), message }
+      return { committed: true, sha: out(run('rev-parse', '--short', 'HEAD')), message, files }
     }
-    // 分支合并式：主题分支上提交 → 合并回原分支 → 删主题分支。
+    // 分支合并式：主题分支上提交 → --no-ff 合并回原分支（保留任务边界，与 direct 历史可区分）→ 删主题分支。
     // detached HEAD 没有「原分支」可回 → 降级为直接提交。
     const cur = out(run('branch', '--show-current'))
     if (!cur) {
       const d = commitOn()
-      return d.committed ? { ...d, mode: 'direct', fallback: 'detached HEAD，无原分支可合并回' } : d
+      return d.committed ? { ...d, mode: 'direct', branch: cur || 'HEAD', fallback: 'detached HEAD，无原分支可合并回' } : d
     }
-    const topic = `codewiki/wiki-${jobId || Date.now().toString(36)}`
+    const baseTopic = `codewiki/wiki-${jobId || Date.now().toString(36)}`
+    let topic = baseTopic
+    for (let i = 2; run('show-ref', '--verify', '--quiet', `refs/heads/${topic}`).status === 0 && i <= 20; i++) {
+      topic = `${baseTopic}-${i}`
+    }
     if (run('switch', '-c', topic).status !== 0) {
       const d = commitOn()
-      return d.committed ? { ...d, mode: 'direct', fallback: '建主题分支失败，降级为直接提交' } : d
+      return d.committed ? { ...d, mode: 'direct', branch: cur, fallback: '建主题分支失败，降级为直接提交' } : d
     }
     // 进入主题分支后任何失败都必须先切回原分支——绝不把用户留在插件建出的分支上
     let r
@@ -3171,10 +3334,9 @@ export function autoCommitWiki(cwd, { jobId = null, writtenCount = 0 } = {}) {
       if (out(run('branch', '--show-current')) === topic) run('switch', cur)
     }
     if (!r.committed) return { ...r, mode: 'branch', branch: topic }
-    // 合并回原分支：能 ff 则 ff；diverged 时普通合并；失败一律中止合并、保留主题分支。
-    // 同步流程内原分支在切出后不再前进，merge 恒为 ff——diverged/冲突只会来自编译期间
-    // 用户在原分支的真实推进，单测构造不出来，此路径是防御性的。
-    const merge = run('merge', '--no-edit', topic)
+    // --no-ff：原分支在同步流程内未前进时，普通 merge 会退化成 fast-forward（与 direct 历史一模一样），
+    // 白多切了两次 HEAD 却不留任务边界；--no-ff 保证有一笔独立的合并节点。失败中止并保留主题分支。
+    const merge = run('merge', '--no-ff', '--no-verify', '--no-edit', topic)
     if (merge.status !== 0) {
       run('merge', '--abort') // 冲突场景恢复合并前状态；非冲突失败时 abort 报错也无害
       const kept = run('rev-parse', '--verify', '-q', `refs/heads/${topic}`).status === 0
@@ -3185,19 +3347,23 @@ export function autoCommitWiki(cwd, { jobId = null, writtenCount = 0 } = {}) {
     }
     // -d 只删已合并分支：合并失败的场景根本走不到这里，绝不强删
     run('branch', '-d', topic)
-    return { committed: true, sha: out(run('rev-parse', '--short', 'HEAD')), message, mode: 'branch', branch: topic }
+    // branch 返回当前真实分支（主题分支已删，返回它会让面板显示一个不存在的分支名）
+    return { committed: true, sha: out(run('rev-parse', '--short', 'HEAD')), message: r.message, files: r.files, mode: 'branch', branch: cur, topicBranch: topic }
   } catch (err) {
     return { committed: false, reason: `自动提交异常：${String(err?.message ?? err).slice(0, 200)}` }
   }
 }
 
-export function commitHintText(cwd, jobs = loadJobs()) {
+export function commitHintText(cwd, jobs = null) {
   const key = path.normalize(String(cwd ?? ''))
   const hit = commitHintCache.get(key)
   if (hit && Date.now() - hit.at < 60000) return hit.text
   let text = ''
   try {
-    const latest = jobs
+    // 缓存命中时绝不读盘 parse jobs.json；loadJobs 放进 try 内，jobs.json 损坏时也只静默不提醒，
+    // 不让异常从系统提示 text() 渲染钩子冒出去。
+    const list = Array.isArray(jobs) ? jobs : loadJobs()
+    const latest = list
       .filter((j) => ['done', 'partial'].includes(j.stage) && (j.writtenCount ?? 0) > 0 && j.finishedAt && samePath(j.cwd, cwd))
       .sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)))[0]
     // 自动提交已成功或产物本就无改动 → 不必再查 git：该任务不需要任何提交动作。

@@ -11,6 +11,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 RECORD_FILENAME = "update_record.json"
+# 跨轮保留的历史条数上限；summary 里不带逐请求 ``calls`` 明细（单轮可达百 KB 级，
+# 无上限累积会让 metadata.json 随轮数膨胀到数十 MB 并被反复提交进 git）。
+HISTORY_LIMIT = 12
 
 OUTCOME_NO_CHANGE = "no_change"
 OUTCOME_INCREMENTAL = "incremental"
@@ -40,7 +43,9 @@ class PageVerdict:
 class UpdateRecord:
     started_at: str = field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     finished_at: str | None = None
-    outcome: str = OUTCOME_INCREMENTAL
+    # 默认 None 而非 OUTCOME_INCREMENTAL：orchestrator 只在四条正常结局路径显式赋值；
+    # 中途熔断/崩溃经 finally 落盘时若带默认 incremental，会把未完成轮谎报成增量完成。
+    outcome: str | None = None
     options: dict[str, Any] = field(default_factory=dict)
     revision: dict[str, Any] = field(default_factory=dict)  # old/new commit, repo path
     diff: dict[str, Any] = field(default_factory=dict)
@@ -108,10 +113,39 @@ class UpdateRecord:
         return path
 
 
+def compact_update_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    out = dict(summary)
+    usage = out.get("usage")
+    if isinstance(usage, dict) and "calls" in usage:
+        out["usage"] = {k: v for k, v in usage.items() if k != "calls"}
+    return out
+
+
+def append_update_history(
+    meta: dict[str, Any],
+    summary: dict[str, Any],
+    prior_history: list[dict[str, Any]] | None = None,
+) -> None:
+    compact = compact_update_summary(summary)
+    history = meta.get("update_history")
+    base = list(history) if isinstance(history, list) and history else (
+        list(prior_history) if isinstance(prior_history, list) else []
+    )
+    run_id = compact.get("run_id")
+    kept = [
+        compact_update_summary(item) if isinstance(item, dict) else item
+        for item in base
+        if not (run_id and isinstance(item, dict) and item.get("run_id") == run_id)
+    ]
+    kept.append(compact)
+    meta["last_update"] = compact
+    meta["update_history"] = kept[-HISTORY_LIMIT:]
+
+
 def merge_into_metadata(
     docs_dir: str, summary: dict[str, Any], prior_history: list[dict[str, Any]] | None = None
 ) -> None:
-    """Append ``summary`` under ``last_update`` (and an ``update_history`` list).
+    """Append ``summary`` under ``last_update`` (and a bounded ``update_history`` list).
 
     ``prior_history`` restores the history when the caller rewrote metadata.json
     in between (the update path regenerates it before merging).
@@ -124,13 +158,6 @@ def merge_into_metadata(
                 meta = json.load(f) or {}
         except (OSError, json.JSONDecodeError):
             meta = {}
-    meta["last_update"] = summary
-    history = meta.get("update_history")
-    if not isinstance(history, list):
-        history = []
-    if not history and prior_history:
-        history = list(prior_history)
-    history.append(summary)
-    meta["update_history"] = history
+    append_update_history(meta, summary, prior_history=prior_history)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=4, ensure_ascii=False, default=str)

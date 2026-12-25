@@ -43,6 +43,7 @@ const ctx = {
   inject() {},
   get() { return null },
   logger: { warn() {} },
+  systemPrompt: { section() {}, getSectionOrder: () => 0 },
   workingDirectory: { ensure: async () => repo },
   subprocess: {
     async spawn(spec) {
