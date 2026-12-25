@@ -2987,7 +2987,7 @@ export function installWebServer(ctx, service, extra = {}) {
           const status = parseStatus(st.stdout)
           // runCw 子进程 ENOENT / 超时 SIGKILL / 非零退出也 resolve：stdout 为空时 parseStatus 会落到
           // 默认 clean，把已删目录或超时谎报成「干净」。
-          if (st.timedOut || (st.exitCode !== 0 && status.state === 'clean' && !status.changedFiles.length)) {
+          if (st.timedOut || st.exitCode !== 0) {
             const reason = st.timedOut ? 'cw status 超时（8s）' : `cw status 失败（exit ${st.exitCode}）`
             return { ...base, state: 'error', error: `${reason}${st.stderr ? `：${String(st.stderr).trim().slice(0, 200)}` : ''}`, wikiPath: path.join(cwd, '.codewiki'), articleCount: null }
           }

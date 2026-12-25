@@ -17,7 +17,7 @@
 **原生编译提交产物与基线的原子性、可恢复性缺陷。**
 
 - `native-state.js` 的状态采集（`isStateDocPath` / `captureDocsDir`）排除 `*.prev.json` 与 `dsh_leaf_checkpoint`，不再把上一轮快照或检查点混入状态底稿；`buildStatePayload` 不再从 `prev` 继承 `forceFullReason`（避免一次失败后永久强制全量）。
-- 依赖图重建（`native-run.js`）`hydrate` 使用 `overwrite: true`，防止旧缓存污染新图；`persistState` 仅在 `done + canAdvance + capture 齐全` 时写入；idle 轮不写状态文件；`noChangeDrift`（代码未变但产物漂移）写入 `forceFullReason` 与 `blocker` 而非静默跳过。
+- 依赖图重建（`native-run.js`）`hydrate` 使用 `overwrite: true`，防止旧缓存污染新图；`persistState` 仅在 `done + canAdvance + capture 齐全` 时写入；idle 轮不写状态文件；`noChangeDrift`（引擎报 `no_change` 但受管旧图与新图在该文件上的组件增删/`body_hash`/签名/依赖边确有变化）写入 `forceFullReason` 与 `blocker` 而非静默跳过；纯顶层 import/注释/格式等非组件文本改动导致的正常 `no_change` 不误判为漂移（避免正常增量被降级 `partial` 并误触发下一轮全量重建）。
 - 提交器（`apply-plan.js`）：`isArticleProductPath` 只统计 `.codewiki/` 下非 `_` 段的 `.md` 正式文章（`CodeWiki.md` 入口、`_index.md`、状态目录都不算「已产出文章」）；`commitWikiArtifacts` 只检测真正的 `MERGE_HEAD` / `CHERRY_PICK_HEAD` 与 `rebase-merge` / `rebase-apply` 目录（不再因普通 rebase 的 `REBASE_HEAD` 或残留文件误拒提交）；`CodeWiki.md` 入口统一 `entryMode='keep'`（保护仓库手写入口不被覆盖，含无「人工维护」标记的既有入口）。
 
 ### Performance
@@ -30,7 +30,7 @@
 
 ### Added
 
-- 新增回归测试：`tests/verify-panel-workspace-perf.mjs`（8 项，HTTP 端点 + SWR/tick 故障注入 + vm mini-React 客户端渲染）、`tests/verify-artifact-commit-perf.mjs`（12 项）、`tests/verify-search-index-perf.mjs`（6 项，含深层目录源码探测、半截 `.corrupt` 标记与 Unicode 折叠 LIKE 超集一致性）、`tests/test_batch3_perf.py`（11 项 unittest）、`tests/browser-panel-harness.mjs`（真实浏览器 DOM 验证脚本）。全部在当前代码通过，且四组单测在基点 `02a6e62` worktree 上均失败（先红后绿）；宿主 Electron 下 `tools/search/run-tests.mjs` 21 个搜索测试文件全过。两轮独立审核的必改项（含 `.corrupt` 签名与缓存掩盖绕过、运行期 `jobs.json` 损坏触发 `tick()` 未处理 Promise 拒绝、`scanRepoFilesAsync` 漏扫深层目录、SWR 刷新异常漏写 `refreshError`、`merge` 补 `--no-verify`）均已先写红测试复现、修根因后转绿并做变异验证。
+- 新增回归测试：`tests/verify-panel-workspace-perf.mjs`（8 项，HTTP 端点 + SWR/tick 故障注入 + vm mini-React 客户端渲染）、`tests/verify-artifact-commit-perf.mjs`（13 项）、`tests/verify-search-index-perf.mjs`（6 项，含深层目录源码探测、半截 `.corrupt` 标记与 Unicode 折叠 LIKE 超集一致性）、`tests/test_batch3_perf.py`（11 项 unittest）、`tests/browser-panel-harness.mjs`（真实浏览器 DOM 验证脚本）。全部在当前代码通过，且四组单测在基点 `02a6e62` worktree 上均失败（先红后绿）；宿主 Electron 下 `tools/search/run-tests.mjs` 21 个搜索测试文件全过。两轮独立审核的必改项（含 `.corrupt` 签名与缓存掩盖绕过、运行期 `jobs.json` 损坏触发 `tick()` 未处理 Promise 拒绝、`scanRepoFilesAsync` 漏扫深层目录、SWR 刷新异常漏写 `refreshError`、`merge` 补 `--no-verify`）均已先写红测试复现、修根因后转绿并做变异验证。
 
 ### Added
 

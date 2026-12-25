@@ -167,7 +167,13 @@ try {
     fs.writeFileSync(path.join(docsState, 'metadata.json'), '{"generation_info":{}}')
     fs.writeFileSync(
       path.join(docsState, 'temp', 'dependency_graphs', graphFileName(repo)),
-      JSON.stringify({ nodes: { n1: { relative_path: 'src/a.js', hash: 'h1' } } }),
+      JSON.stringify({
+        'src/a.js::a': {
+          id: 'src/a.js::a', name: 'a', component_id: 'src/a.js::a', node_type: 'function', component_type: 'function',
+          relative_path: 'src/a.js', file_path: path.join(repo, 'src', 'a.js'),
+          source_code: 'export const a = 1', docstring: '', start_line: 1, end_line: 1, parameters: [], base_classes: null, depends_on: [],
+        },
+      }),
     )
     fs.writeFileSync(path.join(stateDirAbs, 'state.json'), JSON.stringify({
       stateVersion: 1,
@@ -311,10 +317,18 @@ try {
   await test('runNativeJob：noChangeDrift 写带 forceFullReason 的 state.json 且不裁剪旧状态，下一轮 isUpdateEligible 拒绝增量', async () => {
     const env = setupIncrementalRepo('nr-drift')
     const { deps, calls } = makeDeps(env, {
-      runEngine: async () => ({
-        outcome: 'done', updateOutcome: 'no_change', artifacts: { docsDir: env.docsDir },
-        engine: { version: '1.0', deps: { ok: true, summary: '' } },
-      }),
+      runEngine: async (args) => {
+        const outDir = args?.payload?.docsDir || env.docsDir
+        const graphPath = path.join(outDir, env.graphRel)
+        const g = JSON.parse(fs.readFileSync(graphPath, 'utf8'))
+        // 污染场景：新图组件体已变成新代码（a=2），但引擎图 diff 却报 no_change
+        g['src/a.js::a'].source_code = 'export const a = 2'
+        fs.writeFileSync(graphPath, JSON.stringify(g), 'utf8')
+        return {
+          outcome: 'done', updateOutcome: 'no_change', artifacts: { docsDir: outDir },
+          engine: { version: '1.0', deps: { ok: true, summary: '' } },
+        }
+      },
     })
     // 落地器真实写盘模拟：把 extraFiles 落到仓库，以验证下一轮 isUpdateEligible
     const innerApply = deps.apply
@@ -362,6 +376,24 @@ try {
     assert.ok(!a.extraFiles.some((f) => f.rel.startsWith(`${NATIVE_STATE_DIR}/`)))
   })
 
+  await test('runNativeJob：引擎报 no_change 但源文件仅非组件文本改动（import/注释）且新旧图一致时不误判漂移', async () => {
+    const env = setupIncrementalRepo('nr-nochange-noncomponent')
+    fs.writeFileSync(path.join(env.repo, 'src', 'a.js'), 'import x from "x"\nexport const a = 1 // comment changed\n')
+    const { deps, calls } = makeDeps(env, {
+      runEngine: async (args) => ({
+        outcome: 'done', updateOutcome: 'no_change', artifacts: { docsDir: args?.payload?.docsDir || env.docsDir },
+        engine: { version: '1.0', deps: { ok: true, summary: '' } },
+      }),
+    })
+    // 引擎真实行为：diff_graphs 只比组件 body_hash/signature/edges，顶层 import/注释改动不报组件变化 → no_change，图保持基线内容
+    const res = await runNativeJob({ repoRoot: env.repo, scope: 'auto', docsDir: env.docsDir, requestId: 'req-nochange-noncomp', deps })
+    const a = calls.apply[0]
+    assert.ok(a, 'apply 应被调用')
+    assert.equal(res.outcome, 'done', `非组件文本改动的 no_change 不应降为 partial，实际 outcome=${res.outcome} blockers=${JSON.stringify(res.blockers)}`)
+    assert.equal(a.advanceBaseline, true, '新旧依赖图组件一致时应正常推进基线，避免漏掉非组件变化')
+    assert.ok(!res.blockers.some((b) => b.kind === 'incremental-fallback'), `不得误报 incremental-fallback：${JSON.stringify(res.blockers)}`)
+  })
+
   await test('runNativeJob：增量水合恒 overwrite:true，覆盖 docsDir 内中断轮预污染的依赖图', async () => {
     const env = setupIncrementalRepo('nr-hydrate-overwrite')
     fs.mkdirSync(path.join(env.docsDir, 'temp', 'dependency_graphs'), { recursive: true })
@@ -382,8 +414,8 @@ try {
     assert.equal(resHyd.incremental?.resolution, 'update', JSON.stringify(resHyd.incremental))
     assert.equal(calls.engine[0]?.action, 'update', JSON.stringify(resHyd.incremental))
     const hydratedGraph = JSON.parse(fs.readFileSync(path.join(calls.engine[0].payload.docsDir, graphRel), 'utf8'))
-    assert.equal(hydratedGraph.nodes.n1?.hash, 'h1', `水合必须覆盖污染图，实际 ${JSON.stringify(hydratedGraph)}`)
-    assert.equal(hydratedGraph.nodes.polluted, undefined)
+    assert.equal(hydratedGraph['src/a.js::a']?.source_code, 'export const a = 1', `水合必须覆盖污染图，实际 ${JSON.stringify(hydratedGraph)}`)
+    assert.equal(hydratedGraph.polluted, undefined)
   })
 
   console.log(`\nall ${passed} artifact/baseline tests passed`)
