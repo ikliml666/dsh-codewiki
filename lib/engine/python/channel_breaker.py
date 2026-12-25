@@ -41,6 +41,7 @@ inputTokens 恒为 74,817；#159–#185 是 27 次三空响应分散在多个叶
 from __future__ import annotations
 
 import sys
+import threading
 
 # 桥在熔断时回的 error.code（lib/engine/llm-bridge.js 的同一个契约）。
 # HTTP 状态选 400 而不是 503：openai SDK 的 ``_should_retry`` 只对 408/409/429/>=500
@@ -94,34 +95,42 @@ class ChannelBreaker:
         self.call_total = 0
         # 历史压缩的累计计数，进 notes 供面板显示「省了多少」。
         self.compacted_blocks = 0
+        # cluster_modules 用 ThreadPoolExecutor 并发跑多批次 call_llm，计数与熔断检查-置位必须原子。
+        self._lock = threading.Lock()
 
     def note_compaction(self, blocks: int) -> None:
-        self.compacted_blocks += blocks
+        with self._lock:
+            self.compacted_blocks += blocks
 
     def trip(self, reason: str):
         """置熔断位并抛 :class:`ChannelBreakerTripped`。桥侧先熔断时也走这里。"""
-        self.tripped = True
+        with self._lock:
+            self.tripped = True
         raise ChannelBreakerTripped(reason)
 
     def note(self, produced: bool) -> None:
         """记一次调用结果。熔断那一刻抛 :class:`ChannelBreakerTripped`。"""
-        if self.tripped:
-            raise ChannelBreakerTripped(
-                f"模型通道已熔断（空产出压力峰值 {self.max_streak}），本轮不再向上游发请求"
-            )
-        self.call_total += 1
-        if produced:
-            self.streak = max(0, self.streak - 1)
-            return
-        self.empty_total += 1
-        self.streak += 1
-        if self.streak > self.max_streak:
-            self.max_streak = self.streak
-        if self.limit > 0 and self.streak >= self.limit:
-            self.trip(
-                f"模型通道空产出压力达 {self.streak}（累计 {self.empty_total}/{self.call_total} 次调用无正文、无工具调用），"
-                f"已中止本轮：后续请求不再转发上游，已写文章照常落盘"
-            )
+        trip_reason = None
+        with self._lock:
+            if self.tripped:
+                trip_reason = f"模型通道已熔断（空产出压力峰值 {self.max_streak}），本轮不再向上游发请求"
+            else:
+                self.call_total += 1
+                if produced:
+                    self.streak = max(0, self.streak - 1)
+                else:
+                    self.empty_total += 1
+                    self.streak += 1
+                    if self.streak > self.max_streak:
+                        self.max_streak = self.streak
+                    if self.limit > 0 and self.streak >= self.limit:
+                        self.tripped = True
+                        trip_reason = (
+                            f"模型通道空产出压力达 {self.streak}（累计 {self.empty_total}/{self.call_total} 次调用无正文、无工具调用），"
+                            f"已中止本轮：后续请求不再转发上游，已写文章照常落盘"
+                        )
+        if trip_reason is not None:
+            raise ChannelBreakerTripped(trip_reason)
 
 
 def install(empty_streak_limit, compaction_keep=3) -> ChannelBreaker:
@@ -227,5 +236,53 @@ def install(empty_streak_limit, compaction_keep=3) -> ChannelBreaker:
         raise RuntimeError(
             "未找到 codewiki.src.be.llm_services.create_fallback_models 的任何绑定；"
             "引擎版本可能已改变模型工厂的导出方式，熔断补丁未生效，拒绝静默继续"
+        )
+
+    # 聚类与 super-grouping 走裸 `call_llm`（同步 OpenAI 直连），不经过上面的 GuardedModel：
+    # 若不管它，桥侧 400 熔断会被当成普通 BadRequestError 包成 engine-model（且并发批次继续
+    # 撞桥），聚类连续拿到 200 空内容也只会静默退化成目录兜底模块而不计熔断。
+    from codewiki.src.be import cluster_modules as _cluster_mod  # noqa: F401 — 确保绑定已加载
+    from codewiki.src.be import pydantic_ai_backend as _backend_mod  # noqa: F401 — 同上
+
+    original_call_llm = llm_services.call_llm
+
+    def guarded_call_llm(*args, **kwargs):
+        if breaker.tripped:
+            breaker.trip(
+                f"模型通道已熔断（空产出压力峰值 {breaker.max_streak}），本轮不再向上游发请求"
+            )
+        try:
+            text = original_call_llm(*args, **kwargs)
+        except ChannelBreakerTripped:
+            raise
+        except Exception as exc:
+            # openai SDK _client.py 把传给异常的 body 剥成内层 body["error"]，
+            # 同时把 code 提到 exc.code；两种形态与完整外层包壳都兼容。
+            code = getattr(exc, "code", None)
+            body = getattr(exc, "body", None)
+            if isinstance(body, dict):
+                if code is None:
+                    code = body.get("code")
+                if code is None and isinstance(body.get("error"), dict):
+                    code = body["error"].get("code")
+            if code == BRIDGE_TRIP_CODE or (
+                code is None and BRIDGE_TRIP_CODE in str(exc)
+            ):
+                breaker.trip(f"模型通道已熔断（桥侧判定，聚类/直连通道）：{str(exc)[:300]}")
+            raise
+        if limit > 0:
+            breaker.note(bool(text and str(text).strip()))
+        return text
+
+    llm_patched = []
+    for module in list(sys.modules.values()):
+        if module is None:
+            continue
+        if getattr(module, "call_llm", None) is original_call_llm:
+            setattr(module, "call_llm", guarded_call_llm)
+            llm_patched.append(getattr(module, "__name__", "?"))
+    if not llm_patched:
+        raise RuntimeError(
+            "未找到 codewiki.src.be.llm_services.call_llm 的任何绑定；聚类直连熔断未生效，拒绝静默继续"
         )
     return breaker

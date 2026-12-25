@@ -189,6 +189,10 @@ class CachingOpenAIModel(CompatibleOpenAIModel):
                 messages, stream, model_settings, model_request_parameters
             )
         except ModelHTTPError as e:
+            # 桥侧熔断也是 HTTP 400：若当成「不支持 prompt caching」重试，既多发一次
+            # 必败请求，又把该模型永久标成不支持缓存（拖慢通道恢复后的每一轮）。
+            if getattr(e, "provider_error_code", None) == "empty_response_breaker":
+                raise
             if e.status_code not in (400, 422):
                 raise
             _CACHE_UNSUPPORTED.add(self._cache_registry_key)

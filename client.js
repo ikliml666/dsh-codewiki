@@ -228,7 +228,10 @@ window.__ModuleLoader__.load({
       tabOverview: '总览',
       tabTasks: '任务',
       tabSettings: '设置',
-      reposEmpty: '还没有已编译的仓库——在会话里运行 codewiki_generate 开始编译。',
+      reposEmpty: '当前工作区与历史编译记录里还没有可显示的仓库——在会话里打开仓库后运行 codewiki_generate 开始编译。',
+      overviewLoadError: '仓库总览加载失败',
+      overviewRefreshError: '最新仓库状态刷新失败，当前显示上次结果',
+      retryLabel: '重试',
       stateMissing: '未初始化',
       stateUncompiled: '未编译',
       stateClean: '最新',
@@ -457,7 +460,10 @@ window.__ModuleLoader__.load({
       tabOverview: 'Overview',
       tabTasks: 'Jobs',
       tabSettings: 'Settings',
-      reposEmpty: 'No compiled repos yet — run codewiki_generate in a session to start one.',
+      reposEmpty: 'No compilable repos in current workspaces or history yet — open a repo in a session and run codewiki_generate.',
+      overviewLoadError: 'Failed to load repository overview',
+      overviewRefreshError: 'Could not refresh latest repository status; showing last known data',
+      retryLabel: 'Retry',
       stateMissing: 'No wiki',
       stateUncompiled: 'Uncompiled',
       stateClean: 'Up to date',
@@ -833,7 +839,10 @@ window.__ModuleLoader__.load({
     }
 
     async function apiGet(p) {
-      const res = await fetch(p, { headers: { accept: 'application/json' } })
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(15000)
+        : undefined
+      const res = await fetch(p, { headers: { accept: 'application/json' }, signal })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`)
       return body
@@ -2001,33 +2010,70 @@ window.__ModuleLoader__.load({
             el('div', null, entries.map(line)))
         }
 
-        // 总览标签页：所有工作区 wiki 的状态总览 + 自动更新调度信息（轮询 repos 端点）
-        function ReposTab() {
+        // 总览快照缓存挂在面板闭包里：切 tab 不丢数据，组件重挂载也能先渲染上次真实快照。
+        let reposSnapshotCache = null
+        let reposSnapshotAt = 0
+
+        // 总览标签页：所有工作区 wiki 的状态总览 + 自动更新调度信息（仅在总览激活时轮询 repos 端点）
+        function ReposTab({ active = true } = {}) {
           const t = tBound
-          const [data, setData] = React.useState(null)
+          const [data, setData] = React.useState(() => reposSnapshotCache)
           const [err, setErr] = React.useState(null)
           const [busyCwd, setBusyCwd] = React.useState(null)
+          const [reloadTick, setReloadTick] = React.useState(0)
           const mountedRef = React.useRef(true)
-          React.useEffect(() => () => { mountedRef.current = false }, [])
+          const activeRef = React.useRef(active)
+          activeRef.current = active
+          const lastRawRef = React.useRef(reposSnapshotCache ? JSON.stringify(reposSnapshotCache) : '')
+          React.useEffect(() => {
+            mountedRef.current = true
+            return () => { mountedRef.current = false }
+          }, [])
 
           const inFlightRef = React.useRef(false)
           const pull = async () => {
-            if (inFlightRef.current) return
+            if (inFlightRef.current || !activeRef.current) return
             inFlightRef.current = true
             try {
               const j = await apiGet(REPOS_PATH)
-              if (mountedRef.current) { setData(j ?? {}); setErr(null) }
+              if (!mountedRef.current || !activeRef.current) return
+              const next = j && typeof j === 'object' ? j : {}
+              const raw = JSON.stringify(next)
+              if (raw !== lastRawRef.current) {
+                lastRawRef.current = raw
+                reposSnapshotCache = next
+                setData(next)
+              }
+              reposSnapshotAt = Date.now()
+              setErr(next?.refreshError ? String(next.refreshError) : null)
+              return next?.stale === true && !next?.refreshError
             } catch (e) {
               if (mountedRef.current) setErr(String(e?.message ?? e))
+              return false
             } finally {
               inFlightRef.current = false
             }
           }
           React.useEffect(() => {
-            pull()
-            const id = setInterval(pull, REPOS_POLL_MS)
-            return () => clearInterval(id)
-          }, [])
+            if (!active) return undefined
+            let cancelled = false
+            let staleTimer = null
+            const tickPull = async () => {
+              const needFollowUp = await pull()
+              if (cancelled || !needFollowUp || staleTimer) return
+              staleTimer = setTimeout(() => {
+                staleTimer = null
+                if (!cancelled && activeRef.current) void tickPull()
+              }, 800)
+            }
+            if (!data || Date.now() - reposSnapshotAt > REPOS_POLL_MS) void tickPull()
+            const id = setInterval(() => { void tickPull() }, REPOS_POLL_MS)
+            return () => {
+              cancelled = true
+              clearInterval(id)
+              if (staleTimer) clearTimeout(staleTimer)
+            }
+          }, [active, reloadTick])
 
           // 排除/取消排除：直接改插件配置 excludePaths（form.mutate，与设置卡保存同链路，
           // 经宿主 configForms 持久化并热生效）；成功后让服务端总览缓存失效并立即重拉
@@ -2075,6 +2121,24 @@ window.__ModuleLoader__.load({
             if (mountedRef.current) setBusyCwd(null)
           }
 
+          if (!data) {
+            if (err) {
+              return el('div', { 'data-dscw-repos': '', 'data-state': 'error' },
+                el('div', { 'data-dscw-p-error': '', role: 'alert' }, `${t('overviewLoadError')}：${err}`),
+                el('button', {
+                  type: 'button',
+                  'data-dscw-p-retry': '',
+                  style: { marginTop: 8, cursor: 'pointer' },
+                  onClick: () => setReloadTick((x) => x + 1),
+                }, t('retryLabel')),
+              )
+            }
+            return el('div', { 'data-dscw-repos': '', 'data-state': 'loading' },
+              el('div', { 'data-dscw-p-meta': '' }, t('loadingLabel')),
+              el(Skeleton, { rows: [44, 76, 96, 96] }),
+            )
+          }
+
           const sched = data?.scheduler
           const repos = Array.isArray(data?.repos) ? data.repos : []
 
@@ -2101,7 +2165,8 @@ window.__ModuleLoader__.load({
             // 平铺按插入序时，刚加入的新仓库会插到中间，每天最该点的几行被推来推去。
             const rankOf = (r) => (r.excluded ? 5 : r.state === 'error' ? 4 : r.needsConfirm ? 0 : r.state === 'stale' ? 1 : r.state === 'clean' ? 3 : 2)
             const sorted = [...repos].sort((a, b) => rankOf(a) - rankOf(b) || Number(Boolean(b.lastJob)) - Number(Boolean(a.lastJob)))
-            return el('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+            return el('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 }, 'data-dscw-repos': '', 'data-state': 'ready' },
+              err ? el('div', { 'data-dscw-p-refresh-error': '', 'data-dscw-p-empty': '' }, `${t('overviewRefreshError')}（${err}）`) : null,
               // 统计条五格：比一句「扫到 N 仓」更能一眼看出该不该动手。
               // 只报「要处理的」和「在跑的」，「已排除 / 出错」不进格——它们是清单里的个别行，
               // 摆进汇总会让人以为有整批问题。
@@ -2152,7 +2217,6 @@ window.__ModuleLoader__.load({
                   })()
                   : null,
               ),
-              err ? el('div', { 'data-dscw-p-empty': '' }, err) : null,
               sorted.length
                 ? el('div', { 'data-dscw-p-repolist': '' }, sorted.map((r) => {
                   const st = String(r.state ?? 'error')
@@ -2227,10 +2291,14 @@ window.__ModuleLoader__.load({
           // 面板侧采样（2s 轮询差分）：tps 滚动窗口画 spark；批量完成速率 EWMA 算吞吐与 ETA
           const sparkRef = React.useRef(new Map()) // jobId -> number[]
           const batchRateRef = React.useRef(new Map()) // jobId -> { at, completed, rate }
+          const jobsRawRef = React.useRef('')
           const sparkOf = (id) => sparkRef.current.get(id) ?? []
           const rateOf = (id) => batchRateRef.current.get(id) ?? null
 
           React.useEffect(() => {
+            // 只在「任务」标签页拉 /jobs：总览页用 /repos（自带 lastJob/batchProgress），
+            // 设置页不展示任务——此前三个标签页共享一个常驻 2s 全量轮询，白耗请求与渲染。
+            if (tab !== 'tasks') return undefined
             let alive = true
             let inFlight = false
             const pull = async () => {
@@ -2259,7 +2327,12 @@ window.__ModuleLoader__.load({
                     } else batchRateRef.current.set(j.id, { ...prev, completed: b.completed })
                   } else batchRateRef.current.delete(j.id)
                 }
-                setJobs(arr)
+                // 内容未变不 setJobs：避免空闲期每 2s 因新数组引用强制重渲染整棵任务树。
+                const raw = JSON.stringify(arr)
+                if (raw !== jobsRawRef.current || arr.some((j) => j && j.stage && !['done', 'failed', 'cancelled', 'partial'].includes(j.stage))) {
+                  jobsRawRef.current = raw
+                  setJobs(arr)
+                }
                 setErr(null)
               } catch (e) {
                 if (alive) setErr(String(e?.message ?? e))
@@ -2270,7 +2343,7 @@ window.__ModuleLoader__.load({
             pull()
             const id = setInterval(pull, POLL_MS)
             return () => { alive = false; clearInterval(id) }
-          }, [])
+          }, [tab])
 
           // 卸载后不再 setState（轮询 fetch 可能晚于组件卸载回包）
           const mountedRef = React.useRef(true)
@@ -2368,7 +2441,7 @@ window.__ModuleLoader__.load({
             // 阻塞原因是几十字的中文句子，塞进 meta 会撑爆一行，所以放 title 悬停看。
             let blockTitle = null
             if (!active && job.stage === 'partial' && blockers.length) {
-              meta.push(`未消化 ${blockers.length} 项`)
+              meta.push(`未消化 ${job.blockerCount ?? blockers.length} 项`)
               blockTitle = blockers.slice(0, 3).map((b) => String(b.detail ?? b.kind)).join('；')
             }
             const jobTitle = [acTitle, blockTitle].filter(Boolean).join('\n') || undefined
@@ -2510,7 +2583,10 @@ window.__ModuleLoader__.load({
                     onClick: () => setTab(id),
                   }, label)),
               ),
-              tab === 'overview' ? el(ReposTab) : null,
+              // 总览页常驻挂载、非激活时仅隐藏 DOM 且暂停轮询：切去「任务」再切回来
+              // 不再销毁组件清空 data 导致的全 0 假空态与闪烁。
+              el('div', { style: { display: tab === 'overview' ? 'block' : 'none' } },
+                el(ReposTab, { active: tab === 'overview' })),
               tab === 'settings' ? el('div', { 'data-dscw-p-settings': '' }, el(CodewikiCard)) : null,
               tab === 'tasks'
                 ? (err ? el('div', { 'data-dscw-p-empty': '' }, err)
