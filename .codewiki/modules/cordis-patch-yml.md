@@ -221,7 +221,7 @@ sequenceDiagram
 
 - `autoUpdate` 与 `autoUpdateMin` 控制 60s 心跳下的扫描节奏。
 - `workspaceOnly` 默认开，只处理已添加的 dsh 工作区；面板过滤与后台扫描必须一致，否则会出现「面板上看不见但仍在编译」的情况。
-- `excludePaths` 中的仓库会被跳过；工具改写排除清单后，面板总览轮询会看到新的排除状态。
+- `excludePaths` 中的仓库会被跳过；工具改写排除清单后，面板 2s 轮询会看到新的排除状态。
 - 首次编译需要用户在面板确认；`pendingConfirm` 只在内存里，重启后重新扫描。
 - `serialProjects` 默认开，同一时刻只推进一个仓库的编译任务。
 
