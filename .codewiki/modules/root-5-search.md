@@ -22,7 +22,7 @@ fsoft_page: root_5/root_5_search.md
 
 核心职责可分为六类：
 
-- **索引与语料对账**：枚举工作区文件，按 `size / mtimeMs / ctimeMs` 增量更新 SQLite 与 FTS5 索引，维护 `revision`；watcher 事件先经 `watchEventRelevant` 过滤无关路径后再标脏。
+- **索引与语料对账**：枚举工作区文件，按 `size / mtimeMs / ctimeMs` 增量更新 SQLite 与 FTS5 索引，维护 `revision`。
 - **结构分析**：调用 Python `search_index.py`，把组件与调用关系写入索引，为符号/引用检索和图排序提供结构事实。
 - **多通道检索**：提供 `searchSymbol`、`searchReferences`、`searchExact`、`searchLexical`、`searchCjkLexical` 与 `graphData`。
 - **结果融合与个性化**：通过 RRF 融合多召回集合，结合最近访问路径和调用图做重排。
@@ -141,7 +141,7 @@ sequenceDiagram
     I->>D: 删除旧记录与 FTS 行，插入新记录
     I->>D: COMMIT 或 ROLLBACK
     I->>I: 有变化则 revision+1，structureReady=false
-    W->>I: 相关文件事件触发 changeVersion+1 与 dirty=true
+    W->>I: 文件事件触发 changeVersion+1 与 dirty=true
 ```
 
 要点：
@@ -150,23 +150,22 @@ sequenceDiagram
 - 枚举输出超过 64MiB、stderr 超过 1MiB 或 30 秒超时会抛 `SOURCE_ENUMERATION_FAILED`，并调用 `terminateProcessTree` 清理子进程树。
 - `rg` 退出码 `0` 或 `1` 都接受；其他退出码视为失败。
 - `corpus === 'wiki'` 时走 `walkWikiSources()`：收集 `CodeWiki.md` 和 `.codewiki/` 下的 `.md` 文件，跳过符号链接与 `_` 前缀条目。
-- `reconcileNow()` 把所有异步 I/O 放在 `BEGIN IMMEDIATE` 之前，避免同连接上的查询或结构写入与事务交错；读取现有记录时只取 `id / path / size / mtimeMs / ctimeMs`，不再把 `content` 整列载入内存，单行片段改由 `lineSnippet` 按需查询并复用调用级缓存。
+- `reconcileNow()` 把所有异步 I/O 放在 `BEGIN IMMEDIATE` 之前，避免同连接上的查询或结构写入与事务交错。
 - 对账期间又发生变更时 `dirty` 保持为真，`changeVersion` 用于发现这类竞态。
-- `startWatching()` 使用 `fs.watch(..., { recursive: true })`，事件先经 `watchEventRelevant(filename)` 过滤，只有相关事件才递增 `changeVersion`、置 `dirty`，并以 300ms 防抖触发 `reconcile()`；平台不支持时降级为 `metadata-only`，并不伪造实时性。
-- `watchEventRelevant(filename)`：`filename` 为 `null`/空串（目录重命名或系统缓冲溢出）时保守返回相关；`code` 语料忽略首段为 `.git`、`.codewiki`、`node_modules` 的事件；`wiki` 语料只接受 `CodeWiki.md`、`.codewiki` 自身以及 `.codewiki/` 下可见的 wiki 条目（跳过以下划线开头的路径段与带扩展名的内部状态文件）。
+- `startWatching()` 使用 `fs.watch(..., { recursive: true })`；平台不支持时降级为 `metadata-only`，并不伪造实时性。
 - `close()` 停止监听，执行 `wal_checkpoint(TRUNCATE)`、`journal_mode = DELETE` 后关闭数据库。
 
 #### 1.4 检索 API
 
 | 方法 | 召回方式 | 命中特征 |
 | --- | --- | --- |
-| `searchSymbol(name, limit, scope)` | `components.name = ?` 精确匹配 | `kind: 'definition'`，带起止行与源码片段；同一次调用内复用 `lineSnippet` 的行缓存 |
-| `searchReferences(name, limit, scope)` | 已解析调用连到同名组件 | `kind: 'reference'`，同时返回未解析调用计数；同一次调用内复用 `lineSnippet` 的行缓存 |
+| `searchSymbol(name, limit, scope)` | `components.name = ?` 精确匹配 | `kind: 'definition'`，带起止行与源码片段 |
+| `searchReferences(name, limit, scope)` | 已解析调用连到同名组件 | `kind: 'reference'`，同时返回未解析调用计数 |
 | `searchExact(query, limit, scope)` | trigram FTS 或短串全表扫描 | `kind: 'exact'`，逐行精确 `includes` |
-| `searchLexical(query, limit, scope)` | unicode61 FTS，token 用 `OR` | `kind: 'lexical'`，按 bm25 排序；含汉字时转交 `searchCjkLexical` |
-| `searchCjkLexical(query, limit, scope)` | 安全 token 的 SQL `LIKE` 预筛（命中的候选行仍逐行做 JS 打分），无安全 token 时全表扫描 | `kind: 'lexical'`，`scoreBreakdown.cjkBigram`；单行满分即提前结束该行扫描 |
+| `searchLexical(query, limit, scope)` | unicode61 FTS，token 用 `OR` | `kind: 'lexical'`，按 bm25 排序 |
+| `searchCjkLexical(query, limit, scope)` | 中文单字与二元组逐行匹配 | `kind: 'lexical'`，`scoreBreakdown.cjkBigram` |
 | `graphData()` | `components` + 已解析 `calls` | 返回 `{ components, calls }`，调用被映射成路径边 |
-| `lineSnippet(path, line, cache = null)` | 按需读取已索引内容，可传入调用级 `Map` 缓存整文件分行结果 | 单行片段，最长 500 字符 |
+| `lineSnippet(path, line)` | 读取已索引内容 | 单行片段，最长 500 字符 |
 | `coversScope(relativePath)` | 检查文件是否存在 | 判断索引是否覆盖某路径或目录前缀 |
 | `truncatedFiles()` | 统计 `truncated = 1` | 供上层判断索引是否可信 |
 

@@ -232,13 +232,13 @@ sequenceDiagram
 
 #### 2.4.3 磁盘层与跨进程锁
 
-`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadIfChanged, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
+`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
 
 ```mermaid
 flowchart TB
     A["load"] --> B{"readFileSync"}
-    B -->|"ENOENT"| C{"存在 .corrupt 标记文件"}
-    C -->|"有"| D["state corrupt 带历史原因或隔离标记存在"]
+    B -->|"ENOENT"| C{"有 .corrupt 标记"}
+    C -->|"有"| D["state corrupt 带历史原因"]
     C -->|"无"| E["state missing"]
     B -->|"其他 I/O 错误"| F["state unreadable"]
     B -->|"成功"| G{"JSON.parse 且 jobs 是数组"}
@@ -252,9 +252,7 @@ flowchart TB
     J --> L
 ```
 
-损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记同样经「临时文件 + rename」原子落盘，避免留下半截 JSON；并且 `load` 只要见到 `.corrupt` 标记文件存在就按 `corrupt` fail-closed，即便标记 JSON 本身损坏、解析不出历史原因，也不会被误判成全新机器的 `missing`。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。
-
-为避免 tick 的 `mergeFromDisk`/`syncCancelFlags`/`flush` 与面板 2s 轮询每次都 `readFileSync + JSON.parse`，store 实例缓存最近一次确认过的磁盘签名（`fileSig`：主文件与 `.corrupt` 标记的 `mtimeMs:ctimeMs:size:ino`）。`loadIfChanged()` 在签名未变时直接返回 `{ unchanged: true, state: 'ok', safe: true }`，不读文件也不复用共享对象——调用方会原地改 job 对象，共享缓存会把内存改动污染进缓存；签名变化或无法确认时才真正 `load()`，并附带 `unchanged: false` 与 `safe`。`load` 仅在读取前后签名一致时记账，`writeAtomic` 仅在 rename 成功且目标 inode 与临时文件一致时刷新签名，其余情况一律清空缓存，宁可多读一次也不误报未变。
+损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。
 
 写入流程的要点：
 
@@ -301,7 +299,7 @@ sequenceDiagram
 
 `planForeignJob` 的关键分流是：`queued` 且 `auto === true` 的遗留排队项直接 `void`，因为它与下一轮扫描重复，几小时前的旧请求没有继续排队价值；用户手动提交的排队项则 `adopt` 后按 FIFO 继续。`submitting` 没有可续状态，任何来源都 `void`。旧实现一概跳过，会让宿主重启前提交的排队项永久卡住，既占闸门窗口，又让同仓幂等一直命中它。
 
-`index.js` 的 `mergeFromDisk` 会调用 `loadIfChanged`，磁盘签名未变时直接跳过本轮读盘与合并（`syncCancelFlags` 据此认为不可能有外部写入的新取消标记），`safe` 为假时抛错停止推进，避免把损坏现场当空任务而重复编译。
+`index.js` 的 `mergeFromDisk` 会调用 `loadForIdempotency`，`safe` 为假时抛错停止推进，避免把损坏现场当空任务而重复编译。
 
 #### 2.4.5 原生通道重放
 
@@ -399,7 +397,7 @@ flowchart TB
 | 面板显示 `logError` | `appendLog` 返回 `false`，检查 `DSH_CODEWIKI_LOG_DIR` 是否可写 |
 | 下一轮增量漏掉改动 | `createWorkspaceSnapshot` 是否失败并退回 HEAD 记账，看 note 与 `nativeResult.incremental.consumedCommit` |
 | 中文路径判不等 | 上游 git 调用是否带 `withQuotepathOff`，历史清单是否经 `decodeGitPaths` |
-| 提交被拒并提示现场不可读 | `loadIfChanged` / `load` 的 `state`，查看 `.corrupt` 标记与 `.corrupt-时间戳` 文件 |
+| 提交被拒并提示现场不可读 | `loadForIdempotency` 的 `state`，查看 `.corrupt` 标记与 `.corrupt-时间戳` 文件 |
 | 同仓任务被重复提交 | 跨进程 tick 锁、`findActiveJob` 与 `mergeFromDisk` 的 `dirtyIds` 合并逻辑 |
 | 宿主重启后任务被判失败 | `planNativeReplay` 的 `reason`，检查 `nativeChannel` 快照与 `attempt` |
 
