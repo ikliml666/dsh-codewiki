@@ -20,7 +20,7 @@ fsoft_page: client.js.md
 - 注册插件设置入口 `plugins.item`，渲染 `CodewikiCard` 的摘要与完整设置页。
 - 注册侧边栏面板入口 `sidebar.panellist` 与 `main` 内容区，渲染 `CodewikiPanel`。
 - 在面板中展示编译任务进度、阶段耗时、引擎阶段、吞吐、用量、活动流、引擎日志与历史任务。
-- 轮询宿主回环 API：`GET /api/codewiki/jobs`、`GET /api/codewiki/repos`、`GET /api/codewiki/models`、`GET /api/codewiki/model-efforts`、`POST /api/codewiki/control`。
+- 轮询宿主回环 API：`GET /api/codewiki/jobs`（仅「任务」页签激活时轮询）、`GET /api/codewiki/repos`、`GET /api/codewiki/models`、`GET /api/codewiki/model-efforts`、`POST /api/codewiki/control`。
 - 通过 `configForms` 读写命名空间 `codewiki` 的配置，并实现 500ms 防抖自动保存。
 - 注入中英文词典与局部样式，处理主题、窄屏、加载骨架、失败态与重复加载。
 
@@ -116,7 +116,8 @@ flowchart TD
   AP["apply(ctx)"] --> CC["CodewikiCard"]
   AP --> CP["CodewikiPanel"]
   AP --> PI["PanelIcon"]
-  CP --> RT["ReposTab"]
+  CP --> RT["ReposTab(active)"]
+  RT --> TP["tickPull"]
   CP --> JC["jobCard(job)"]
   CP --> SK["Skeleton"]
   CC --> MT["modelTrio"]
@@ -137,11 +138,12 @@ flowchart TD
 | --- | --- | --- |
 | `CodewikiCard` | React 组件 | 设置页卡片；`view === 'summary'` 时返回一行简介，否则渲染完整表单 |
 | `CodewikiPanel` | React 组件 | 侧边栏主面板；包含总览、任务、设置三个页签 |
-| `ReposTab` | React 组件 | 总览页签；展示仓库状态、调度信息、确认、编译与排除操作 |
+| `ReposTab` | React 组件 | 总览页签；常驻挂载并按 `active` 启停轮询，读取快照缓存，展示仓库状态、调度信息、确认、编译与排除操作 |
 | `PanelIcon` | React 组件 | 侧边栏面板图标，绘制摊开的书形 SVG |
-| `Skeleton` | React 组件 | 首次加载时的三行骨架，宽度分别为 100、72、46 |
+| `Skeleton` | React 组件 | 骨架屏，默认三行宽度为 100、72、46；`ReposTab` 加载态传入自定义行宽 |
 | `Spark` | React 组件 | 根据 `tps` 滚动窗口绘制 SVG 微趋势线 |
 | `byUpdated` | 比较函数 | 按 `updatedAt` 或 `createdAt` 倒序排序任务 |
+| `tickPull` | 内部函数 | `ReposTab` 内的轮询节拍；`pull` 报告需要跟进（`stale` 且无 `refreshError`）时 800ms 后补拉 |
 | `zh` / `en` | 词典函数 | 返回所有界面文案；值必须是字符串 |
 | `mount` | 内部函数 | 在 `configForms.whileServed` 可用时挂载插件设置项 |
 | `line` | 内部函数 | 将一条 `nativeLogs` 记录格式化为引擎日志行 |
@@ -175,11 +177,11 @@ flowchart LR
 | --- | --- | --- | --- |
 | `GET /api/codewiki/models` | `CodewikiCard` | `{ providers: [{ id, name, models: [{ id, name }] }] }` | 初始化模型提供商与模型下拉 |
 | `GET /api/codewiki/model-efforts?provider=...&model=...` | `useEfforts` | `{ efforts: [{ id, name, description }], defaultEffort }` | 获取当前模型的思考档位 |
-| `GET /api/codewiki/jobs` | `CodewikiPanel` | `{ jobs: jobSummary[] }` | 任务轮询；结构由 [index.js.md](index-js.md) 的 `jobSummary` 定义 |
-| `GET /api/codewiki/repos` | `ReposTab` | `{ repos: [...], scheduler: {...} }` | 仓库总览与自动调度状态 |
+| `GET /api/codewiki/jobs` | `CodewikiPanel` | `{ jobs: jobSummary[] }` | 「任务」页签激活时轮询；结构由 [index.js.md](index-js.md) 的 `jobSummary` 定义 |
+| `GET /api/codewiki/repos` | `ReposTab` | `{ repos: [...], scheduler: {...}, stale?, refreshError? }` | 仓库总览与自动调度状态；`stale` 为真且无 `refreshError` 时 800ms 后补拉，`refreshError` 提示刷新失败并保留上次结果 |
 | `POST /api/codewiki/control` | 面板动作 | `{ action: 'cancel' | 'compile' | 'confirm' | 'refresh', jobId?, cwd? }` | 取消任务、手动编译、首次确认、刷新总览缓存 |
 
-`apiGet` 与 `apiPost` 统一解析 JSON；响应失败时优先抛出响应体 `error`，否则抛出 `HTTP ${status}`。所有端点来自宿主 Web 服务，源码注释明确为仅回环使用。
+`apiGet` 与 `apiPost` 统一解析 JSON；响应失败时优先抛出响应体 `error`，否则抛出 `HTTP ${status}`。`apiGet` 在浏览器支持时附加 `AbortSignal.timeout(15000)` 的 15 秒超时信号。所有端点来自宿主 Web 服务，源码注释明确为仅回环使用。
 
 ### 5.3 配置契约
 
@@ -206,7 +208,7 @@ updateRung, updateTauNb, updateTauGrow, updateTauFull, updateTauTree
 | `stageTimings`、`stageStartedAt`、`createdAt`、`finishedAt` | 阶段耗时、当前阶段计时、排队与执行时长拆分 |
 | `taskList`、`articles`、`writtenCount`、`failedCount` | 文章级进度与计数 |
 | `nativeStage`、`nativePercent`、`nativeStageTimings`、`nativeResult` | 原生引擎八段阶段与结果摘要 |
-| `notes`、`blockers`、`error` | 活动流、完整性阻塞原因、失败信息 |
+| `notes`、`blockers`、`blockerCount`、`error` | 活动流、完整性阻塞原因与数量、失败信息 |
 | `usage`、`tps`、`batchProgress`、`batchSubmittedAt` | 用量、实时吞吐、批量进度与 ETA |
 | `queueAhead` | 排队时展示前方等待任务 |
 | `nativeLogs`、`logFile`、`logError` | 引擎日志摘要、完整日志路径、读取错误 |
@@ -312,7 +314,7 @@ sequenceDiagram
 
 ### 7.1 轮询与状态更新
 
-面板首次渲染时立即拉取任务，然后每 `POLL_MS = 2000` 毫秒轮询一次。`inFlight` 防止服务卡顿时请求重叠；`alive` 与 `mountedRef` 防止卸载后更新状态。
+面板只在「任务」页签激活时才拉取 `/jobs`：进入该页签立即拉取，然后每 `POLL_MS = 2000` 毫秒轮询一次，切到其他页签即停止（effect 依赖 `tab`）。`inFlight` 防止服务卡顿时请求重叠；`alive` 与 `mountedRef` 防止卸载后更新状态。任务数组内容未变且无进行中阶段时跳过 `setJobs`，避免空闲期每 2 秒因新数组引用强制重渲染整棵任务树。
 
 每次轮询会做两类面板侧采样：
 
@@ -336,7 +338,7 @@ sequenceDiagram
 
 | 页签 | 内容 |
 | --- | --- |
-| 总览 | 渲染 `ReposTab`，显示仓库状态与调度器信息 |
+| 总览 | 常驻挂载 `ReposTab` 并传入 `active`；非激活时仅隐藏 DOM 并暂停轮询，切回不丢失已加载数据 |
 | 任务 | 渲染进行中任务、历史任务、骨架或空状态 |
 | 设置 | 在 `[data-dscw-p-settings]` 内渲染 `CodewikiCard` |
 
@@ -445,7 +447,13 @@ flowchart TD
 
 ### 9.1 数据拉取
 
-`ReposTab` 首次挂载立即 `GET /api/codewiki/repos`，随后每 `REPOS_POLL_MS = 10000` 毫秒轮询。`inFlightRef` 防止重叠，`mountedRef` 防止卸载后更新。
+`ReposTab` 只在 `active` 为真（总览页签激活）时轮询：进入页签时若没有数据或缓存已超过 `REPOS_POLL_MS = 10000` 毫秒则立即 `GET /api/codewiki/repos`，随后每 `REPOS_POLL_MS` 由 `tickPull` 触发一次。`inFlightRef` 与 `activeRef` 防止重叠及非激活时拉取，`mountedRef` 防止卸载后更新。
+
+- 首次渲染直接读取模块级快照缓存 `reposSnapshotCache`，避免切回总览时闪回空态。
+- 响应内容与上次相同则不 `setData`，仅在 `reposSnapshotAt` 记录刷新时间。
+- `pull` 返回 `stale === true && !refreshError` 时表示需要跟进，`tickPull` 在 800ms 后补拉一次（`staleTimer` 防重入）。
+- 响应带 `refreshError` 时保留上次数据并显示 `overviewRefreshError` 提示条；请求异常则记入 `err`，已有数据时同样以提示条显示。
+- 尚无数据时显示加载态（`loadingLabel` 与自定义行宽的 `Skeleton`）；加载失败时显示 `overviewLoadError` 与重试按钮，点击递增 `reloadTick` 重新拉取。
 
 ### 9.2 统计与排序
 
@@ -526,7 +534,9 @@ sequenceDiagram
 
 | 场景 | 处理方式 |
 | --- | --- |
-| 服务卡顿 | 任务与仓库轮询使用 `inFlight` / `inFlightRef` 防重叠 |
+| 服务卡顿 | 任务与仓库轮询使用 `inFlight` / `inFlightRef` 防重叠；`apiGet` 附加 15 秒超时信号 |
+| 总览刷新失败 | 保留上次快照并显示 `overviewRefreshError` 提示条；首次加载失败显示 `overviewLoadError` 与重试按钮 |
+| 空闲重渲染 | 任务数组与仓库快照内容未变时跳过 `setState` |
 | 组件卸载 | `alive` 与 `mountedRef` 阻止迟到响应更新状态 |
 | JSON 解析失败 | `apiGet` / `apiPost` 回退空对象并抛出 HTTP 或 `error` |
 | 渲染异常 | `CodewikiPanel` 捕获并显示 `Panel error`；`ReposTab` 显示 `Repos error` |
