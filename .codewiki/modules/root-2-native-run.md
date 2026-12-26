@@ -36,7 +36,6 @@ fsoft_page: root_2/root_2_native_run.md
 | 5 | 取消是终态，但取消不得覆盖已发生的事实 | 落地事务已完成且 `applied === true` 时按真实结果收尾，只把「取消来晚了」写进 `notes` |
 | 6 | 合成终态只取最弱值 | `cancelled < failed < partial < done` |
 | 7 | 所有出口都经 `settle()` | `engineResult()` 的硬约束在这里生效：`done` 不带 `blockers`，`partial` 必须有 `blockers`，`failed` 必须有 `error` |
-| 8 | 受管状态只在本轮完整消化时改写 | 仅当引擎 `done`、门许可 `canAdvanceBaseline`、非漂移、非 idle 且状态采集完整时才写 `_native-state` 并推进基线；partial / 失败 / 漂移轮保持受管状态与已提交基线一致 |
 
 ### 1.3 导出的标识符
 
@@ -133,7 +132,7 @@ flowchart LR
 | `requestLimit` | `number`，默认 `0` | 单模块写作 LLM 请求上限，仅 `>0` 时下发 |
 | `emptyStreakLimit` | `number`，默认 `3` | 连续空产出熔断阈值，桥与引擎取同一个值 |
 | `historyCompactionKeep` | `number`，默认 `3` | 历史压缩保留最近整篇文件读次数，`-1` 关闭 |
-| `resume` | `boolean`，默认 `false` | 恢复模式；水合恒 `overwrite: true`，该标志只决定「水合不到文件但 `docsDir` 已有 `module_tree.json`」时是否继续走增量 |
+| `resume` | `boolean`，默认 `false` | 恢复模式，影响水合是否覆盖已有文件 |
 | `deps` | `object`，默认 `{}` | 依赖注入，见下表 |
 | `onProgress` | `function`，默认 `noop` | 接收契约进度帧 |
 | `onLog` | `function`，默认 `noop` | 接收日志帧，`phase` 区分 `doctor` / `bridge` / `engine` |
@@ -166,10 +165,10 @@ flowchart LR
 | 字段组 | 字段 | 说明 |
 | --- | --- | --- |
 | 契约核心 | `outcome` / `stage` / `blockers` / `error` | 经 `engineResult()` 归一化，非法组合直接抛错 |
-| 计数 | `writtenCount` / `failedCount` / `keptCount` / `removedCount` / `unmappedCount` | `writtenCount` 只认落地器实际写入的正式文章 `.md` 数（过滤受管状态底稿/图/json/入口）；后三项取引擎自报 |
+| 计数 | `writtenCount` / `failedCount` / `keptCount` / `removedCount` / `unmappedCount` | `writtenCount` 只认落地器实际写入数；后三项取引擎自报 |
 | 增量 | `updateOutcome` / `incremental` | 增量结局与决议现场，失败分支也带 |
 | 现场 | `engine` / `usage` / `engineLock` / `gate` / `apply` | 版本、依赖、token、锁状态、门与落地器结论 |
-| 基线 | `baselineEligible` / `baselineAdvanced` / `canAdvanceBaseline` | 许可来自本轮裁决 `advanceBaselineOk`，事实来自落地器；兼容字段取落地事实 |
+| 基线 | `baselineEligible` / `baselineAdvanced` / `canAdvanceBaseline` | 许可来自门，事实来自落地器；兼容字段取落地事实 |
 | 产物 | `artifacts` | `docsDir`、`rawTreeDir`、`updateRecord`、`rawTree`、`rawTreeFiles`、`techdocsDir`、`techdocsFiles` |
 | 审计 | `notes` / `requestId` / `startedAt` / `finishedAt` | 排障用事实流水 |
 
@@ -235,7 +234,7 @@ sequenceDiagram
 | --- | --- |
 | 变化是什么 | committed / staged / unstaged / untracked 四路，加上一轮 `unconsumed` |
 | 能不能增量 | 受管状态齐全、版本兼容、基线可达、独立 `docsDir` |
-| 消费成立吗 | 引擎 `updateOutcome=incremental` 或 `no_change`、gate/apply 全部 `done`、受管状态完整持久化且非漂移才推进基线 |
+| 消费成立吗 | 引擎 `updateOutcome=incremental` 或 `no_change` 且 gate/apply 全部 `done` 才推进基线 |
 
 ```mermaid
 flowchart TD
@@ -263,7 +262,7 @@ flowchart TD
 
 - `rung=0` 是用户显式选择的旧档位，不是失败降级，因此不挂 `incremental-fallback` blocker。
 - `changeSet` 不可信、基线不可达、无独立 `docsDir`、受管状态缺失或版本不符，都写 `fallbackReason` 并显式全量。
-- 水合恒用 `overwrite: true`：受管状态（图/树/metadata/底稿）必须全部来自仓库基线快照，避免 `resume` 时保留中断轮污染的临时 docsDir；叶子断点文件 `dsh_leaf_checkpoint.json` 不在受管状态集合里，不受影响。若一个文件都没水合且 `resume` 下也没有 `module_tree.json`，退全量。
+- 水合使用 `overwrite: !resume`；若一个文件都没水合且 `resume` 下也没有 `module_tree.json`，退全量。
 - 水合后清理不属于当前模块树的陈页，再用 `findMissingModuleDocs` 与 `overviewStaleLinks` 判缺页和陈链。
 - 缺页 / 陈链修复有收敛凭据 `missingRepair`：同一基线、同一缺口、无新有效变化时不再重复全量，但终态仍如实报 `partial`。
 - `module_tree.json` 在完整性检查中若为非法 JSON，直接 `failed`，stage `graph`，code `engine-output`。
@@ -315,16 +314,12 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  A["gate report"] --> D0{"noChangeDrift?"}
-  D0 -->|是| C0["只写 state.json 带 forceFullReason 不写受管状态 不裁剪 不推进基线"]
-  D0 -->|否| B{"idleRound?"}
+  A["gate report"] --> B{"idleRound?"}
   B -->|是| C["沿用旧状态 不落锁 不导出站点 apply noChanges"]
-  B -->|否| D1{"引擎 done 且门可推进基线?"}
-  D1 -->|否| C1["保留基线受管状态 仅交付已写文章 不裁剪 不推进基线"]
-  D1 -->|是| D["captureDocsDir 与 buildStatePayload"]
+  B -->|否| D["captureDocsDir 与 buildStatePayload"]
   D --> E{"stateCapture.missing?"}
   E -->|有| F["stateIncomplete=true 不裁剪 不推进基线"]
-  E -->|无| G["persistState=true stateFiles 进写集"]
+  E -->|无| G["stateFiles 进写集"]
   G --> H{"首次落锁或仅上游 commit 漂移?"}
   H -->|是| I["engine-lock.json 进写集"]
   H -->|否| J["跳过锁"]
@@ -332,14 +327,9 @@ flowchart TD
   J --> K
   K --> L["孤儿页 残留页 旧页 废弃目录页进 deleteFiles"]
   L --> M["applyNativeOutput 同事务写 索引 基线 提交"]
-  C0 --> M
-  C --> M
-  C1 --> M
 ```
 
 - `idleRound` 需同时满足：`resolution=update`、`updateOutcome=no_change`、有效变化为空、未消费账为空。该轮不重写受管状态、不落锁、不导出站点。
-- 漂移自愈（`noChangeDrift`）：引擎报 `no_change`，但 `findGraphComponentDrift` 发现受管旧图与本轮新图在该文件上的组件（增删 / body_hash / signature / 依赖边）确有差异时，只写 `state.json` 里的 `forceFullReason` 凭据，不动 `_native-state/docs/`，不裁剪、不推进基线；下一轮 `isUpdateEligible` 读到即强制全量重建。
-- `persistState` 是本轮唯一允许改写并裁剪 `_native-state` 的条件：引擎 `done` + 门 `canAdvanceBaseline` + 非漂移 + 非 idle + 状态采集完整；partial / 失败 / 未过门轮一律保留基线受管状态，仅交付已写文章。
 - `state.json` 用指纹比对；实质未变时沿用旧文本，避免 `updatedAt` 制造纯记账提交。
 - 受管状态缺失时保留上一轮状态、不裁剪、不推进基线，并成为 blocker 级缺陷。
 - `engine-lock.json` 与文章共享 pre-image、回滚与提交；不在 apply 之后直接写盘。
@@ -353,12 +343,11 @@ flowchart TD
 
 | 参数 | 取值 |
 | --- | --- |
-| `advanceBaseline` | 显式布尔 `advanceBaselineOk`：仅 `persistState && !noChangeDrift && !stateIncomplete && engineOutcome === 'done' && report.canAdvanceBaseline === true` 时为 `true`，否则 `false`（不再传 `null`，避免 apply-plan 回退到门结论） |
-| `entryMode` | 固定 `'keep'`，入口 `CodeWiki.md` 由人工维护，apply 侧保护不覆盖 |
+| `advanceBaseline` | `stateIncomplete` 或 `engineOutcome !== 'done'` 时为 `false`，否则 `null` |
 | `noChanges` | `idleRound` |
 | `extraFiles` | `stateFiles`，含受管状态、锁、TechDocs 文件 |
 | `deleteFiles` | 孤儿页与残留页 |
-| `pruneRoots` | 仅当 `persistState` 为真时含 `stateDir/docs`，读到站点时再加 `TECHDOCS_DIR` |
+| `pruneRoots` | 非 idle、非 stateIncomplete 时为 `stateDir/docs`，读到站点时再加 `TECHDOCS_DIR` |
 
 ```mermaid
 flowchart TD
@@ -384,10 +373,10 @@ flowchart TD
 
 补充规则：
 
-- `blockers` 来源包括引擎自报、门转换 `toContractBlockers(report)`、落地器 `applyBlockersOf`、受管状态不完整、状态漂移、增量降级。
-- `incremental-fallback` blocker 只在终态非 `done` 时添加；若全量产物完整，说明变化确实被覆盖，不强行降 `partial`。漂移轮（`noChangeDrift`）另挂一条 `incremental-fallback` blocker，说明「引擎报 `no_change` 但依赖图内仍有 N 个源文件未消化，基线未推进，下一轮强制全量重建」。
+- `blockers` 来源包括引擎自报、门转换 `toContractBlockers(report)`、落地器 `applyBlockersOf`、受管状态不完整、增量降级。
+- `incremental-fallback` blocker 只在终态非 `done` 时添加；若全量产物完整，说明变化确实被覆盖，不强行降 `partial`。
 - 模型桥空产出与熔断结果只进 `notes`，是独立可观测证据，不参与裁决。
-- `writtenCount` 只取 `applyRes.written` 中经 `isArticleProductPath` 过滤后的正式文章 `.md` 数（不含 `_native-state` 底稿/图/json/入口），不用引擎自报数洗白回滚结果。
+- `writtenCount` 只取 `applyRes.written.length`，不用引擎自报数洗白回滚结果。
 - 最终 `stage`：`applyRes.baseline.advanced === true` 时为 `commit`，否则为 `index`。
 
 ---
@@ -427,7 +416,7 @@ flowchart TD
 
 | 字段 | 来源 | 含义 |
 | --- | --- | --- |
-| `baselineEligible` | `advanceBaselineOk`（`persistState && !noChangeDrift && !stateIncomplete && engineOutcome === 'done' && report.canAdvanceBaseline === true`） | 本轮裁决许可「可以推进」 |
+| `baselineEligible` | `gate.baselineEligible && !stateIncomplete` | 质量门许可「可以推进」 |
 | `baselineAdvanced` | `applyRes.baseline.advanced` | 落地器事实「cw meta update 真的成功」 |
 | `canAdvanceBaseline` | 同 `baselineAdvanced` | 老调用方兼容字段 |
 
@@ -435,9 +424,7 @@ flowchart TD
 
 ### 6.3 不推进基线的条件
 
-以下任一成立即不推进：引擎非 `done`、门非 `done`（`canAdvanceBaseline !== true`）、`stateIncomplete`、`noChangeDrift`、`idleRound`、受管状态未持久化（`persistState === false`，含 partial / 失败 / 未过门轮）、落地器 `partial`/`failed`。未完整消化的变化保留在 `unconsumed` 中，下一轮仍从旧基线算起。
-
-漂移轮只把 `forceFullReason` 写进 `state.json` 而不写 `_native-state/docs/`；下一轮 `isUpdateEligible` 读到该字段即强制全量重建，全量成功推进基线时自动清零。
+以下任一成立即不推进：引擎非 `done`、门非 `done`、`stateIncomplete`、落地器 `partial`/`failed`、`idleRound`/`delete-only`/`normalize` 轮次。未完整消化的变化保留在 `unconsumed` 中，下一轮仍从旧基线算起。
 
 ---
 
@@ -463,9 +450,7 @@ flowchart TD
 | --- | --- |
 | `增量不可用，改走全量：...` | `fallbackReason` 落地，可查证据不足原因 |
 | `丢弃 N 条已不存在且从未提交的旧账` | 清理死 unconsumed 条目 |
-| `受管状态不完整：保留上一轮状态，不裁剪，不推进基线（缺失 ...）` | 下一轮无法增量，终态不得 `done` |
-| `本轮未完整消化（引擎 ...／质量门 ...）：保留基线受管状态...` | partial / 失败 / 未过门轮不写受管状态，仅交付已写文章 |
-| `引擎报 no_change 但依赖图内 N 个源文件有未消化变化（...），基线未推进；本轮不写受管状态，已留下一轮强制全量凭据` | 状态漂移自愈，下一轮强制全量重建 |
+| `受管状态有 N 项缺失` | 下一轮无法增量，终态不得 `done` |
 | `工作区未提交改动已合成临时 commit ...` | 快照成功，commitId 指向它 |
 | `模型通道空产出 N/M 次` | 上游 200 但无正文无工具调用 |
 | `模型通道已熔断` | 桥拒绝后续请求，需检查模型或额度 |
