@@ -105,7 +105,7 @@ flowchart LR
 | `deps` 字段 | 签名/语义 | 未注入时的行为 |
 | --- | --- | --- |
 | `runCw` | `(binary, cwd, args, timeoutMs) => { exitCode, stdout, stderr, timedOut }` | 使用模块内 `defaultRunCw`，通过 `spawnSync` 同步执行 |
-| `commit` | `(cwd, { jobId }) => commitResult` | 使用 `commitWikiArtifacts`，直接提交 wiki 产物 |
+| `commit` | `(cwd, { jobId, writtenCount }) => commitResult` | 使用 `commitWikiArtifacts`，直接提交 wiki 产物 |
 | `normalizeIndexLinks` | `(repoRoot) => boolean` | 使用 `normalizeIndexLinksIn` 规范化 `_index.md` 链接头 |
 | `verifyCommit` | `(repoRoot, sha) => scopeResult` | 使用 `verifyCommitScope` 反查实际提交文件清单 |
 | `cwBinary` | `cw` 可执行文件路径 | 读取 `process.env.DSH_CODEWIKI_CW`，否则为 `'cw'` |
