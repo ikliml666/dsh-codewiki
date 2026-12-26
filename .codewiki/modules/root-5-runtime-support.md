@@ -232,13 +232,15 @@ sequenceDiagram
 
 #### 2.4.3 磁盘层与跨进程锁
 
-`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
+`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadIfChanged, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
+
+`loadIfChanged()` 在磁盘签名（`file` 与 `${file}.corrupt` 的 `mtimeMs:ctimeMs:size:ino`）自本实例上次确认后未变时直接返回 `{ unchanged: true, state: 'ok', safe: true }`，不读文件也不返回共享缓存对象（调用方会原地改 job 对象）；签名变化或不可得时回退 `load()`，返回 `{ ...snap, unchanged: false, safe }`。`load()` 在读到有效现场或确认 `missing` 且期间签名未变时刷新该签名，`writeAtomic` 成功替换后也会刷新；`unreadable`、`corrupt` 与隔离则将其置空。
 
 ```mermaid
 flowchart TB
     A["load"] --> B{"readFileSync"}
-    B -->|"ENOENT"| C{"有 .corrupt 标记"}
-    C -->|"有"| D["state corrupt 带历史原因"]
+    B -->|"ENOENT"| C{"存在 .corrupt 文件"}
+    C -->|"是"| D["state corrupt 带历史原因<br/>标记内容损坏也 fail-closed"]
     C -->|"无"| E["state missing"]
     B -->|"其他 I/O 错误"| F["state unreadable"]
     B -->|"成功"| G{"JSON.parse 且 jobs 是数组"}
@@ -252,13 +254,14 @@ flowchart TB
     J --> L
 ```
 
-损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。
+损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。标记文件本身也经临时文件 + rename 原子落盘，避免半截 JSON；即便极端断电导致标记内容损坏，只要 `.corrupt` 文件存在，`load()` 的 ENOENT 分支就按 `corrupt` fail-closed，不会误报 `missing`。
 
 写入流程的要点：
 
 - 临时文件与目标同目录同卷，避免跨卷 rename 退化成复制而失去原子性；
 - 先 `fsyncSync(fd)` 再 `renameSync`，顺序反了会在断电后留下长度已知但内容空洞的文件；
 - Windows 上 rename 可能因目标被短暂占用而 `EPERM`/`EBUSY`，按 `[10, 30, 60, 100]` ms 退避重试 4 次，仍失败抛 `JobsStoreError`；
+- 成功 rename 后比对目标文件与临时文件的 inode，一致则立即用 `fileSig()` 刷新本实例的磁盘签名（供 `loadIfChanged` 跳过下一次读），不一致或取不到则置空；
 - `save(jobs)` 只保留最后 `maxKept` 条。
 
 tick 锁用 `${file}.lock`，内容带 `process.pid|instanceTag|Date.now()`：
