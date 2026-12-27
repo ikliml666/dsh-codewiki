@@ -150,7 +150,7 @@ flowchart TD
 1. `readState()` 失败 → 不可增量（首次增量、不可读、损坏、版本不符）；
 2. `STATE_REQUIRED_DOCS` 中任一缺失 → 不可增量；
 3. 按当前仓库名计算的依赖图缺失 → 不可增量；
-4. 上一轮留下了非空的 `forceFullReason` 凭据（增量状态漂移：引擎报 `no_change` 但图内源文件有未消化变化）→ 不可增量，按凭据强制全量重建；全量成功推进基线并重写 `state.json` 后该字段自动清零；
+4. `state.forceFullReason` 非空 → 不可增量：上一轮发现增量状态漂移（引擎报 `no_change` 但图内源文件有未消化变化）时显式留下的强制全量指令，按该凭据强制全量重建（原因截断 300 字符）；全量成功推进基线并重写 `state.json` 后该字段清零；
 5. 引擎版本从旧值变为新值 → 旧图不可比，不可增量；
 6. 持久化基线 `consumedRange.baseCommit` 与本次 cw 基线不同 → **仍可增量**（以 cw 基线为准），但返回 `reason` 说明「未消费变化仍会并入」。
 
@@ -184,7 +184,7 @@ flowchart TD
 判断一份 docs 文件是否进受管状态：
 
 - 排除 `dsh_leaf_checkpoint.json` 及其 `.` 后缀文件；
-- 排除 `*.prev.json`：它们只是引擎当轮 `snapshot_old_graph` 从主图复制的临时副本，跨轮从不读（`graph_store.py` 每次跑都从主图重新生成），入库只让每轮多背一份全量图；
+- 排除 `*.prev.json`：只是引擎当轮 `snapshot_old_graph` 从主图复制的临时副本，跨轮从不读它（`graph_store.py` 每次跑都从主图重新生成），入库只让每轮多背一份全量图；
 - 所有 `.md`（文章）→ 纳入；
 - `temp/` 下只有白名单文件（`reference_index.json`、`artifact_index.json`）与 `temp/dependency_graphs/` 子目录 → 纳入，其余 `temp/` 中间件排除；
 - 其他子目录里的文件（hierarchical layout 可能把状态放进子目录）→ 纳入；
@@ -221,7 +221,7 @@ flowchart TD
 | `scope` / `effectiveScope` | 本轮请求的 scope 与实际生效的 scope（显式记下 full 回退） |
 | `updateOutcome` | 引擎自报的增量结局（null = 非 update 轮） |
 | `fallbackReason` | 退全量的显式原因 |
-| `forceFullReason` | 一次性强制全量指令：**不继承 `prev`**，只有本轮显式判定状态漂移时才写入；下一轮全量成功写状态时不传此参，自动归零 |
+| `forceFullReason` | 一次性强制全量指令：上一轮发现增量状态漂移（引擎报 `no_change` 但图内源文件有未消化变化）时显式写入；不继承上一轮，全量成功推进基线并重写 `state.json` 后自动归零 |
 | `missingRepair` | 「因产物缺页转过全量」的凭据，避免同一批缺口反复重跑全量；`undefined` 沿用上一轮，`null` 明确清除 |
 | `notes` | 最近 20 条审计备注 |
 | `updatedAt` | ISO 时间戳 |
@@ -306,9 +306,9 @@ flowchart TD
     C -->|否| R2["eligible=false<br/>缺 module_tree/metadata"]
     C -->|是| D{"当前仓库名依赖图存在?"}
     D -->|否| R3["eligible=false<br/>缺 dependency_graph"]
-    D -->|是| FF{"state.forceFullReason 非空?"}
-    FF -->|是| R3B["eligible=false<br/>按凭据强制全量重建"]
-    FF -->|否| E{"引擎版本一致?"}
+    D -->|是| E0{"forceFullReason 非空?"}
+    E0 -->|是| R4b["eligible=false<br/>按凭据强制全量重建"]
+    E0 -->|否| E{"引擎版本一致?"}
     E -->|否| R4["eligible=false<br/>旧图不可比"]
     E -->|是| F{"consumedRange.baseCommit == 本次基线?"}
     F -->|否| R5["eligible=true<br/>reason=以 cw 基线为准"]
@@ -341,7 +341,6 @@ flowchart TD
 ## 6. 设计要点与边界情况
 
 - **不推进基线的两类无变化轮**：落地器 `applyNativeOutput` 把轮次收成 `normal / normalize / delete-only / idle` 四态；只有 `normal` 轮推进基线，其余轮不动 `state.json` 的 consume 语义。这与本模块「只有完整成功才 consume」的不变量一致。
-- **`forceFullReason` 凭据**：上一轮判定增量状态漂移时写入的一次性强制全量指令；它**不继承 `prev`**，下一轮全量成功写状态时自然归零，因此不会把强制全量永久固化。
 - **`missingRepair` 凭据**：没有它，产物缺页补不上时会一轮又一轮重跑全量（每轮几十分钟仍是 partial）；有了它，同一棵树的同一批缺口只尝试一次全量修复，之后如实报 partial 并写进 notes。
 - **指纹去重**：`stateFingerprint` 去掉时间戳与 notes，避免无变化轮因 `updatedAt` 变化而错误重写、产生无意义提交。
 - **非 utf8 防护**：`captureDocsDir` 用 U+FFFD 探测避免把二进制/坏编码文件写进受管状态。
