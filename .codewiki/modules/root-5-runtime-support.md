@@ -232,34 +232,39 @@ sequenceDiagram
 
 #### 2.4.3 磁盘层与跨进程锁
 
-`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
+`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadIfChanged, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
+
+本实例缓存一份磁盘签名（主文件与 `.corrupt` 标记的 `mtimeMs:ctimeMs:size:ino` 拼成）：`load` 在读取前后签名一致时记下它，所有坏状态路径（`unreadable`、`corrupt`、标记存在）都清空它；`writeAtomic` 成功 rename 后按临时文件与目标的 inode 是否一致重新取签名。`loadIfChanged()` 先比签名，未变时直接返回 `{ unchanged: true, state: 'ok', safe: true }`，既不读文件也不返回共享对象（调用方会原地改 job 对象，共享缓存会把内存改动污染进缓存）；签名变了或未知时才回落到 `load()`，并补上 `unchanged: false` 与 `safe`。
 
 ```mermaid
 flowchart TB
-    A["load"] --> B{"readFileSync"}
+    LC["loadIfChanged"] --> SG{"磁盘签名与上次一致"}
+    SG -->|"是"| U["unchanged true 直接返回"]
+    SG -->|"否"| A["load"]
+    A --> B{"readFileSync"}
     B -->|"ENOENT"| C{"有 .corrupt 标记"}
-    C -->|"有"| D["state corrupt 带历史原因"]
+    C -->|"有"| D["state corrupt 带历史原因或隔离标记存在"]
     C -->|"无"| E["state missing"]
     B -->|"其他 I/O 错误"| F["state unreadable"]
     B -->|"成功"| G{"JSON.parse 且 jobs 是数组"}
     G -->|"是"| H["state ok"]
     G -->|"否"| I["quarantine 改名为 .corrupt 时间戳<br/>写 .corrupt 标记"]
     I --> J["state corrupt"]
-    H --> K["loadForIdempotency 给出 safe 布尔"]
+    H --> K["loadIfChanged / loadForIdempotency 给出 safe 布尔"]
     E --> K
     D --> L["safe false 上层 fail closed"]
     F --> L
     J --> L
 ```
 
-损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。
+损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。标记文件本身也走「临时文件 + rename」原子落盘，避免留下半截 JSON；即使极端断电残留一个读不出内容的空标记，只要 `${file}.corrupt` 文件存在，`load` 的 ENOENT 分支就返回 `corrupt` 并 fail-closed，不会误报成「全新机器」的 `missing`。
 
 写入流程的要点：
 
 - 临时文件与目标同目录同卷，避免跨卷 rename 退化成复制而失去原子性；
 - 先 `fsyncSync(fd)` 再 `renameSync`，顺序反了会在断电后留下长度已知但内容空洞的文件；
 - Windows 上 rename 可能因目标被短暂占用而 `EPERM`/`EBUSY`，按 `[10, 30, 60, 100]` ms 退避重试 4 次，仍失败抛 `JobsStoreError`；
-- `save(jobs)` 只保留最后 `maxKept` 条。
+- `save(jobs)` 只保留最后 `maxKept` 条，序列化为紧凑 JSON（不带缩进）。
 
 tick 锁用 `${file}.lock`，内容带 `process.pid|instanceTag|Date.now()`：
 
@@ -299,7 +304,7 @@ sequenceDiagram
 
 `planForeignJob` 的关键分流是：`queued` 且 `auto === true` 的遗留排队项直接 `void`，因为它与下一轮扫描重复，几小时前的旧请求没有继续排队价值；用户手动提交的排队项则 `adopt` 后按 FIFO 继续。`submitting` 没有可续状态，任何来源都 `void`。旧实现一概跳过，会让宿主重启前提交的排队项永久卡住，既占闸门窗口，又让同仓幂等一直命中它。
 
-`index.js` 的 `mergeFromDisk` 会调用 `loadForIdempotency`，`safe` 为假时抛错停止推进，避免把损坏现场当空任务而重复编译。
+`index.js` 的 `mergeFromDisk` 会调用 `loadIfChanged`：磁盘签名未变时直接返回 `unchanged`，跳过读盘与合并；确实要读盘时若 `safe` 为假就抛错停止推进，避免把损坏现场当空任务而重复编译。
 
 #### 2.4.5 原生通道重放
 
@@ -397,7 +402,7 @@ flowchart TB
 | 面板显示 `logError` | `appendLog` 返回 `false`，检查 `DSH_CODEWIKI_LOG_DIR` 是否可写 |
 | 下一轮增量漏掉改动 | `createWorkspaceSnapshot` 是否失败并退回 HEAD 记账，看 note 与 `nativeResult.incremental.consumedCommit` |
 | 中文路径判不等 | 上游 git 调用是否带 `withQuotepathOff`，历史清单是否经 `decodeGitPaths` |
-| 提交被拒并提示现场不可读 | `loadForIdempotency` 的 `state`，查看 `.corrupt` 标记与 `.corrupt-时间戳` 文件 |
+| 提交被拒并提示现场不可读 | `loadIfChanged` / `loadForIdempotency` 的 `state` 与 `safe`，查看 `.corrupt` 标记与 `.corrupt-时间戳` 文件 |
 | 同仓任务被重复提交 | 跨进程 tick 锁、`findActiveJob` 与 `mergeFromDisk` 的 `dirtyIds` 合并逻辑 |
 | 宿主重启后任务被判失败 | `planNativeReplay` 的 `reason`，检查 `nativeChannel` 快照与 `attempt` |
 
