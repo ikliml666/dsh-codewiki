@@ -134,15 +134,14 @@ sequenceDiagram
     R-->>I: NUL 分隔的相对路径
     I->>F: lstat 每个路径
     F-->>I: size / mtimeMs / ctimeMs
-    I->>D: 读取现有 files 元数据（不取 content）
+    I->>D: 读取现有 files 记录
     I->>F: 仅读取变化的源文件
     F-->>I: 内容 / hash / truncated
     I->>D: BEGIN IMMEDIATE
     I->>D: 删除旧记录与 FTS 行，插入新记录
     I->>D: COMMIT 或 ROLLBACK
     I->>I: 有变化则 revision+1，structureReady=false
-    W->>I: watchEventRelevant 过滤后触发 changeVersion+1 与 dirty=true
-    I->>I: 300ms 防抖后调用 reconcile()
+    W->>I: 文件事件触发 changeVersion+1 与 dirty=true
 ```
 
 要点：
@@ -151,10 +150,9 @@ sequenceDiagram
 - 枚举输出超过 64MiB、stderr 超过 1MiB 或 30 秒超时会抛 `SOURCE_ENUMERATION_FAILED`，并调用 `terminateProcessTree` 清理子进程树。
 - `rg` 退出码 `0` 或 `1` 都接受；其他退出码视为失败。
 - `corpus === 'wiki'` 时走 `walkWikiSources()`：收集 `CodeWiki.md` 和 `.codewiki/` 下的 `.md` 文件，跳过符号链接与 `_` 前缀条目。
-- `reconcileNow()` 把所有异步 I/O 放在 `BEGIN IMMEDIATE` 之前，避免同连接上的查询或结构写入与事务交错；读取现有记录时只取 `id / path / size / mtime_ms / ctime_ms` 元数据，不拉取 `content`。
+- `reconcileNow()` 把所有异步 I/O 放在 `BEGIN IMMEDIATE` 之前，避免同连接上的查询或结构写入与事务交错。
 - 对账期间又发生变更时 `dirty` 保持为真，`changeVersion` 用于发现这类竞态。
-- `startWatching()` 使用 `fs.watch(..., { recursive: true })`，事件先经 `watchEventRelevant(filename)` 过滤，再按 `300ms` 防抖调用 `reconcile()`；平台不支持时降级为 `metadata-only`，并不伪造实时性。
-- `watchEventRelevant(rawFilename)` 判定一次文件事件是否会把 `dirty` 置真：`filename` 为空（目录重命名或系统缓冲溢出）时保守返回 `true`；`code` 语料忽略 `.git`、`.codewiki`、`node_modules` 顶层路径；`wiki` 语料只接受 `CodeWiki.md`、`.codewiki` 本身、可见 wiki 路径，以及 `.codewiki/` 下路径段不以 `_` 开头且无扩展名的条目。
+- `startWatching()` 使用 `fs.watch(..., { recursive: true })`，并用 `watchEventRelevant(filename)` 过滤事件：`code` 语料忽略 `.git`、`.codewiki`、`node_modules` 下的写入；`wiki` 语料只关心 `CodeWiki.md`、`.codewiki` 及其中可见的 wiki 路径（跳过 `_` 前缀段）；`filename` 为空时保守标脏。相关事件经 300ms 防抖后触发 `reconcile()`；平台不支持递归监听时降级为 `metadata-only`，并不伪造实时性。
 - `close()` 停止监听，执行 `wal_checkpoint(TRUNCATE)`、`journal_mode = DELETE` 后关闭数据库。
 
 #### 1.4 检索 API
@@ -165,16 +163,14 @@ sequenceDiagram
 | `searchReferences(name, limit, scope)` | 已解析调用连到同名组件 | `kind: 'reference'`，同时返回未解析调用计数 |
 | `searchExact(query, limit, scope)` | trigram FTS 或短串全表扫描 | `kind: 'exact'`，逐行精确 `includes` |
 | `searchLexical(query, limit, scope)` | unicode61 FTS，token 用 `OR` | `kind: 'lexical'`，按 bm25 排序 |
-| `searchCjkLexical(query, limit, scope)` | 中文单字与二元组；可安全 token 先经 SQL LIKE 预筛，候选内逐行匹配 | `kind: 'lexical'`，`scoreBreakdown.cjkBigram` |
+| `searchCjkLexical(query, limit, scope)` | 中文单字与二元组逐行匹配；安全 token 先经 SQL LIKE 预筛，否则全表扫描 | `kind: 'lexical'`，`scoreBreakdown.cjkBigram` |
 | `graphData()` | `components` + 已解析 `calls` | 返回 `{ components, calls }`，调用被映射成路径边 |
-| `lineSnippet(path, line, cache = null)` | 读取已索引内容 | 单行片段，最长 500 字符；可传入 `Map` 缓存按文件复用的行切分结果 |
-| `watchEventRelevant(rawFilename)` | 判断 watcher 事件是否相关 | 决定该事件是否触发 `dirty` 与 `changeVersion` |
+| `lineSnippet(path, line, cache)` | 读取已索引内容 | 单行片段，最长 500 字符；可传入 `Map` 缓存同一路径的分行结果 |
+| `watchEventRelevant(filename)` | 判定 watcher 事件是否影响语料 | `code` 忽略 `.git` / `.codewiki` / `node_modules`；`wiki` 只看 `CodeWiki.md` 与可见 `.codewiki/` 路径；`filename` 为空时保守返回 `true` |
 | `coversScope(relativePath)` | 检查文件是否存在 | 判断索引是否覆盖某路径或目录前缀 |
 | `truncatedFiles()` | 统计 `truncated = 1` | 供上层判断索引是否可信 |
 
 `scope.active` 时，SQL 查询使用 `-1` 取消数据库层 `LIMIT`，先取回候选再按 scope 过滤并截断到 `limit`。这避免了“先限量再过滤”导致漏命中。短于 3 个字符的 `searchExact` 会扫描所有文件，以正确性优先。
-
-`searchSymbol` 与 `searchReferences` 每次查询创建行缓存并传给 `lineSnippet`，同一文件只查一次数据库、只切分一次行。`searchCjkLexical` 仅对纯汉字或 ASCII 小写 token 做 `content LIKE ? ESCAPE '\'` 预筛（存在可安全预筛的 token 且去重后 token 总数不超过 400 时），候选集内仍执行原 JS 打分；命中行满分（`score === 1`）即提前结束该文件扫描。
 
 #### 1.5 结构写入与版本
 

@@ -46,6 +46,7 @@ flowchart TB
     ENT["entry.py::main / action_generate"]
     HCP["history_compaction.py::compact_messages"]
     BACK["PydanticAIBackend / Model.request"]
+    CL["cluster_modules::call_llm（同步直连）"]
   end
 
   ENG -->|"killTree: timeout/silence/abort/result-grace"| PT
@@ -56,6 +57,7 @@ flowchart TB
   ENT -->|"顶层导入，捕获 ChannelBreakerTripped"| CB
   CB -->|"install() 时挂载"| HCP
   CB -->|"patch create_fallback_models"| BACK
+  CB -->|"patch call_llm（聚类/直连）"| CL
 ```
 
 本模块横跨两条执行通道：
