@@ -232,15 +232,13 @@ sequenceDiagram
 
 #### 2.4.3 磁盘层与跨进程锁
 
-`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadIfChanged, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
-
-`load()` 每次都重新读盘；为避免 tick 的 `mergeFromDisk`/`syncCancelFlags`/`flush` 与面板 2 秒轮询反复 `readFileSync` + `JSON.parse`，`createJobsStore` 另导出 `loadIfChanged()`：先用 `statSync` 取主文件与 `.corrupt` 标记的签名（`mtimeMs:ctimeMs:size:ino`），与上次成功读/写后记录的签名相同则直接返回 `{ unchanged: true, state: 'ok', safe: true }`，不读文件也不返回共享对象（调用方会原地修改 job 对象）；签名不同或未知时回退到 `load()`，并补上 `unchanged: false` 与 `safe`。只有读前读后签名一致时才记录缓存，任何坏状态都会清空它；`writeAtomic` 成功 rename 后按 inode 确认落位再刷新签名。
+`createJobsStore({ file, maxKept = 30, instanceTag = 'svc' })` 返回 `{ file, lockFile, instanceTag, load, loadForIdempotency, save, writeAtomic, acquireTickLock, releaseTickLock }`。
 
 ```mermaid
 flowchart TB
     A["load"] --> B{"readFileSync"}
-    B -->|"ENOENT"| C{"存在 .corrupt 标记"}
-    C -->|"有"| D["state corrupt 带隔离信息<br/>标记文件存在即 fail-closed"]
+    B -->|"ENOENT"| C{"有 .corrupt 标记"}
+    C -->|"有"| D["state corrupt 带历史原因"]
     C -->|"无"| E["state missing"]
     B -->|"其他 I/O 错误"| F["state unreadable"]
     B -->|"成功"| G{"JSON.parse 且 jobs 是数组"}
@@ -254,15 +252,13 @@ flowchart TB
     J --> L
 ```
 
-损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。标记文件自身也经「临时文件 + rename」原子落盘，避免半截 JSON；且只要 `.corrupt` 文件存在即判 `corrupt`（fail-closed），即便标记内容损坏解析不出 `detail` 也不会误报成 `missing` 的「全新机器」。
+损坏文件被改名保留证据而不是删掉，面板与人需要看到「上一版到底坏在哪」。`.corrupt` 标记会一直存在，直到一次成功写入证明现场恢复正常；`writeAtomic` 成功 rename 后会清掉该标记。
 
 写入流程的要点：
 
 - 临时文件与目标同目录同卷，避免跨卷 rename 退化成复制而失去原子性；
 - 先 `fsyncSync(fd)` 再 `renameSync`，顺序反了会在断电后留下长度已知但内容空洞的文件；
 - Windows 上 rename 可能因目标被短暂占用而 `EPERM`/`EBUSY`，按 `[10, 30, 60, 100]` ms 退避重试 4 次，仍失败抛 `JobsStoreError`；
-- `.corrupt` 标记自身也经「临时文件 + rename」原子落盘，写失败会清理临时文件且不改变原有错误语义；
-- `writeAtomic` 成功 rename 后按 inode 核对落位再刷新签名缓存，核对不上则清空；
 - `save(jobs)` 只保留最后 `maxKept` 条。
 
 tick 锁用 `${file}.lock`，内容带 `process.pid|instanceTag|Date.now()`：

@@ -152,7 +152,7 @@ sequenceDiagram
 - `corpus === 'wiki'` 时走 `walkWikiSources()`：收集 `CodeWiki.md` 和 `.codewiki/` 下的 `.md` 文件，跳过符号链接与 `_` 前缀条目。
 - `reconcileNow()` 把所有异步 I/O 放在 `BEGIN IMMEDIATE` 之前，避免同连接上的查询或结构写入与事务交错。
 - 对账期间又发生变更时 `dirty` 保持为真，`changeVersion` 用于发现这类竞态。
-- `startWatching()` 使用 `fs.watch(..., { recursive: true })`，并用 `watchEventRelevant(filename)` 过滤事件：`code` 语料忽略 `.git`、`.codewiki`、`node_modules` 下的写入；`wiki` 语料只关心 `CodeWiki.md`、`.codewiki` 及其中可见的 wiki 路径（跳过 `_` 前缀段）；`filename` 为空时保守标脏。相关事件经 300ms 防抖后触发 `reconcile()`；平台不支持递归监听时降级为 `metadata-only`，并不伪造实时性。
+- `startWatching()` 使用 `fs.watch(..., { recursive: true })`；平台不支持时降级为 `metadata-only`，并不伪造实时性。
 - `close()` 停止监听，执行 `wal_checkpoint(TRUNCATE)`、`journal_mode = DELETE` 后关闭数据库。
 
 #### 1.4 检索 API
@@ -163,10 +163,9 @@ sequenceDiagram
 | `searchReferences(name, limit, scope)` | 已解析调用连到同名组件 | `kind: 'reference'`，同时返回未解析调用计数 |
 | `searchExact(query, limit, scope)` | trigram FTS 或短串全表扫描 | `kind: 'exact'`，逐行精确 `includes` |
 | `searchLexical(query, limit, scope)` | unicode61 FTS，token 用 `OR` | `kind: 'lexical'`，按 bm25 排序 |
-| `searchCjkLexical(query, limit, scope)` | 中文单字与二元组逐行匹配；安全 token 先经 SQL LIKE 预筛，否则全表扫描 | `kind: 'lexical'`，`scoreBreakdown.cjkBigram` |
+| `searchCjkLexical(query, limit, scope)` | 中文单字与二元组逐行匹配 | `kind: 'lexical'`，`scoreBreakdown.cjkBigram` |
 | `graphData()` | `components` + 已解析 `calls` | 返回 `{ components, calls }`，调用被映射成路径边 |
-| `lineSnippet(path, line, cache)` | 读取已索引内容 | 单行片段，最长 500 字符；可传入 `Map` 缓存同一路径的分行结果 |
-| `watchEventRelevant(filename)` | 判定 watcher 事件是否影响语料 | `code` 忽略 `.git` / `.codewiki` / `node_modules`；`wiki` 只看 `CodeWiki.md` 与可见 `.codewiki/` 路径；`filename` 为空时保守返回 `true` |
+| `lineSnippet(path, line)` | 读取已索引内容 | 单行片段，最长 500 字符 |
 | `coversScope(relativePath)` | 检查文件是否存在 | 判断索引是否覆盖某路径或目录前缀 |
 | `truncatedFiles()` | 统计 `truncated = 1` | 供上层判断索引是否可信 |
 
