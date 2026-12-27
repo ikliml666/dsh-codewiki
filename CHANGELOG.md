@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### Added
+
+- 声明支持 DSH `0.4.0-rc.1`：`engines.dsh` 由 `>=0.2.0-rc.0` 调整为 `>=0.2.0-rc.0 <0.5.0-0`（原区间在宿主 `includePrerelease` 规则下本就放行 0.4.0-rc.1，新增 `<0.5.0-0` 上界避免未适配的 0.5.0 静默加载），版本升至 `0.22.1`。
+
+### Fixed
+
+- `workspaceFilterPaths` 兼容 DSH 0.4.0 环境模型：`Workspace.path` 在 0.4.0 已移除，改为读取 `defaultEnvironmentId` 并经 `registry.environments.mainDirectory(id)` 取主目录（0.3.0 仍读 `w.path`）。修复前在 0.4.0 下该函数返回 `null`，导致 `workspaceOnly` 面板过滤与自动调度工作区白名单静默失效（非工作区仓库会被自动编译）；单个未知环境跳过并告警，工作区非空但路径全部解析失败时返回 `[]` 拦截自动编译，不退化成 `null` 全量放行。
+
 ### Performance
 
 **侧边栏「编译任务 / 仓库总览」加载提速，不再空态闪烁或超时假死。**

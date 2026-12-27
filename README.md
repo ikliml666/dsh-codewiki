@@ -183,7 +183,7 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 
 运行时 import 的 `@deepseek-ai` 包只有三个：`schemastery`（Config）、`dsh-llm`（模型桥）、`dsh-client-ui-primitives`（客户端半侧）；另有 `@vscode/ripgrep` 用于与原生搜索一致的源码文件枚举。工具、子代理、`systemPrompt`、`webServer`、`agents`、`llm` 全部走注入服务，不 import 宿主实现包。
 
-`engines`：`node >=24.9.0`、`dsh >=0.2.0-rc.0`。`engines.dsh` 刻意不写上界——写死上界会让插件在新宿主的 bundle 层被整条跳过。
+`engines`：`node >=24.9.0`、`dsh >=0.2.0-rc.0 <0.5.0-0`（覆盖 0.2.x / 0.3.x / 0.4.0 预发布与正式版，预发布参与 semver 匹配）。不设上界会在未适配的新大版本（如 0.4.0 移除 `Workspace.path`）静默失效，故只承诺到实测过的 `<0.5.0-0`。
 
 客户端半侧由包声明驱动：`package.json` 里 `dsh.client.platform: "web"` + `exports["./client"]`，宿主扫描到后自动把 `client.js` 送进浏览器（同样需要一次重启）。
 

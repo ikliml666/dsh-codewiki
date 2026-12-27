@@ -2859,8 +2859,29 @@ export function workspaceFilterPaths(registry, config) {
     console.warn('[codewiki] workspaceRegistry.list() 抛错，工作区过滤降级停用：', err?.message ?? err)
     return null
   }
-  const wsPaths = wsList.map((w) => w?.path).filter((p) => typeof p === 'string' && p)
-  return wsPaths.length ? wsPaths : null
+  const wsPaths = []
+  for (const w of wsList) {
+    let p = w?.path
+    if (typeof p !== 'string' || !p) {
+      // DSH 0.4.0 移除 Workspace.path，目录移到 defaultEnvironmentId 指向的环境
+      try {
+        p = w?.defaultEnvironmentId && registry.environments
+          ? registry.environments.mainDirectory(w.defaultEnvironmentId)
+          : undefined
+      } catch (err) {
+        console.warn('[codewiki] 读取工作区主目录失败，跳过该工作区：', w?.defaultEnvironmentId, err?.message ?? err)
+        continue
+      }
+    }
+    if (typeof p === 'string' && p) wsPaths.push(p)
+  }
+  // 工作区非空却全部解析不出主目录时返回 []（拦截一切自动编译），不能返回 null 退化成全量放行。
+  if (wsPaths.length) return wsPaths
+  if (wsList.length) {
+    console.warn('[codewiki] 已注册工作区但主目录全部解析失败，本轮工作区过滤清单为空（将暂停自动编译）：', wsList.length)
+    return []
+  }
+  return null
 }
 
 export function installWebServer(ctx, service, extra = {}) {

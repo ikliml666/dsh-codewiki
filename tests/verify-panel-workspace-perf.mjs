@@ -24,7 +24,7 @@ process.env.DSH_CODEWIKI_JOBS_FILE = jobsFile
 process.env.DSH_CODEWIKI_REPOS_FILE = reposFile
 process.env.DSH_CODEWIKI_NO_PREWARM = '1'
 
-const { installWebServer, jobSummary } = await import('../index.js')
+const { installWebServer, jobSummary, workspaceFilterPaths } = await import('../index.js')
 
 let passed = 0
 async function test(name, fn) {
@@ -773,4 +773,36 @@ await test('JobService tick：磁盘 jobs 文件损坏时 tick 不 reject、不�
   `
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env, encoding: 'utf8', timeout: 15000 })
   assert.equal(r.status, 0, `tick 遇到 corrupt 不得 reject 或产生 unhandledRejection（exit=${r.status}）：${r.stderr}`)
+})
+
+// ── 9. workspaceFilterPaths 兼容 0.4.0 defaultEnvironmentId 环境模型 ──
+await test('workspaceFilterPaths：0.3.0 path 与 0.4.0 mainDirectory 均解析出主目录，未知环境跳过不误放行', () => {
+  assert.deepEqual(workspaceFilterPaths({ list: () => [{ path: 'E:/ws/a' }, { path: '' }] }, {}), ['E:/ws/a'])
+
+  const calls = []
+  const ws040 = {
+    list: () => [
+      { defaultEnvironmentId: 'env-1' },
+      { defaultEnvironmentId: 'env-missing' },
+      { defaultEnvironmentId: 'env-2' },
+    ],
+    environments: {
+      mainDirectory: (id) => {
+        calls.push(id)
+        if (id === 'env-missing') throw new Error('EnvironmentUnknownError: env-missing')
+        return id === 'env-1' ? 'E:/ws/one' : 'E:/ws/two'
+      },
+    },
+  }
+  const origWarn = console.warn
+  console.warn = () => {}
+  try {
+    assert.deepEqual(workspaceFilterPaths(ws040, {}), ['E:/ws/one', 'E:/ws/two'])
+    assert.deepEqual(calls, ['env-1', 'env-missing', 'env-2'])
+    assert.equal(workspaceFilterPaths(ws040, { workspaceOnly: false }), null)
+    assert.deepEqual(workspaceFilterPaths({ list: () => [{ defaultEnvironmentId: 'env-x' }] }, {}), [], '无 environments 且注册表非空时返回 [] 拦截')
+    assert.deepEqual(workspaceFilterPaths({ list: () => [{ defaultEnvironmentId: 'env-x' }], environments: { mainDirectory: () => { throw new Error('env unknown') } } }, {}), [], '全部环境读取失败时返回 [] 拦截，不能返回 null 全放行')
+  } finally {
+    console.warn = origWarn
+  }
 })
