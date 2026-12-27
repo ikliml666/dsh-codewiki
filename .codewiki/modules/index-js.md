@@ -131,31 +131,27 @@ sequenceDiagram
 | --- | --- | --- |
 | `apply(ctx, config)` | 插件入口 | 装配配置、服务、任务队列、工具、Web 路由、搜索工具与提醒 |
 | `cancel(jobId)` | 任务服务方法 | 合并磁盘现场后设置 `cancelRequested`，写入 note 并落盘；终态任务返回 `false` |
-| `findSummary(id)` | 任务服务方法 | 合并磁盘现场后按 `id` 查找单个 job 并返回 `jobSummary`，未命中返回 `null` |
-| `jobSummary(job, { panel = false } = {})` | 汇总函数 | 把内部 job 转换成面板与工具共用的只读摘要，包含原生通道字段与裁剪后的结果；`panel` 模式下终态任务省略 `taskList`、`blockers` 截到 3 条 |
-| `list(opts)` | 任务服务方法 | 先从磁盘合并现场，再对每个 job 调用 `jobSummary(j, opts)` |
-| `listActiveCwds()` | 任务服务方法 | 合并磁盘现场后返回所有非终态任务的 `cwd` 列表 |
+| `jobSummary(job)` | 汇总函数 | 把内部 job 转换成面板与工具共用的只读摘要，包含原生通道字段与裁剪后的结果 |
+| `list()` | 任务服务方法 | 先从磁盘合并现场，再对每个 job 调用 `jobSummary` |
 | `onAbort` | `runCw` 内的回调 | 收到 `AbortSignal` 时对 `cw` 子进程发送 `SIGKILL` |
 | `progressView(job)` | 进度视图 | 基于 `job.taskList` 中 `state=done` 的比例计算 `progress` |
 | `readJsonFile(p)` | 文件助手 | 同步读取并解析 JSON，读取或解析失败返回 `null` |
 | `reposFileFor(jobsFile, explicit = null)` | 路径助手 | 从 jobs 文件路径推导 repos 文件路径，显式传入时直接返回显式值 |
 | `stop()` | 任务服务方法 | 停止 tick 定时器并禁用后续 flush，避免插件重载时的旧现场回写 |
 | `workspaceOf(exec)` | 工作区解析 | 从 `exec.agent.session` 或 `workingDirectory` 解析当前工作区，缺失时抛出 `WORKSPACE_UNAVAILABLE` |
-| `worker` | `mapLimit` 内部并发工人 | 在共享游标上循环取任务并 `await fn(list[i], i)`，把结果写回 `out[i]`，实现有界并发 |
 
 ## 5. 任务服务与状态机
 
-`createJobService(config)` 是 `index.js` 的核心。它返回 `{ submit, cancel, list, listActiveCwds, findSummary, findActive, start, stop, tick }`，内部维护内存 `jobs`、磁盘现场合并、项目闸门、原生长任务和日志。
+`createJobService(config)` 是 `index.js` 的核心。它返回 `{ submit, cancel, list, findActive, start, stop }`，内部维护内存 `jobs`、磁盘现场合并、项目闸门、原生长任务和日志。
 
 ### 5.1 任务现场治理
 
 - 实例身份：每个服务实例生成 `instanceId`，tick 只推进本实例拥有的任务；无 owner 的历史任务可被接管。
-- 磁盘合并：`mergeFromDisk()` 使用 `store.loadIfChanged()`；磁盘签名自上次读/写未变时直接跳过，现场不可读时直接抛错并停止推进，避免重复执行。
+- 磁盘合并：`mergeFromDisk()` 使用 `store.loadForIdempotency()`，现场不可读时直接抛错并停止推进，避免重复执行。
 - 脏标记：`dirty` 与 `dirtyIds` 确保只有本实例真正改动过的 job 能在 flush 时覆盖磁盘快照。
 - 幽灵任务回收：磁盘上已不存在、owner 不是本实例、本实例也未修改的任务会被清掉，避免它们永久占用项目闸门。
 - 启动清理：清理系统临时目录中的终态任务、worktree 目录任务和无可编译源码的空壳目录任务；目录不存在时不误删历史。
-- 取消同步：`syncCancelFlags(diskJobs)` 每轮从磁盘拾取跨实例取消标记；`mergeFromDisk()` 返回 `null`（磁盘签名未变）时直接跳过，不重复读盘。
-- 收割即落盘：`tickNative` 与 `startNativeRun` 在结果落地或失败时立即 `flush()`，并立即推一步 `tick()`，不等下一个 10 秒节拍。
+- 取消同步：`syncCancelFlags()` 每轮从磁盘拾取跨实例取消标记。
 - 停止语义：`stop()` 设置 `stopped` 并清除定时器；正在飞行中的 tick 也不能再 flush，避免旧实例把终态任务“复活”。
 
 ### 5.2 状态流转
@@ -279,8 +275,8 @@ sequenceDiagram
 
 | 端点 | 方法 | 用途 |
 | --- | --- | --- |
-| `/api/codewiki/jobs` | GET | 返回任务摘要（`panel` 模式裁剪），按工作区过滤、隐藏无效编译对象、补充排队可见性 |
-| `/api/codewiki/repos` | GET | 返回仓库总览、`cw status`、文章数、排除状态与调度器统计；30 秒缓存 + 单飞刷新 + SWR 旧值先行，启动后后台预热 |
+| `/api/codewiki/jobs` | GET | 返回任务摘要，按工作区过滤、隐藏无效编译对象、补充排队可见性 |
+| `/api/codewiki/repos` | GET | 返回仓库总览、`cw status`、文章数、排除状态与调度器统计；30 秒缓存 |
 | `/api/codewiki/logs` | GET | 按 `jobId` 读取仓库外完整 NDJSON 日志尾部 |
 | `/api/codewiki/models` | GET | 从宿主 LLM 服务读取 provider 与模型目录；30 秒缓存 |
 | `/api/codewiki/model-efforts` | GET | 读取指定 provider/model 的思考档位；60 秒缓存 |
@@ -326,11 +322,11 @@ sequenceDiagram
 
 ## 9. `jobSummary` 与进度视图
 
-`jobSummary(job, { panel = false } = {})` 是面板、`codewiki_progress`、Web API 共用的数据契约。主要字段包括：
+`jobSummary(job)` 是面板、`codewiki_progress`、Web API 共用的数据契约。主要字段包括：
 
 - 基础标识：`id`、`cwd`、`kind`、`scope`、`auto`、`stage`、`batchId`。
-- 结果与计数：`writtenCount`、`failedCount`、`outcome`、`blockers`、`blockerCount`、`canAdvanceBaseline`、`baselineEligible`、`baselineAdvanced`、`deliveryComplete`。
-- 文章明细：`articles` 与 `taskList`。`taskList` 将已结算文章放在前面，当前批次待办放在后面，作为进度条分母；`panel` 模式下终态任务返回空 `taskList`，`blockers` 截到 3 条（非面板模式截到 20 条）。
+- 结果与计数：`writtenCount`、`failedCount`、`outcome`、`blockers`、`canAdvanceBaseline`、`baselineEligible`、`baselineAdvanced`、`deliveryComplete`。
+- 文章明细：`articles` 与 `taskList`。`taskList` 将已结算文章放在前面，当前批次待办放在后面，作为进度条分母。
 - 阶段信息：`stageStartedAt`、`stageTimings`、`nativeStage`、`nativeStageTimings`、`nativePercent`、`nativeMessage`、`nativeTotal`。
 - 资源与提交：`usage`、`tps`、`autoCommit`、`updateRecord`、`updatePlan`。
 - 原生现场：`channel`、`nativeResult`、`nativeLogs`、`logFile`、`logError`、`error`。

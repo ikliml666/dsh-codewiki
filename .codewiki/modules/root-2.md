@@ -107,7 +107,7 @@ flowchart LR
 
 - **变化是什么**：四路变化集（committed/staged/unstaged/untracked）+ 上轮未消费的 `unconsumed` 携带；
 - **能不能增量**：受管状态是否齐全（图/模块树/metadata/update_record）、版本是否兼容、基线是否可达；任一不成立 → 显式 `full`，并记 `incremental-fallback`；
-- **消费成立吗**：只有「引擎真的做了组件级增量（`updateOutcome=incremental`）且 gate/apply 全部 done」才推进基线；`full_fallback`/`detector_failure`/产物 partial 一律不推进，下一轮仍从旧基线算起，变化不会丢。
+- **消费成立吗**：只有「引擎真的做了组件级增量（`updateOutcome=incremental`），或 `no_change` 且非受管状态漂移，且 gate/apply 全部 done、受管状态已随同事务写入」才推进基线；`full_fallback`/`detector_failure`/产物 partial 一律不推进，下一轮仍从旧基线算起，变化不会丢。
 
 「变化集为空」不是跳过引擎的理由——FSoft 的「有没有变」由**图 diff** 决定，不是由 git 路径集合决定。
 
