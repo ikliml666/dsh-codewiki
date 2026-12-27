@@ -105,7 +105,7 @@ flowchart LR
 | `deps` 字段 | 签名/语义 | 未注入时的行为 |
 | --- | --- | --- |
 | `runCw` | `(binary, cwd, args, timeoutMs) => { exitCode, stdout, stderr, timedOut }` | 使用模块内 `defaultRunCw`，通过 `spawnSync` 同步执行 |
-| `commit` | `(cwd, { jobId, writtenCount }) => commitResult` | 使用 `commitWikiArtifacts`，直接提交 wiki 产物 |
+| `commit` | `(cwd, { jobId }) => commitResult` | 使用 `commitWikiArtifacts`，直接提交 wiki 产物 |
 | `normalizeIndexLinks` | `(repoRoot) => boolean` | 使用 `normalizeIndexLinksIn` 规范化 `_index.md` 链接头 |
 | `verifyCommit` | `(repoRoot, sha) => scopeResult` | 使用 `verifyCommitScope` 反查实际提交文件清单 |
 | `cwBinary` | `cw` 可执行文件路径 | 读取 `process.env.DSH_CODEWIKI_CW`，否则为 `'cw'` |
@@ -254,7 +254,7 @@ stateDiagram-v2
 索引阶段执行 `cw index`，并做三道后续检查：
 
 1. `normalizeIndexLinksIn` 把 `_index.md` 中 `[[link|title]]` 链接头的 `\` 规范成 `/`；读写失败按索引失败处理并回滚。
-2. `findArticlesMissingFromIndex` 以本轮 `targets` 为基准，检查每篇 `.md` 是否真的进入 `_index.md`。这里不用 `written`，因为内容未变的页会被跳过重写，但它们仍必须被索引校验。
+2. `findArticlesMissingFromIndex` 以本轮 `targets` 为基准，先用 `isArticleProductPath` 过滤出正式文章，再检查每篇是否真的进入 `_index.md`。这里不用 `written`，因为内容未变的页会被跳过重写，但它们仍必须被索引校验。
 3. 通过 `healExistingArticles` 修好的页已经并入写集；判 `drop` 的页已经进入删除集；这里只落账，不重复读盘。
 
 索引文件解析只取链接头到 `|` 或 `]` 之前的目标路径，避开标题中出现 `]` 的情况；以下划线开头的路径按 `cw` 规则跳过。索引缺页说明 `cw index` 退出码虽然为 0，但 frontmatter 解析失败导致文章静默缺席，因此整批回滚。
@@ -267,7 +267,7 @@ stateDiagram-v2
 - `delete-only` 与 `normalize` 不推进基线，因为它们没有消费新的源码变化。
 - `cw meta update` 失败会回滚文章与索引；成功才设置 `baselineAdvanced = true`。
 
-提交阶段优先使用注入的 `commit`，否则使用内置 `commitWikiArtifacts`。提交成功后，通过 `verifyCommitScope` 或注入的 `verifyCommit` 反查实际提交文件，确认没有混入 wiki 之外的路径；越界记为 `commit-scope`，但不回滚。提交失败记为 `commit-failed`，终态至少为 `partial`。`noChanges` 只记 note，不把“无需提交”误写成“提交成功”。
+提交阶段优先使用注入的 `commit`，否则使用内置 `commitWikiArtifacts`。提交成功后，通过 `verifyCommitScope` 或注入的 `verifyCommit` 反查实际提交文件，确认没有混入 wiki 之外的路径；越界记为 `commit-scope`，但不回滚。提交失败记为 `commit-failed`，终态至少为 `partial`。`noChanges` 只记 note，不把“无需提交”误写成“提交成功”。内置 `commitWikiArtifacts` 按暂存文件里的正式文章数（用 `isArticleProductPath` 过滤 `files`）生成提交信息，没有文章时记为“更新 wiki 状态”；变基检测以 `rebase-merge` / `rebase-apply` 目录为准，因为 `.git/REBASE_HEAD` 在 rebase 结束后不会被 git 删除。
 
 ## 核心组件
 
@@ -279,6 +279,7 @@ stateDiagram-v2
 | `findOrphanPages` | 导出函数 | 找出 `source_files` 非空且全部已不存在的存量模块页 |
 | `findStaleModulePages` | 导出函数 | 找出不属于当前模块树的存量模块页 |
 | `findSupersededLegacyPages` | 导出函数 | 找出源码已被当前模块树接手、但页名和元数据仍属于旧划分的页 |
+| `isArticleProductPath` | 导出函数 | 判定路径是否为正式文章产物：位于 `.codewiki/` 下、以 `.md` 结尾且路径段不以 `_` 开头；供索引收录校验与提交信息文章计数共用 |
 
 其他导出工具函数：
 
@@ -287,7 +288,7 @@ stateDiagram-v2
 | `checkWriteTargets` | 校验并规范化写集 |
 | `checkDeleteTargets` | 校验并规范化删除集，排除目录 |
 | `verifyCommitScope` | 用 `git show --name-only` 验证提交范围 |
-| `commitWikiArtifacts` | 内置直接提交器，只提交 wiki 两个根路径 |
+| `commitWikiArtifacts` | 内置直接提交器，只提交 wiki 两个根路径；提交信息按暂存的正式文章数（`isArticleProductPath`）生成 |
 | `toApplyBlockers` | 把落地问题映射为契约阻塞 |
 | `auditExistingArticles` | 用原生文章契约体检存量页，只取 `error` 级问题 |
 | `healExistingArticles` | 调用 `repairArticle`，分为 `repairs` 与 `drops` |
