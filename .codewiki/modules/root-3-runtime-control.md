@@ -46,6 +46,7 @@ flowchart TB
     ENT["entry.py::main / action_generate"]
     HCP["history_compaction.py::compact_messages"]
     BACK["PydanticAIBackend / Model.request"]
+    CLU["cluster_modules::call_llm"]
   end
 
   ENG -->|"killTree: timeout/silence/abort/result-grace"| PT
@@ -56,6 +57,7 @@ flowchart TB
   ENT -->|"顶层导入，捕获 ChannelBreakerTripped"| CB
   CB -->|"install() 时挂载"| HCP
   CB -->|"patch create_fallback_models"| BACK
+  CB -->|"patch call_llm（聚类直连）"| CLU
 ```
 
 本模块横跨两条执行通道：
@@ -193,9 +195,12 @@ flowchart TD
   L -->|是| F
 ```
 
+聚类与 super-grouping 不走 `GuardedModel`，而是走 `cluster_modules` 里的裸 `call_llm`（同步 OpenAI 直连）；`install()` 用 `guarded_call_llm` 包裹它，在入口做同样的熔断检查、在异常里识别桥侧熔断码、并在返回后按文本是否非空调用 `breaker.note(...)`（详见下方 `install()`）。
+
 关键设计点：
 
-- **计数位置**：选在所有 agent 调用的公共出口 `Model.request`，计数才跨叶子共享（进程内所有 `PydanticAIBackend` 共用同一个 breaker）。
+- **计数位置**：选在所有 agent 调用的公共出口 `Model.request`，计数才跨叶子共享（进程内所有 `PydanticAIBackend` 共用同一个 breaker）；聚类直连通道在 `call_llm` 出口另行计入同一个 breaker。
+- **线程安全**：`cluster_modules` 用 `ThreadPoolExecutor` 并发跑多批次 `call_llm`，`note` / `trip` / `note_compaction` 都在 `self._lock`（`threading.Lock`）内更新计数与 `tripped`；`note` 在锁内只记录 `tripped` 与熔断原因，出锁后才抛 `ChannelBreakerTripped`，计数与熔断检查-置位对并发批次原子可见。
 - **衰减语义**：空产出 +1、有产出 -1（下限 0），而不是「有产出即清零」。并行写作时一个叶子坏掉、其他叶子正常，清零语义会让健康流量不断把计数冲回 0；衰减语义下 1:1 交替计数持平，故障占比过半才持续上涨，通道真恢复时照样归零。
 - **早停**：停在第 N 次而非等 pydantic 重试到上限（N+1 次），熔断后每个后续调用在入口即抛，一分钱不花。
 - **异常类型**：`ChannelBreakerTripped` 继承 `BaseException` 而非 `Exception`，才能穿过那些吞掉普通异常的 `except Exception`，到达 `entry.py` 的 `action_generate` 翻成契约终态。
@@ -208,10 +213,11 @@ flowchart TD
 - `GuardedModel(WrapperModel)` 包在 `UsageModel` 外层而非替换它：逐请求 token 记账必须照旧生效；只覆盖非流式路径（引擎全走 `agent.run()`）。
 - **不再包 FallbackModel**：插件恒把 `fallback_model` 设成 `main_model`，原实现会在主模型耗尽重试后切到同一模型同一条桥再烧一遍；若配置出现非同源 fallback 则直接 `RuntimeError` 拒绝启动，而非留一条永不执行的分支。
 - 通过遍历 `sys.modules` 替换所有 `create_fallback_models` 绑定（因为 `from X import f` 会在导入时复制引用）；找不到任何绑定就抛错拒绝静默继续。
+- **同时接管聚类直连通道**：`cluster_modules` 与 super-grouping 走裸 `call_llm`（同步 OpenAI 直连），不经过 `GuardedModel`。`install()` 同样遍历 `sys.modules` 把所有 `call_llm` 绑定替换为 `guarded_call_llm`：入口先查 `breaker.tripped`，已熔断则直接 `breaker.trip(...)` 抛 `ChannelBreakerTripped`；`ChannelBreakerTripped` 直接透传，其余异常按 `exc.code`、`body["code"]` 或 `body["error"]["code"]` 识别 `BRIDGE_TRIP_CODE`（均无 code 时回退检查 `BRIDGE_TRIP_CODE in str(exc)`）并调用 `breaker.trip(...)`；返回后按文本是否非空调用 `breaker.note(...)`（`limit > 0` 时）。找不到任何绑定同样抛 `RuntimeError` 拒绝静默继续。
 
 ### 与 Node 侧桥的协同
 
-`BRIDGE_TRIP_CODE = "empty_response_breaker"` 与 `llm-bridge.js::startLlmBridge` 使用同一个 `error.code`（见 [root_2/root_2_llm_bridge.md](root-2-llm-bridge.md)）。两侧采用**完全相同的衰减计数语义**与「上游 200 无正文无工具调用即空产出」的判据，阈值同源同值。桥比引擎更早观察到连续空返回，先在 HTTP 层熔断并返回 400（openai SDK 唯一不重试、也不进 fallback 分类的状态码）；引擎侧 `GuardedModel` 捕获该错误码后升级为本进程熔断，避免被当成普通 `APIError` 逐叶子继续撞。熔断后桥挡下的请求记入 `rejectedAfterBreak`，不进 `emptyResponses`，也不在面板上生成请求记录。
+`BRIDGE_TRIP_CODE = "empty_response_breaker"` 与 `llm-bridge.js::startLlmBridge` 使用同一个 `error.code`（见 [root_2/root_2_llm_bridge.md](root-2-llm-bridge.md)）。两侧采用**完全相同的衰减计数语义**与「上游 200 无正文无工具调用即空产出」的判据，阈值同源同值。桥比引擎更早观察到连续空返回，先在 HTTP 层熔断并返回 400（openai SDK 唯一不重试、也不进 fallback 分类的状态码）；引擎侧 `GuardedModel` 与聚类直连的 `guarded_call_llm` 都会捕获该错误码后升级为本进程熔断，避免被当成普通 `APIError` 逐叶子继续撞。熔断后桥挡下的请求记入 `rejectedAfterBreak`，不进 `emptyResponses`，也不在面板上生成请求记录。
 
 ## 依赖关系
 
@@ -233,6 +239,7 @@ flowchart TB
   CB -->|"compact_messages"| HC["history_compaction.py（root_4）"]
   CB -->|"WrapperModel / ModelHTTPError"| PA["pydantic-ai"]
   CB -->|"UsageModel / create_main_model"| LS["codewiki.src.be.llm_services"]
+  CB -->|"patch call_llm（聚类直连）"| CM["cluster_modules"]
   BR["llm-bridge.js（root_2）"] -.->|"同一熔断契约 / 阈值"| CB
 ```
 
@@ -240,7 +247,7 @@ flowchart TB
 
 - **Node 内置**：`node:child_process`（`spawn`）、`node:fs`、`node:path`。
 - **Node 仓内**：`git-paths.js`、`article-contract.js`、`wiki-links.js`（分别见 [root_5.md](root-5.md)、[root.md](root.md)）。
-- **Python 上游**：`pydantic_ai.exceptions.ModelHTTPError`、`pydantic_ai.models.wrapper.WrapperModel`、`codewiki.src.be.llm_services`、`codewiki.src.be.api_usage.UsageModel`、`history_compaction.compact_messages`。
+- **Python 上游**：`pydantic_ai.exceptions.ModelHTTPError`、`pydantic_ai.models.wrapper.WrapperModel`、`codewiki.src.be.llm_services`（`create_main_model` / `create_fallback_models` / `call_llm`）、`codewiki.src.be.cluster_modules`、`codewiki.src.be.api_usage.UsageModel`、`history_compaction.compact_messages`。
 - **环境**：原生引擎需要本机 Python 3.10+ 与闭合依赖；环境由 `tools/fsoft-engine/setup-env.sh` 通过冻结快照 `--no-deps` 安装 + `pip check` 验收建立（见 [root_6.md](root-6.md)）。熔断补丁对医生说「依赖装坏了」的情形刻意不在顶层导入 pydantic，以保证 `manifest.js::doctor` 能正常诊断。
 
 ## 配置与运行条件
