@@ -8,6 +8,13 @@
 
 ### Fixed
 
+**原生引擎「经常性部分完成（partial）」三类根因治理与上游 `bfa95b6` 同步。**
+
+- 模型桥吞掉上游错误帧导致整轮误熔断（本机近 30 个任务中 12 个 partial 里占 7 个）：DSH 把上游零正文（`EMPTY_RESPONSE`）、限流（`RATE_LIMIT`）、5xx 等收敛为 `finish(reason={kind:'error'|'aborted', failure})` 终止 `llm.stream()` 而不抛异常，旧桥把它折成 HTTP 200 + 空 `content` + 非法 `finish_reason='error'`，客户端不会重试、Python 端当成「模型连续 3 次空产出」直接熔断。现 `openai-bridge.js` 新增 `finishFailureToHttp()`（`finish_reason` 绝不返回 `'error'`），`llm-bridge.js` 在桥内对可恢复上游错误做带 `providerRetryAfterMs` 的指数退避重试（默认 4 次，不计入空产出游程、对客户端透明）；流式响应在首个正文/工具分片前先缓冲，确认非错误流再写 200 SSE 头；重试耗尽后按真实状态码（429/400/401/502/504）回 HTTP 错误；已输出流内正文后失败则发 OpenAI 流内 `error` 对象结束（绝不发正常 finish）；持续上游失败连续 12 次同样触发整轮熔断保护。
+- 增量轮 `module_tree.json` 被全量并行合并语义污染（4 个 `Wxxy-CampusLogin` partial）：`full_parallel_runtime.py` 此前在进程级永久把 `_merge_tree` 挂到 `file_manager.save_json`，增量 Step 4 重聚类产生的权威新树 `new_tree`（需要删旧模块/改组件归属）被强制并集合并，抛「组件归属不一致」整轮失败。现用 `contextvars` 将合并严格限定在 `_run_parallel` 并行窗口内（`parallel_tree_merge_scope()`），窗口外一律走权威覆盖写。
+- 首次编译/脏工作区/编译期间 HEAD 前进而推不动基线：`collectChangeSet` 在 `missing-base` 时不再返回空壳 `ok:false`，照常采集 HEAD 与四路未提交改动，使首次脏工作区能合成工作区快照并喂给质量门；`entry.py` 新增 `_align_artifact_commit`，在 `generate`/`update` 出口把 `metadata.json` 的 `generation_info.commit_id` 对齐本轮实际消费的 `commitId`（消除增量中断后沿用旧水合 commit 造成的 `commit-mismatch`）；`assessBaseline`/`gateNativeOutput` 新增 `inputCommit`（编译前 HEAD），当编译期间 HEAD 仅因 `.codewiki/`、`CodeWiki.md` 提交而前进（源码树与输入完全一致）时不再误判 `commit-mismatch`，源码真有新提交仍照旧拦截。
+- 上游锁定从 `7fcf9354` 推进到 `bfa95b6b`（`UPSTREAM_COMMIT`）：同步 `pyproject.toml` 依赖安全下限与 `locked-requirements.txt` / `constraints.txt`（169 条），升级 `filelock>=4.2.1`（连带 `litellm` 升至 `1.115.1` 以满足其 `filelock` 上界）、`logfire>=5.6.0`、新增 `brotli`/`tornado`；`pip check` 零冲突，`probe-no-llm-graph.py` `ok: true`（R1–R5 全过），vendored 分析器 14 项等价与 6 项变异验证通过。新增 `tests/verify-partial-rootcauses.mjs`（9 项，含真实 OpenAI SDK 协议与快照/质量门链）与 `tests/test_engine_partial_guards.py`（4 项）。
+
 - `workspaceFilterPaths` 兼容 DSH 0.4.0 环境模型：`Workspace.path` 在 0.4.0 已移除，改为读取 `defaultEnvironmentId` 并经 `registry.environments.mainDirectory(id)` 取主目录（0.3.0 仍读 `w.path`）。修复前在 0.4.0 下该函数返回 `null`，导致 `workspaceOnly` 面板过滤与自动调度工作区白名单静默失效（非工作区仓库会被自动编译）；单个未知环境跳过并告警，工作区非空但路径全部解析失败时返回 `[]` 拦截自动编译，不退化成 `null` 全量放行。
 
 ### Performance

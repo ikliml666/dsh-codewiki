@@ -20,6 +20,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import copy
 import inspect
 import json
@@ -46,6 +48,19 @@ _INSTALLED = False
 # module_tree.json 的并发读写保护：并行分支各自保存自己的子模块，必须
 # read-merge-write，否则后写的分支会把先写的子模块覆盖掉。
 _TREE_LOCK = threading.RLock()
+# 只有处于并行窗口内的任务才把 module_tree.json 写入视为「分支增量并集」。
+# 增量轮（含 Step 4 重聚类 new_tree 落盘、orchestrator.py:387）与串行补缺页同属一个
+# asyncio 上下文但要求**权威覆盖**：上下文变量能隔离 asyncio 并发分支，串行调用天然在窗外。
+_MERGE_SCOPE: contextvars.ContextVar[bool] = contextvars.ContextVar("cw_parallel_tree_merge", default=False)
+
+
+@contextlib.contextmanager
+def parallel_tree_merge_scope():
+    token = _MERGE_SCOPE.set(True)
+    try:
+        yield
+    finally:
+        _MERGE_SCOPE.reset(token)
 
 
 def configure_full_runtime(concurrency: int) -> None:
@@ -224,13 +239,14 @@ async def _run_parallel(
     if module_tree:
         concurrency = max(1, current_concurrency())
         semaphore = asyncio.Semaphore(concurrency)
-        await asyncio.gather(*(
-            _walk(
-                gen, components, [name], name, working_dir, module_tree_path,
-                module_tree, semaphore, failures,
-            )
-            for name in module_tree.keys()
-        ))
+        with parallel_tree_merge_scope():
+            await asyncio.gather(*(
+                _walk(
+                    gen, components, [name], name, working_dir, module_tree_path,
+                    module_tree, semaphore, failures,
+                )
+                for name in module_tree.keys()
+            ))
         # 根总览：所有顶层模块写完后统一生成（与上游顺序一致）
         logger.info("📚 Generating repository overview")
         try:
@@ -294,6 +310,8 @@ def _install_shared_tree_io() -> None:
         if os.path.basename(str(filepath)) != "module_tree.json":
             return original_save(data, filepath)
         with _TREE_LOCK:
+            if not _MERGE_SCOPE.get():
+                return original_save(data, filepath)
             existing = original_load(filepath)
             merged = _merge_tree(
                 existing if isinstance(existing, dict) else {},
