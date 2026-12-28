@@ -1481,9 +1481,31 @@ def handle_request(msg):
         # `{cancelled: boolean}`，**不是**一份 EngineResult：cancel 是控制面动作，
         # 不是一次编译的结果，回 EngineResult 会让下游把它当成「这轮编译结束了」。
         return request_id, {"cancelled": True}
-    if action == "update":
-        return request_id, action_generate(request_id, payload, is_update=True)
-    return request_id, action_generate(request_id, payload, is_update=False)
+    result = action_generate(request_id, payload, is_update=(action == "update"))
+    docs_dir = (result.get("artifacts") or {}).get("docsDir")
+    commit_id = str(payload.get("commitId") or "").strip()
+    if docs_dir and commit_id and result.get("outcome") in ("done", "partial"):
+        _align_artifact_commit(Path(docs_dir), commit_id)
+    return request_id, result
+
+
+def _align_artifact_commit(docs_dir, commit_id):
+    """上游异常/覆盖分支沿用旧 metadata.commit_id，须改成本轮实际输入 commit。"""
+    meta_path = Path(docs_dir) / "metadata.json"
+    if not meta_path.is_file():
+        return
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            return
+        info = meta.get("generation_info")
+        if not isinstance(info, dict):
+            info = {}
+            meta["generation_info"] = info
+        info["commit_id"] = commit_id
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 — main() 无兜底捕获，抛出会让已写正文变 engine-crashed；未修正的产物由质量门判 partial
+        logging.getLogger(__name__).warning("dsh: 修正 metadata.commit_id 失败（产物将交由质量门裁决）：%s", exc)
 
 
 def main():

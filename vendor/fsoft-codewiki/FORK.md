@@ -3,9 +3,13 @@
 本目录是 [FSoft-AI4Code/CodeWiki](https://github.com/FSoft-AI4Code/CodeWiki) 的**本地 fork**，
 为 dsh-codewiki 插件提供原生文档引擎的**可维护真源码**。
 
-- **基线**：上游 `7fcf9354f70a5468bc739d849055f8cbab9d46aa`（与 `lib/engine/manifest.js` 的
-  `UPSTREAM_COMMIT` 一致；同 commit 的完整快照仍留在 gitignore 的 `.probe-fsoft/src`，
-  只用于「修复前」对照测量）。
+- **基线**：上游 `bfa95b6b201a12164e8713d4a802639a1c9a6dbe`（与 `lib/engine/manifest.js` 的
+  `UPSTREAM_COMMIT` 一致）。上游在 `7fcf935` 之后仅有删除未用的托管 web 前端
+  （`codewiki/src/fe`、Docker/README 文档）与 `pyproject.toml` 依赖安全下限两类改动，
+  未触碰任何引擎 Python 文件；本 fork 只同步了 `pyproject.toml` 依赖下限（保留
+  `fastapi` 与 `codewiki.src.fe` 包声明以免动已安装环境），并同步了上游
+  `templates/github_pages/viewer_template.html` 的 mermaid CDN 版本（12.3.0），引擎代码魔改点仍与下表一致。
+  对照快照 `.probe-fsoft/src`（gitignore）也已同步检出到 `bfa95b6`，与线上 vendor 保持同一上游 commit。
 - **许可证**：MIT（见本目录 LICENSE，版权归 FSoft-AI4Code）。
 - **为什么进来**：此前引擎以 editable 方式装在 gitignore 的 `.probe-fsoft/src`，性能修复只能
   写成运行期补丁层（`lib/engine/python/graph_runtime.py`）。补丁层有两个固有代价：一是

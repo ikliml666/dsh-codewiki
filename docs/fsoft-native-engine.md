@@ -223,28 +223,22 @@ FSoft 的 `generate.py` 只从 `<old_commit>..<new_commit>` 取 diff，未提交
 ## 上游同步
 
 上游仓库 [FSoft-AI4Code/CodeWiki](https://github.com/FSoft-AI4Code/CodeWiki)，
-**锁定 commit `7fcf9354f70a5468bc739d849055f8cbab9d46aa`**（2026-11-16，
-`Merge pull request #165 from FSoft-AI4Code/fix/157-nested-git-checkouts`），
+**锁定 commit `bfa95b6b201a12164e8713d4a802639a1c9a6dbe`**（2026-11-27，`Update README.md`），
 该源码树自报 `codewiki.__version__ = 2.0.0`。
 
-选择这个 commit 的理由：它是我们依赖面最后一次实质变化。
-#163 **批量聚类响应缓存**（`codewiki/src/be/cluster_batch_cache.py`：按「repo + 模型路由 +
-prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_batch_cache.json`，失败/中断可续跑，
-模块树落盘后按 scope 清缓存）；#161 / #164 **语言与布局元数据**（`generation_metadata.py`：中断与
-失败路径也写 `generation_info`，`--update` 不再把未记录的语言当成英文而拒绝）；
-#165 **跳过嵌套 git checkout**（`repo_analyzer.RepositoryBoundaryFilter`：未在 `.gitmodules`
-声明的嵌套仓库不进分析面，`--no-gitignore` 也照跳）。
-**本插件依赖的内部模块在这 18 个提交里未变**——`documentation_generator.py`、`updater.py`、
-`orchestrator.py`、`leaf_agent.py` 未改，`doc_generator.py` 只多注入 `GenerationArtifacts`，
-`config.py` 只加 `cluster_batch_cache` 字段与注释；运行时适配器的两处源码锚点
-（`IncrementalUpdater._run` 的 Step 5 段、`DocumentationGenerator._generate_modules_in_order`）
-已在 `7fcf9354` 上实测命中。
+选择这个 commit 的理由：它包含此前依赖面最后一次实质变化的 #163 **批量聚类响应缓存**
+（`codewiki/src/be/cluster_batch_cache.py`）、#161 / #164 **语言与布局元数据**（`generation_metadata.py`）、
+#165 **跳过嵌套 git checkout**（`repo_analyzer.RepositoryBoundaryFilter`），同时把上游声明推进到
+`7fcf935` 之后的最新 `main`（共 12 个提交）。
 
-**为什么停在这里、没跟到最新 `main`**：`7fcf935` 之后上游还有 12 个提交，只有两类——#167 删掉
-托管 web 应用（`codewiki/src/fe/*`、`run_web_app.py`，pyproject 用 starlette 取代 fastapi）与
-#159 的依赖安全下限声明。本插件既不 import `fe`，venv 也不按 pyproject 解析依赖（见
-「上游依赖安全下限必须人工对齐」），因此没有可升级的功能面。下次判断「要不要升」时，先看这两类
-之外有没有改动触及依赖面。
+**`7fcf935` → `bfa95b6` 的实际改动**：只有两类——#167 删掉上游托管 web 应用
+（`codewiki/src/fe/*`、`run_web_app.py` 及文档快照，Docker 改跑 CLI）与 #159 的依赖安全下限声明
+（`openai>=2.29.0`、`anthropic>=0.67.0`、`litellm>=1.100.4`、`logfire>=5.6.0`、`filelock>=4.2.1`、
+`brotli>=1.2.1`、`tornado>=6.6.1` 等）。引擎 Python 源码（`codewiki/src/be/*`、`cli/adapters/*`、
+`updater/*`）零改动，`config.py` 仅 docstring 注释调整，`templates/github_pages/viewer_template.html`
+把 mermaid CDN 升到 12.3.0。本 fork 保留了 `codewiki.src.fe` 目录与 `fastapi` 包声明（插件从不 import `fe`，
+少动 vendor 源码树），只把 `pyproject.toml` 的安全下限、`locked-requirements.txt` 与 `constraints.txt`、
+本机 venv 同步升级（其中 `litellm` 升到 `1.115.1` 以兼容 `filelock>=4` 的旧 `<4.0` 上界）。
 
 早前锁点 `9c50ecb` 带来的 **pack 1.x 部署面变化**依然成立：grammar 不再随 wheel 分发，改为首次使用时下载并缓存到
 `tree_sitter_language_pack.cache_dir()`。受影响的是 dart / go / lean / vue / zig
@@ -319,11 +313,11 @@ prompt」指纹把每批聚类的部分模块树存进 docs 下的 `clustering_b
 
 ### 升级时最容易被上游悄悄改掉的锚点
 
-下表行号以当前锁点 `7fcf935` 为准，每次升级都要重核（上游一改就会漂）：
+下表行号以当前锁点 `bfa95b6` 为准，每次升级都要重核（上游一改就会漂）：
 
 | 上游位置 | 我们依赖的语义 | 破了会怎样 |
 | --- | --- | --- |
-| `codewiki/src/config.py:130/147/161` | `use_gitignore`、`artifact_exclude`、`exclude_patterns`（读 `agent_instructions`） | 排除清单失效 → 无变化轮重新开始产提交 |
+| `codewiki/src/config.py:130/147/164` | `use_gitignore`、`artifact_exclude`、`exclude_patterns`（读 `agent_instructions`） | 排除清单失效 → 无变化轮重新开始产提交 |
 | `codewiki/cli/adapters/doc_generator.py:172` | `agent_instructions` 被透传进 `BackendConfig.from_cli` | 同上 |
 | `codewiki/src/be/dependency_analyzer/analysis/repo_analyzer.py:290-291/370-403` | `user_exclude_patterns` 合并、`_matches_any` 支持目录整段匹配 | 排除写成 `.codewiki` 但只按文件名匹配，挡不住子树 |
 | `codewiki/cli/adapters/doc_generator.py:487-518` | `_last_update_record` 的 `outcome`（`incremental`/`no_change`/`full_fallback`）与 `pages_written`/`pages_removed` | 增量决议与孤儿页判定全部失准 |
