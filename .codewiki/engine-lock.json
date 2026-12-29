@@ -1,10 +1,10 @@
 {
   "manifestVersion": 1,
-  "fingerprint": "2a58f07d3eaf5246",
+  "fingerprint": "42200d0cb80e53f8",
   "version": "2.0.0",
   "pythonVersion": "3.12.10",
-  "upstreamCommit": "7fcf9354f70a5468bc739d849055f8cbab9d46aa",
+  "upstreamCommit": "bfa95b6b201a12164e8713d4a802639a1c9a6dbe",
   "engineRoot": "",
   "pipCheckOk": true,
-  "recordedAt": "2026-11-18T06:56:37.634Z"
+  "recordedAt": "2026-12-29T01:53:29.180Z"
 }
