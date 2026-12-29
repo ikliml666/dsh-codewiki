@@ -1,550 +1,351 @@
 ---
-title: client.js 浏览器端模块
+title: CodeWiki 客户端 UI 与宿主集成（client.js）
 type: module
 source_files:
   - client.js
 tags: []
 generated_by: fsoft-native
-fsoft_page: client.js.md
+fsoft_page: Extension_UI,_Command_Controller,_and_Host_Integration/client.js.md
 ---
-# client.js 浏览器端模块
+# CodeWiki 客户端 UI 与宿主集成（client.js）
 
-`client.js` 是 `@ikliml666/dsh-codewiki` 的浏览器半侧。它不执行编译、不访问文件系统，也不直接驱动引擎；它负责把宿主暴露的槽位、配置服务、区域设置与回环 Web API 组合成用户可见的两类界面：插件设置卡片与侧边栏编译任务面板。
+`client.js` 是 `@ikliml666/dsh-codewiki` 插件运行在浏览器半侧的模块，通过 `window.__ModuleLoader__.load` 注册（模块 id 与 `package.json` 的 `name` 一致：`@ikliml666/dsh-codewiki`），负责把插件的设置表单与编译任务面板注入 DSH 宿主界面。它不直接执行编译，而是经 `configForms` 读写配置、经回环 HTTP 端点读取宿主半侧 `index.js` 暴露的任务与仓库总览数据，并触发取消、编译、确认与排除等操作。
 
-模块通过 `window.__ModuleLoader__.load` 注册，`id` 必须等于 `package.json` 的 `name`；安装与 bundle patch 中的 `id: codewiki` 约定见 [cordis.patch.yml.md](cordis-patch-yml.md)，包元信息见 [root_6.md](root-6.md)。宿主半侧的配置服务、任务服务、Web 端点与工具注册由 [index.js.md](index-js.md) 提供，本文只描述浏览器端如何消费这些契约。
+宿主半侧的服务注册、任务队列、自动调度与六个 HTTP 端点的实现见 [index.js.md](index-js.md)，bundle patch 的配置装配方式见 [cordis.patch.yml.md](cordis-patch-yml.md)，编译引擎与阶段契约见 [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md)。
 
-## 1. 模块定位
+## 核心职责
 
-### 1.1 核心职责
-
-- 注册插件设置入口 `plugins.item`，渲染 `CodewikiCard` 的摘要与完整设置页。
-- 注册侧边栏面板入口 `sidebar.panellist` 与 `main` 内容区，渲染 `CodewikiPanel`。
-- 在面板中展示编译任务进度、阶段耗时、引擎阶段、吞吐、用量、活动流、引擎日志与历史任务。
-- 轮询宿主回环 API：`GET /api/codewiki/jobs`、`GET /api/codewiki/repos`、`GET /api/codewiki/models`、`GET /api/codewiki/model-efforts`、`POST /api/codewiki/control`。
-- 通过 `configForms` 读写命名空间 `codewiki` 的配置，并实现 500ms 防抖自动保存。
-- 注入中英文词典与局部样式，处理主题、窄屏、加载骨架、失败态与重复加载。
-
-### 1.2 职责边界
-
-| 关注点 | `client.js` 负责 | 宿主半侧负责 |
+| 职责 | 实现 | 依赖 |
 | --- | --- | --- |
-| 编译执行 | 不执行，只显示任务状态 | [index.js.md](index-js.md) 创建任务服务、提交编译、取消任务 |
-| 配置持久化 | 形成 `ops` 并调用 `form.mutate` | Config 服务命名空间 `codewiki` 落盘与热生效 |
-| 阶段真值 | 将后端 `stage`、`nativeStage`、`stageTimings` 可视化 | [index.js.md](index-js.md) 的 `jobSummary` 汇总任务状态 |
-| 引擎日志 | 显示最近 40 条与完整日志路径 | [root_5.md](root-5.md) 中日志写入相关实现 |
-| 原生引擎 | 显示引擎阶段与结果摘要 | [root.md](root.md)、[root_4.md](root-4.md) 中引擎客户端、阶段映射与 Python 运行时 |
+| 插件设置表单 | `CodewikiCard`、`zh`、`en`、自动保存逻辑 | `configForms`、`/api/codewiki/models`、`/api/codewiki/model-efforts` |
+| 侧边栏任务面板 | `CodewikiPanel`、`Skeleton`、`Spark`、`byUpdated` | `/api/codewiki/jobs`、`/api/codewiki/control` |
+| 仓库总览与调度操作 | `ReposTab` | `/api/codewiki/repos`、`/api/codewiki/control`、`configForms` |
+| 面板入口图标 | `PanelIcon` | `sidebar.panellist` slot |
+| 插槽与词典注册 | `mount`、`apply` | `slots`、`locale`、`configForms` |
 
-## 2. 总体架构
+## 整体架构
 
 ```mermaid
 flowchart LR
-  L["window.__ModuleLoader__.load"] --> F["factory(require)"]
-  F --> I["inject: slots locale configForms"]
-  I --> A["apply(ctx)"]
-  A --> D["locale.register codewiki"]
-  A --> S["样式注入 style[data-plugin]"]
-  A --> PC["plugins.item 设置入口"]
-  A --> MN["main 面板内容"]
-  A --> SP["sidebar.panellist 面板图标"]
-  PC --> CC["CodewikiCard"]
-  MN --> CP["CodewikiPanel"]
-  SP --> PI["PanelIcon"]
-  CC --> CF["configForms 命名空间 codewiki"]
-  CP --> API["fetch /api/codewiki/*"]
-  API --> H["index.js 宿主 Web 服务"]
-  H --> JS["任务服务与 jobSummary"]
-  H --> W["workspaceRegistry 与配置"]
-  JS --> E["原生引擎或 Node 通道"]
+  subgraph Browser["浏览器半侧 client.js"]
+    Loader["window.__ModuleLoader__.load"]
+    Apply["apply(ctx)"]
+    Docs["词典 zh / en 与样式表"]
+    Card["CodewikiCard 设置卡片"]
+    Panel["CodewikiPanel 任务面板"]
+    Repos["ReposTab 仓库总览"]
+    Icon["PanelIcon"]
+    Helper["Skeleton / Spark / byUpdated / line / toOption / mount"]
+  end
+
+  subgraph Host["DSH 宿主"]
+    Slots["slots"]
+    Locale["locale"]
+    Forms["configForms 命名空间 codewiki"]
+    Web["webServer 回环路由"]
+  end
+
+  subgraph Backend["宿主半侧 index.js"]
+    Svc["JobService 任务队列与 jobSummary"]
+    Sched["autoScan 自动调度"]
+    Config["liveConfig / Config schema"]
+    Llm["llm 模型目录"]
+  end
+
+  Loader --> Apply
+  Apply --> Docs
+  Apply --> Card
+  Apply --> Panel
+  Apply --> Icon
+  Apply --> Helper
+  Panel --> Repos
+  Apply --> Slots
+  Apply --> Locale
+  Apply --> Forms
+  Card --> Forms
+  Repos --> Forms
+  Card --> Web
+  Panel --> Web
+  Repos --> Web
+  Web --> Svc
+  Web --> Sched
+  Web --> Config
+  Web --> Llm
 ```
 
-浏览器端只依赖宿主暴露的注入项与 Web 端点。所有编译状态都来自宿主；面板中的阶段条、百分比与图例是把宿主字段投影成视觉信息，而不是重新计算任务真值。
+两个挂载点由文件头注释明确约定：
 
-## 3. 模块注册与生命周期
+1. `plugins.item`（`id = codewiki`）：与 profile patch 条目和 `configForms` 命名空间一致，渲染设置表单 `CodewikiCard`。
+2. `main` + `sidebar.panellist`（`key = id = codewiki`）：侧边栏面板 `CodewikiPanel`，面板入口图标为 `PanelIcon`，`PANEL_ORDER = 52`（排在 `dsh-hindsight-on-demand` 的 50 之后）。
 
-### 3.1 注册方式
+## 注册与生命周期
 
-模块顶层调用 `window.__ModuleLoader__.load({ id, factory(require) })`：
-
-- `id`：`'@ikliml666/dsh-codewiki'`，与 `package.json` 的 `name` 一致。
-- `factory(require)`：加载 `react` 与 `@deepseek-ai/dsh-client-ui-primitives`。
-- 返回对象暴露：
-  - `inject: ['slots', 'locale', 'configForms']`
-  - `apply(ctx)`
-
-### 3.2 `apply(ctx)` 启动流程
-
-1. 通过 `ctx.locale.bind(NS)` 得到 `tBound`。
-2. 用 `ctx.effect` 注册词典：`ctx.locale.register(NS, { zh: zh(), en: en() })`。
-3. 用 `ctx.configForms.get(NS)` 取得配置表单句柄 `form`。
-4. 如果宿主支持 `configForms.whileServed`，只在命名空间 `codewiki` 被服务时挂载 `plugins.item`；否则立即挂载。
-5. 注册 `main` 与 `sidebar.panellist` 两个槽位，并用 `ctx.effect` 返回清理函数。
-6. 定义所有设置字段、面板组件、格式化函数与渲染辅助函数。
-7. 注入一次样式表；通过 `style[data-plugin="@ikliml666/dsh-codewiki"]` 避免重复加载堆叠。
-
-### 3.3 槽位契约
-
-| 槽位 | 注册项 | 渲染组件 | 关键约束 |
-| --- | --- | --- | --- |
-| `plugins.item` | `id: NS`，`order: 30`，`label: () => tBound('title')` | `CodewikiCard` | `id` 等于配置命名空间 `codewiki` |
-| `main` | `key: KEY`，`name: 'main'` | `CodewikiPanel` | `key` 必须等于侧边栏项 `id` |
-| `sidebar.panellist` | `id: KEY`，`order: PANEL_ORDER` | `PanelIcon` | `KEY = 'codewiki'`，顺序为 52，位于 `dsh-hindsight-on-demand` 之后 |
-
-### 3.4 关键常量
-
-| 常量 | 值或含义 |
-| --- | --- |
-| `NS` / `KEY` | `codewiki`，分别作为配置命名空间与面板 key |
-| `JOBS_PATH` | `/api/codewiki/jobs`，任务列表数据源 |
-| `CONTROL_PATH` | `/api/codewiki/control`，取消、编译、确认、刷新动作入口 |
-| `REPOS_PATH` | `/api/codewiki/repos`，仓库总览数据源 |
-| `MODELS_PATH` | `/api/codewiki/models`，模型目录 |
-| `EFFORTS_PATH` | `/api/codewiki/model-efforts`，模型思考档位 |
-| `GENERIC_EFFORTS` | `['off', 'low', 'medium', 'high', 'xhigh', 'max']`，目录未声明档位时的通用选项 |
-| `POLL_MS` | `2000`，任务面板轮询周期 |
-| `REPOS_POLL_MS` | `10000`，仓库总览轮询周期 |
-| `ACTIVE_STAGES` | `['queued', 'prepare', 'articles', 'validate', 'index', 'commit']` |
-| `PREPARE_STAGES` | `['env', 'graph', 'cluster']` |
-| `STAGE_HUE` | 六个粗粒度阶段的固定色相 |
-| `LEGACY_STAGE` | 历史阶段名映射到当前阶段名：`plan`、`crosscut`、`review` |
-
-## 4. 组件结构
-
-### 4.1 组件交互图
+`apply(ctx)` 声明 `inject: ['slots', 'locale', 'configForms']`，注册词典后按宿主能力条件挂载设置项：
 
 ```mermaid
 flowchart TD
-  AP["apply(ctx)"] --> CC["CodewikiCard"]
-  AP --> CP["CodewikiPanel"]
-  AP --> PI["PanelIcon"]
-  CP --> RT["ReposTab"]
-  CP --> JC["jobCard(job)"]
-  CP --> SK["Skeleton"]
-  CC --> MT["modelTrio"]
-  CC --> UE["useEfforts"]
-  CC --> AS["自动保存 flush"]
-  JC --> SS["stageSegments"]
-  JC --> SL["stageLegend"]
-  JC --> EL["engineLogBlock"]
-  JC --> SPK["Spark"]
-  MT --> TO["toOption"]
-  EL --> LN["line"]
-  CP --> BU["byUpdated"]
+  A["apply(ctx)"] --> B["locale.register('codewiki', { zh, en })"]
+  B --> C["form = configForms.get('codewiki')"]
+  C --> D{"configForms.whileServed 可用?"}
+  D -->|是| E["effect: whileServed(['codewiki'], mount)"]
+  D -->|否| F["直接 mount()"]
+  E --> G["mount: slots.inject('plugins.item', CodewikiCard)"]
+  F --> G
+  G --> H["effect: slots.inject('main', CodewikiPanel)"]
+  H --> I["effect: slots.inject('sidebar.panellist', PanelIcon)"]
+  I --> J["返回 disposer 数组，卸载时逐个清理"]
 ```
 
-### 4.2 核心组件表
+- `mount` 是 `apply` 内部的局部函数，注册 `plugins.item` 时使用 `order: 30`、`label: () => tBound('title')`、`inject: () => ({ t: tBound })`；只有在宿主服务 `codewiki` 命名空间期间才出现（插件未加载或停用时插件页不显形）。
+- 词典键均为字符串值；文件头特别提示词典值若为函数，`t()` 会回退返回键名，因此 `zh()`、`en()` 返回的是全量字符串字典。
+- 样式表以 `style.dataset.plugin = '@ikliml666/dsh-codewiki'` 注入 `document.head`，并在注入前检查同名 `data-plugin` 节点，避免 HMR 或重复加载时堆叠样式。
+- 三个 `ctx.effect` 分别负责词典、插件设置项和侧边栏面板；面板的两个 `slots.inject` disposer 以数组形式在 effect 清理函数中统一释放（对已卸载的 disposer 做静默容错）。
 
-| 组件或函数 | 类型 | 作用 |
+## 核心组件与内部辅助
+
+| 组件 / 辅助 | 类型 | 说明 |
 | --- | --- | --- |
-| `CodewikiCard` | React 组件 | 设置页卡片；`view === 'summary'` 时返回一行简介，否则渲染完整表单 |
-| `CodewikiPanel` | React 组件 | 侧边栏主面板；包含总览、任务、设置三个页签 |
-| `ReposTab` | React 组件 | 总览页签；展示仓库状态、调度信息、确认、编译与排除操作 |
-| `PanelIcon` | React 组件 | 侧边栏面板图标，绘制摊开的书形 SVG |
-| `Skeleton` | React 组件 | 首次加载时的三行骨架，宽度分别为 100、72、46 |
-| `Spark` | React 组件 | 根据 `tps` 滚动窗口绘制 SVG 微趋势线 |
-| `byUpdated` | 比较函数 | 按 `updatedAt` 或 `createdAt` 倒序排序任务 |
-| `zh` / `en` | 词典函数 | 返回所有界面文案；值必须是字符串 |
-| `mount` | 内部函数 | 在 `configForms.whileServed` 可用时挂载插件设置项 |
-| `line` | 内部函数 | 将一条 `nativeLogs` 记录格式化为引擎日志行 |
-| `toOption` | 内部函数 | 将目录档位或通用档位转换为 `option` 元素 |
+| `CodewikiCard` | React 组件 | 设置页完整表单；`view === 'summary'` 时返回 `t('summary')` 一行简介 |
+| `CodewikiPanel` | React 组件 | 侧边栏面板，含「总览 / 任务 / 设置」三页签 |
+| `ReposTab` | React 组件 | 总览页，展示仓库状态统计、调度信息与仓库清单操作 |
+| `PanelIcon` | React 组件 | 摊开的书形 SVG 图标，尺寸默认 16，支持 `props.size` |
+| `Skeleton` | 渲染函数 | 加载骨架，`rows` 默认 `[100, 72, 46]`，输出 `[data-dscw-p-skel]` 呼吸条 |
+| `Spark` | 渲染函数 | `tps` 微趋势 SVG 折线（30 点滚动窗口），数据不足 2 点返回 `null` |
+| `byUpdated` | 比较函数 | 按 `updatedAt ?? createdAt` 降序排列任务，用于「进行中」和「最近一条」排序 |
+| `en` / `zh` | 字典工厂 | 返回英文 / 中文全量文案字典，供 `locale.register` 使用 |
+| `mount` | 局部函数 | 在 `apply` 内注册 `plugins.item` 插槽 |
+| `line` | 局部函数 | `engineLogBlock` 内单条引擎日志行格式化（时间戳、阶段、类别、详情等） |
+| `toOption` | 局部函数 | 按环节设档位下拉的选项构造，兼容目录对象 `{ id, name }` 与通用档位裸字符串 |
 
-### 4.3 外部 UI 原语
+除上述组件外，文件还包含若干纯函数用于阶段换算与格式化：`withinRange`、`stageOf`、`stageLabel`、`nativeStageName`、`stateLabel`、`kindLabelOf`、`progressBar`、`repoName`、`fmtMs`、`activityRow`、`fmtTok`、`fmtDur`、`fmtAgo`、`fmtClock`、`stepName`、`timingsOf`、`lastTimedStage`、`stageFraction`、`stageRows`、`prepareRows`、`stageWeight`、`hasTimings`、`hasLiveSegments`、`stageSegments`、`expandPrepareRows`、`stageLegend`、`overallPct`、`poolSummary`、`throughputBadge`、`usageLine`、`engineLogBlock`、`validateDraft`、`flush`、`scheduleSave`、`apiGet`、`apiPost`。
 
-模块从 `@deepseek-ai/dsh-client-ui-primitives` 引入 `Switch`、`Button`、`Input`、`Tag`、`MarkdownText`、`SegmentedTabs`。当前核心代码实际使用 `Switch`、`Button`、`Input`、`Tag`；`MarkdownText` 与 `SegmentedTabs` 被引入但未见渲染调用，可视为预留或历史导入。
+## 设置表单（CodewikiCard）
 
-## 5. 依赖关系与契约
+### 字段分组与自动保存
 
-### 5.1 依赖方向
+表单按六个分类卡片渲染（`[data-dscw-cards]` 多列布局，1020px 退两列、660px 退一列）：
+
+1. **运行**（`secRun`）：`enabled`、`updateReminder`、`autoCommit`、`workspaceOnly`、`techdocs`、`searchEnabled`、`searchIndexWaitMs`。
+2. **并发与语言**（`secScale`）：`maxConcurrency`、`moduleConcurrency`、`serialProjects`、`parallelProjects`、`articleLanguage`、`binaryPath`。
+3. **原生引擎**（`secNative`）：`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`。
+4. **增量策略（原生通道）**（`secIncremental`）：`updateRung`、`updateTauNb`、`updateTauGrow`、`updateTauFull`、`updateTauTree`。
+5. **编译模型**（`secCompile`）：`batchProvider`、`batchModel`、`batchReasoningEffort`、`effortByStage`、`requestLimit`、`emptyStreakLimit`、`historyCompactionKeep`。
+6. **调度与排除**（`secSchedule`）：`autoUpdate`、`autoUpdateMin`、`excludePaths`。
+
+所有可持久化字段集中在 `SAVE_KEYS` 白名单中；新增设置项必须同时加入 `SAVE_KEYS` 与渲染代码，否则改动不会落盘。`form.getSnapshot()` 与 `form.subscribe(pull)` 订阅宿主配置快照，仅当 `snapshot.status === 'ready'` 且 `revision` 变化时才用 `structuredClone(snap.value)` 覆盖草稿，避免保存回收读打断用户正在编辑的内容。
+
+```mermaid
+flowchart TD
+  A["用户修改 draft"] --> B["effect 比较 JSON.stringify(draft) 与 snapshot.value"]
+  B -->|不同| C["pendingRef.current = draft，scheduleSave()"]
+  C --> D["500ms 防抖后 flush()"]
+  D --> E{"snapshot ready 且 writable?"}
+  E -->|否| Z["跳过提交"]
+  E -->|是| F["validateDraft(draft)"]
+  F -->|不合法| G["setError + data-state=error，底部常显校验文案与重试按钮"]
+  F -->|合法| H["按 SAVE_KEYS 计算差异 ops"]
+  H -->|无差异| Z
+  H -->|有差异| I["form.mutate(ops, snap.revision)"]
+  I -->|accepted| J["setSaveState('saved')，清除错误"]
+  I -->|冲突或异常| K["setSaveState('error')，提示冲突/保存失败"]
+  J --> L["savingRef.current = false"]
+  K --> L
+  L --> M{"保存期间 pendingRef 已换新草稿?"}
+  M -->|是| C
+  M -->|否| N["等待下一次改动"]
+```
+
+- 串行提交：`savingRef` 保证上一次 `mutate` 回读完成前不并发提交；保存期间的新修改由 `pendingRef` 保留并触发新一轮排期。
+- 卸载前 `flush()` 补提交，避免切页签或折叠面板时丢失刚改的值；防抖定时器在卸载时清理并调用 `unref?.()` 以兼容 Node 测试环境。
+- 校验规则：
+  - `maxConcurrency`：1–8 的整数（`invalidConcurrency`）。
+  - `requestLimit`：1–1000 的整数（`invalidRequestLimit`）。
+  - `emptyStreakLimit`：0–20 的整数，0 表示关闭；缺字段不拦截老配置（`invalidEmptyStreakLimit`）。
+  - `historyCompactionKeep`：`-1` 或 0–20 的整数，`-1` 表示关闭；缺字段不拦截（`invalidHistoryCompactionKeep`）。
+- 状态条 `[data-dscw-bar]` 粘底，用 `idle / saving / saved / error` 四种状态与「改动会自动保存 / 保存中… / 已保存 / 保存失败，稍后会重试」文案；仅出错或校验失败时显示「立即重试」按钮；只读快照追加 `readonlyHint`。
+
+### 模型目录联动
+
+`CodewikiCard` 挂载时拉取 `GET /api/codewiki/models` 获取 `{ providers }`；失败时 `catalogError` 有值，提供商与模型输入框降级为手填形态，不阻断保存。选中 `provider` 与 `model` 后，`useEfforts` 二次请求 `GET /api/codewiki/model-efforts?provider=...&model=...` 获取 `{ efforts, defaultEffort }`。
 
 ```mermaid
 flowchart LR
-  C["client.js"] --> R["react"]
-  C --> U["dsh-client-ui-primitives"]
-  C --> SL["宿主 slots"]
-  C --> LC["宿主 locale"]
-  C --> CF["宿主 configForms"]
-  C --> FT["浏览器 fetch"]
-  FT --> EP["/api/codewiki 回环端点"]
-  EP --> H["index.js 宿主服务"]
-  H --> ST["任务服务与工作区注册表"]
-  H --> EN["编译引擎与搜索工具"]
+  A["GET /api/codewiki/models"] --> B{"catalogError?"}
+  B -->|是| C["提供商/模型手填 Input"]
+  B -->|否| D["provider 下拉 + 目录内 model 下拉"]
+  D --> E["切换 provider 清空 model 与 effort，并填入该 provider 首个模型"]
+  D --> F["目录外已配置值保留 __custom 选项，避免静默丢失"]
+  D --> G["useEfforts(provider, model)"]
+  C --> G
+  G --> H["GET /api/codewiki/model-efforts"]
+  H --> I{"efforts 状态"}
+  I -->|catalog| J["只列目录声明档位"]
+  I -->|generic| K["目录未声明：列出 GENERIC_EFFORTS"]
+  I -->|loading / unset / error| L["显示对应提示，等待或保持模型默认档"]
+  J --> M["batchReasoningEffort 与 effortByStage 共用 effortChoices"]
+  K --> M
 ```
 
-### 5.2 Web API 契约
+- `GENERIC_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max']`；当模型目录未声明 efforts 时供手动指定，若模型不支持所选值，由宿主 `llmChat` 兜底剥档重试，不会失败。
+- `effortByStage` 把多个引擎阶段映射为同一格：`[['graph', 'cluster'], 'effortByStageGraph']`、`[['articles'], 'effortByStageArticles']`、`[['proofread'], 'effortByStageProofread']`、`[['validate'], 'effortByStageValidate']`；同格阶段一起写或一起删，避免 key 分叉。`toOption` 统一目录对象与通用档位字符串的显示格式。
 
-| 方法与路径 | 调用方 | 载荷或返回 | 用途 |
+## 侧边栏面板（CodewikiPanel）
+
+面板顶部显示标题与进行中任务数（`runningCount`），下方是三个等宽下划线页签：`tabOverview`（总览）、`tabTasks`（任务）、`tabSettings`（设置）。总览页常驻挂载、非激活时仅以 `display: none` 隐藏并暂停轮询，避免切回时出现短暂全 0 假空态；设置页直接内嵌 `CodewikiCard`；仅在「任务」页激活时轮询 `GET /api/codewiki/jobs`（`POLL_MS = 2000`）。
+
+```mermaid
+flowchart TD
+  A["CodewikiPanel 挂载"] --> B["tab 状态"]
+  B -->|overview| C["ReposTab active=true，轮询 /api/codewiki/repos（10000ms）"]
+  B -->|settings| D["内联 CodewikiCard"]
+  B -->|tasks| E["轮询 /api/codewiki/jobs（2000ms，inFlight 防重叠）"]
+  E --> F["采样 tps 到 sparkRef（30 点），batchProgress 差分算 EWMA 速率到 batchRateRef"]
+  F --> G{"JSON.stringify(arr) 与上次相同且无活动任务?"}
+  G -->|是| H["不 setJobs，避免空闲期重渲染"]
+  G -->|否| I["setJobs(arr) + setErr(null)"]
+  I --> J["按 cwd 分组并排序"]
+  J --> K["actives 进行中卡片 + shown 最近一条 + rest 历史折叠"]
+  K --> L["jobCard 渲染阶段分段带 / 图例 / 用量 / 活动流 / 引擎日志"]
+```
+
+### 任务分组与展示
+
+- `isActive(job)` 判断 `ACTIVE_STAGES.includes(stageOf(job))`；`stageOf` 通过 `LEGACY_STAGE`（`plan → prepare`、`crosscut → articles`、`review → validate`）兼容历史阶段名。
+- 按 `cwd` 分组保持首次出现顺序，组内按 `byUpdated` 降序；进行中任务全部展开并各自显示仓库名（`showCwd = true`），无进行中时仅展示最近更新的一条，其余进入「历史任务」折叠区，并按仓库再次折叠（`[data-dscw-p-repofold]`）。
+- `jobCard` 顶部展示 `kind` 标签、仓库名、阶段标签（进行中带 `data-running` 脉动）、`throughputBadge` 与「取消」按钮（`cancelRequested` 时显示「取消中…」并禁用）。
+- 进度行由三部分组成：大号百分比、阶段分段带（或纯色进度条兜底）、当前阶段与实时计时（`headMeta`）。
+- 次要信息合并为 `[data-dscw-p-subline]`：已写篇数、失败数、引擎阶段与质量门/落地结果、排队/执行拆分用时、自动提交结果、`usageLine`、最新一条备注（仅最新一条常显，其余进活动流折叠）。
+- `partial` 终态把首个阻塞原因挂到卡片 `title` 悬停显示，避免撑爆 meta 行；`autoCommit.reason` 同样放进 `title`。
+- 排队任务若带 `queueAhead`（由宿主 `/api/codewiki/jobs` 注入），显示「在等：…」。
+- 可折叠区包括：`activity`（去掉最新一条后的历史备注，按 `ACTIVITY_TONES` 正则判定 `error / warn / ok / plain` 语气并解析阶段标签）、`engine-log`（最近 40 条 `nativeLogs`，附带完整日志路径，避免 2s 轮询下载 MB 级 NDJSON）、`tasklist`（逐篇清单）、`wikiPath` 复制按钮。
+
+### 阶段进度算法与分段可视化
+
+面板阶段条固定六步 `ACTIVE_STAGES = ['queued', 'prepare', 'articles', 'validate', 'index', 'commit']`；`prepare` 内部可展开 `PREPARE_STAGES = ['env', 'graph', 'cluster']`。
+
+| 阶段 | `STAGE_WEIGHTS`（进行中） | `STAGE_HUE` | 说明 |
 | --- | --- | --- | --- |
-| `GET /api/codewiki/models` | `CodewikiCard` | `{ providers: [{ id, name, models: [{ id, name }] }] }` | 初始化模型提供商与模型下拉 |
-| `GET /api/codewiki/model-efforts?provider=...&model=...` | `useEfforts` | `{ efforts: [{ id, name, description }], defaultEffort }` | 获取当前模型的思考档位 |
-| `GET /api/codewiki/jobs` | `CodewikiPanel` | `{ jobs: jobSummary[] }` | 任务轮询；结构由 [index.js.md](index-js.md) 的 `jobSummary` 定义 |
-| `GET /api/codewiki/repos` | `ReposTab` | `{ repos: [...], scheduler: {...} }` | 仓库总览与自动调度状态 |
-| `POST /api/codewiki/control` | 面板动作 | `{ action: 'cancel' | 'compile' | 'confirm' | 'refresh', jobId?, cwd? }` | 取消任务、手动编译、首次确认、刷新总览缓存 |
+| `queued` | 0 | 210 | 不占分段带宽，排队时长单独报 |
+| `prepare` | 0.24 | 196 | 探测环境 + 解析代码图 + 聚类模块 |
+| `articles` | 0.46 | 262 | 写文章 |
+| `validate` | 0.21 | 32 | 校验与语义校对（校对归入本步） |
+| `index` | 0.05 | 152 | 建索引、推进基线 |
+| `commit` | 0.04 | 220 | 提交产物 |
 
-`apiGet` 与 `apiPost` 统一解析 JSON；响应失败时优先抛出响应体 `error`，否则抛出 `HTTP ${status}`。所有端点来自宿主 Web 服务，源码注释明确为仅回环使用。
+- `NATIVE_TO_STEP` 将引擎八段契约映射到五步：`env/graph/cluster → prepare`、`articles → articles`、`proofread/validate → validate`、`index/baseline → index`、`commit → commit`。面板阶段条是粗粒度六步，引擎自报的 `nativeStage` 另起一项显示为「引擎阶段」，两者不混用。
+- `stageFraction` 决定每阶段完成度（0..1）：已过为 1、未到为 0；当前阶段优先取 `nativePercent`，`prepare` 用 `withinRange('cluster', nativePercent)` 归一化，否则回退 `taskList` 完成率。`overallPct` 按权重求和并封顶 99，`done` / `partial` 才报 100。
+- `ENGINE_PCT` 归一化区间来自 `lib/engine/python/stage_map.py` 的 `FSOFT_STAGE_WEIGHTS={1:0.40, 2:0.20} × FSOFT_PROGRESS_CEILING=90`：`env [0,100]`、`graph [0,36]`、`cluster [36,54]`。不归一化会让 `graph` 跑完只显示 36%。
+- `prepareRows` 仅在 `stageOf(job) === 'prepare'` 且 `nativeStage ∈ PREPARE_STAGES` 时展开；已跑完子段用 `nativeStageTimings` 的真实耗时定宽，未跑到的用 `PREPARE_WEIGHT = { env: 0.08, graph: 0.62, cluster: 0.30 }` 按预估补齐，避免段宽跳变。子段色相 `PREPARE_HUE = { env: 184, graph: 196, cluster: 208 }`。
+- 分段带宽度的口径随状态切换：进行中用 `STAGE_WEIGHTS` 进度权重，终态用 `timingsOf(job)` 的真实耗时，因此终态一眼可见「时间花在哪一步」；`queued` 不进带子。未执行的阶段既不占宽也不上色，剩余权重由透明 spacer 占位以保持总宽稳定。每段设 `min-width: 3px`，保证毫秒级阶段仍可见。
+- `stageLegend` 与分段带同色同口径：只列已达阶段，进行中读百分比、终态读耗时，当前阶段加粗，失败段标红。
+- `poolSummary` 在多个任务同时运行时给出平均进度与最慢仓库名，排队任务不计入平均并单独报排队数。
 
-### 5.3 配置契约
+### 吞吐、用量与格式化
 
-`CodewikiCard` 的 `SAVE_KEYS` 决定哪些字段会落盘：
+- `throughputBadge`：实时通道显示 `tok/s` + `Spark` 折线；批量通道若有 `batchProgress` 与 EWMA 速率则显示「篇/分」与 ETA，否则显示自 `batchSubmittedAt` 起算的执行时长。
+- `usageLine`：输入为提交时估算、输出为响应实测，分列 `batchChannel` / `realtimeChannel` 请求数，并用警告色显示 `overTier2`（超单请求预算数）。
+- `fmtMs` 对亚秒返回 `ms` 而非 `00:00`；`fmtClock` 将后端 UTC ISO 日志时间戳按本地时区显示，避免误判为几小时无动静。
 
-```text
-enabled, binaryPath, maxConcurrency, moduleConcurrency, searchEnabled, searchIndexWaitMs,
-serialProjects, parallelProjects, articleLanguage, updateReminder, autoCommit,
-workspaceOnly, techdocs, batchProvider, batchModel, batchReasoningEffort, effortByStage,
-excludePaths, autoUpdate, autoUpdateMin, requestLimit, emptyStreakLimit, historyCompactionKeep,
-nativeEngine, nativeEnginePython, nativeEngineEntry, nativeEngineTimeoutMs,
-updateRung, updateTauNb, updateTauGrow, updateTauFull, updateTauTree
+## 仓库总览（ReposTab）
+
+`ReposTab` 从 `GET /api/codewiki/repos` 拉取仓库快照，默认 10 秒轮询（`REPOS_POLL_MS`）；返回 `stale === true` 且无 `refreshError` 时 800ms 后补拉一次，配合服务端 SWR 缓存。快照缓存在面板闭包 `reposSnapshotCache` / `reposSnapshotAt` 中，切页签不丢数据。
+
+```mermaid
+flowchart TD
+  A["pull() 10s 轮询 /api/codewiki/repos"] --> B["JSON 内容未变则不 setState"]
+  B --> C["统计条：待确认 / 有变更 / 编译中 / 干净 / 仓库总数"]
+  C --> D["按 rankOf 待办优先排序"]
+  D --> E["调度摘要：开关、间隔、上次扫描、下次扫描与统计"]
+  E --> F["仓库行操作"]
+  F --> G["confirmCompile → POST /control { action: 'confirm', cwd }"]
+  F --> H["compile → POST /control { action: 'compile', cwd }"]
+  F --> I["toggleExclude → form.mutate(['excludePaths']) + POST /control { action: 'refresh' }"]
 ```
 
-新增设置项必须同时进入 `SAVE_KEYS` 与渲染逻辑，否则界面可改但不会保存。配置默认值与宿主消费方式见 [index.js.md](index-js.md)，安装 patch 中的示例见 [cordis.patch.yml.md](cordis-patch-yml.md)。
+- 统计条五格中已排除仓库不参与任何计数；`rankOf` 把待确认（0）、有变更（1）排前，出错（4）、已排除（5）沉底，并对 `rank=0/1/4` 加左侧强调线。
+- 调度摘要由后端实时合并 `schedState`：扫描开关、间隔、上次扫描时间、扫描中状态、下次扫描估算及 `scanned / submitted / skipped (outside workspace) / pending` 统计；刷新失败时在列表上方显示 `overviewRefreshError`，首次加载失败则显示带「重试」按钮的错误态。
+- `toggleExclude` 与设置卡共用 `configForms` 保存链路，按大小写不敏感的路径规范化比对 `excludePaths`（支持换行、分号、逗号分隔），`form.mutate` 成功后调用 `action: 'refresh'` 让服务端总览缓存失效并立即重拉。
+- `confirmCompile` 处理首次编译确认：后端 `pendingConfirm` 对「无任务历史 + 无 wiki」的仓库只登记不提交，用户点击「确认编译」后才走普通编译路径（带 `confirmed: true`）。「排除」与「确认」是用户对首次编译的两种表态。
+- 每行仓库展示状态标签、文章数、变更文件数、最近一次任务的 `kind / stage / auto / lastCompile`、进行中任务的批次进度与 tps，以及进度条。
 
-### 5.4 任务数据契约
+## 组件交互与数据流
 
-面板消费的主要任务字段如下；字段生成逻辑不在此模块中重复定义，详见 [index.js.md](index-js.md) 的 `jobSummary`。
-
-| 字段 | 用途 |
-| --- | --- |
-| `id`、`cwd`、`kind`、`stage` | 任务标识、归属仓库、编译类型与粗粒度阶段 |
-| `stageTimings`、`stageStartedAt`、`createdAt`、`finishedAt` | 阶段耗时、当前阶段计时、排队与执行时长拆分 |
-| `taskList`、`articles`、`writtenCount`、`failedCount` | 文章级进度与计数 |
-| `nativeStage`、`nativePercent`、`nativeStageTimings`、`nativeResult` | 原生引擎八段阶段与结果摘要 |
-| `notes`、`blockers`、`error` | 活动流、完整性阻塞原因、失败信息 |
-| `usage`、`tps`、`batchProgress`、`batchSubmittedAt` | 用量、实时吞吐、批量进度与 ETA |
-| `queueAhead` | 排队时展示前方等待任务 |
-| `nativeLogs`、`logFile`、`logError` | 引擎日志摘要、完整日志路径、读取错误 |
-| `autoCommit` | 自动提交结果与失败原因 |
-| `wikiPath` | 产物路径与复制按钮 |
-
-原生引擎阶段与质量门结果的语义见 [root_4.md](root-4.md) 与 [root_2.md](root-2.md)；校对阶段的具体实现见 [root_3.md](root-3.md)。
-
-## 6. `CodewikiCard`：设置表单
-
-### 6.1 状态来源
-
-`CodewikiCard` 维护四类状态：
-
-- `snapshot`：`form.getSnapshot()` 返回的当前配置快照。
-- `draft`：用户正在编辑的草稿；只有快照 `status === 'ready'` 且 `revision` 改变时才用 `structuredClone` 覆盖。
-- `error`：校验失败或保存失败的常显错误。
-- `catalog` / `catalogError`：模型目录与加载错误。
-
-摘要视图直接返回 `t('summary')`。完整页面在快照仍为 `loading`、`unavailable` 或草稿尚未初始化时显示 `loadingLabel`。
-
-### 6.2 字段分组
-
-| 分组 | 主要内容 |
-| --- | --- |
-| 运行 | 启用插件、wiki 维护提醒、自动提交、只显示工作区任务、导出 TechDocs、本地索引搜索、结构索引等待 |
-| 并发与语言 | 默认档并发上限、模块并行度、单项目串行、并行项目上限、文章语言、`cw` 可执行路径 |
-| 原生引擎 | 使用原生引擎、Python 解释器、入口脚本、单次编译超时 |
-| 增量策略 | `updateRung` 与 `tau_nb`、`tau_grow`、`tau_full`、`tau_tree` 四个阈值 |
-| 编译模型 | 提供商、模型、思考程度、按环节设档位、请求上限、空产出熔断、历史压缩 |
-| 调度与排除 | 自动更新、扫描间隔、排除清单 |
-
-### 6.3 模型目录联动
-
-`useEfforts(provider, model)` 是内部 hook：
-
-1. 对 `provider` 与 `model` 做字符串裁剪。
-2. 两者任一为空时清空状态。
-3. 以 `${provider}\u0000${model}` 作为状态键，模型变化即重置旧档位。
-4. 请求 `${EFFORTS_PATH}?provider=...&model=...`。
-5. 返回 `{ for, efforts, defaultEffort, error, loading }`。
-
-`effortChoices` 将状态归约为五种情况：
-
-| 状态 | 含义 | 界面行为 |
-| --- | --- | --- |
-| `unset` | 未选提供商 | 显示“模型未声明可选思考档位”提示 |
-| `loading` | 档位读取中 | 显示加载提示 |
-| `error` | 读取失败 | 显示带错误插值的提示，建议使用模型默认 |
-| `generic` | 目录未声明档位 | 列出 `GENERIC_EFFORTS`，允许手填或选择 |
-| `catalog` | 目录声明了档位 | 只列目录档位，避免混入模型不支持的值 |
-
-`modelTrio` 负责一组三字段渲染：
-
-- 目录不可用时，提供商与模型退化为手填 `Input`。
-- 切换提供商时清空旧模型与旧思考档位，避免残留配置。
-- 已配置但目录里不存在的 provider/model 会保留为额外 `option`，防止静默丢失配置。
-- `toOption` 同时支持目录对象 `{ id, name, description }` 与通用字符串档位。
-
-### 6.4 自动保存流程
-
-自动保存不提供显式“保存”按钮。字段改动后 500ms 提交，保存条只报告状态；校验失败时提供“立即重试”。
+以下时序图把配置读写、任务轮询与用户操作串在一起，展示浏览器半侧与宿主半侧之间的调用关系：
 
 ```mermaid
 sequenceDiagram
+  autonumber
   participant U as 用户
   participant C as CodewikiCard
-  participant T as 定时器
-  participant F as form
-  U->>C: 修改字段
-  C->>C: setPath 更新 draft
-  C->>F: getSnapshot 读取当前快照
-  C->>C: JSON 比较 draft 与 snapshot.value
-  C->>T: scheduleSave 500ms
-  T->>C: flush()
-  C->>C: validateDraft(draft)
-  C->>F: mutate(ops, revision)
-  F-->>C: accepted 或冲突
-  C->>C: 更新 saveState 与 error
+  participant P as CodewikiPanel / ReposTab
+  participant F as configForms
+  participant W as webServer 回环路由
+  participant S as JobService / autoScan
+
+  U->>C: 修改设置字段
+  C->>F: getSnapshot() 与 subscribe(pull)
+  C->>F: 500ms 防抖后 mutate(ops, revision)
+  F-->>C: 返回 accepted 与新 revision
+  C->>F: pull 触发草稿同步
+
+  U->>P: 打开侧边栏面板
+  P->>W: GET /api/codewiki/repos
+  W->>S: 读取仓库状态与 scheduler 统计
+  S-->>W: repos 快照
+  W-->>P: repos 快照（可能 stale=true）
+
+  U->>P: 切到任务页签
+  loop 每 2000ms（仅任务页激活时）
+    P->>W: GET /api/codewiki/jobs
+    W->>S: service.list({ panel: true })
+    S-->>W: jobSummary 数组与 queueAhead
+    W-->>P: jobs 数组
+    P->>P: 采样 tps 与 EWMA 速率，按 cwd 分组渲染
+  end
+
+  U->>P: 点击取消
+  P->>W: POST /api/codewiki/control cancel { jobId }
+  W->>S: service.cancel(jobId)
+  S-->>W: ok / 404
+
+  U->>P: 点击确认编译或更新
+  P->>W: POST /api/codewiki/control confirm 或 compile { cwd }
+  W->>S: generateDef.execute({ cwd, scope, confirmed: true })
+  S-->>W: 提交结果
+  W-->>P: ok 与 jobId
+
+  U->>P: 点击排除或取消排除
+  P->>F: mutate([{ op: 'set', path: ['excludePaths'] }], revision)
+  P->>W: POST /api/codewiki/control refresh
+  W->>S: 清空 reposCache
+  P->>W: 立即再次 GET /api/codewiki/repos
 ```
 
-保存策略：
+## 宿主 API 契约
 
-- `pendingRef` 始终保留最新草稿；`savingRef` 保证串行提交。
-- `flush` 只提交与 `snapshot.value` 不同的 `SAVE_KEYS` 字段。
-- 保存期间用户继续编辑时，`finally` 中重新 `scheduleSave`。
-- 快照只读时不提交，并显示 `readonlyHint`。
-- 组件卸载前再次调用 `flush`，避免面板切走或折叠时丢草稿。
-- `timerRef.current?.unref?.()` 避免 Node 测试环境被定时器挂住。
+所有端点由宿主半侧 `index.js` 的 `installWebServer` 注册，声明 `auth: 'anonymous'` 且由 `isLoopbackRequest` 守卫（非回环写 `403 loopback only`）；客户端用原生 `fetch`，`apiGet` 带 15 秒 `AbortSignal.timeout`（环境不支持时省略），`apiPost` 发送 `application/json`。
 
-### 6.5 校验规则
-
-| 字段 | 规则 |
-| --- | --- |
-| `maxConcurrency` | 必须为 1–8 的整数 |
-| `requestLimit` | 必须为 1–1000 的整数 |
-| `emptyStreakLimit` | 可空；非空时必须为 0–20 的整数 |
-| `historyCompactionKeep` | 可空；非空时必须为 `-1` 或 0–20 的整数 |
-
-保存状态为 `idle`、`saving`、`saved`、`error` 四态，状态点颜色由 `[data-dscw-bar][data-state]` 控制。
-
-## 7. `CodewikiPanel`：编译任务面板
-
-### 7.1 轮询与状态更新
-
-面板首次渲染时立即拉取任务，然后每 `POLL_MS = 2000` 毫秒轮询一次。`inFlight` 防止服务卡顿时请求重叠；`alive` 与 `mountedRef` 防止卸载后更新状态。
-
-每次轮询会做两类面板侧采样：
-
-- `sparkRef`：`jobId -> number[]`，保存最近 30 个 `tps` 样本。
-- `batchRateRef`：`jobId -> { at, completed, rate }`，用 EWMA 计算批量完成速率并推导 ETA。
-
-```mermaid
-sequenceDiagram
-  participant P as CodewikiPanel
-  participant A as GET /api/codewiki/jobs
-  participant H as index.js 宿主服务
-  P->>A: apiGet(JOBS_PATH)
-  A->>H: 读取任务列表
-  H-->>A: jobSummary 数组
-  A-->>P: JSON 响应
-  P->>P: 采样 tps 与 batchProgress
-  P->>P: 分组排序并生成任务卡
-```
-
-### 7.2 页签结构
-
-| 页签 | 内容 |
-| --- | --- |
-| 总览 | 渲染 `ReposTab`，显示仓库状态与调度器信息 |
-| 任务 | 渲染进行中任务、历史任务、骨架或空状态 |
-| 设置 | 在 `[data-dscw-p-settings]` 内渲染 `CodewikiCard` |
-
-任务页的布局逻辑：
-
-- `isActive(job)` 判断阶段是否属于 `ACTIVE_STAGES`。
-- 所有进行中任务都展开，并调用 `byUpdated` 按更新时间倒序。
-- 没有进行中任务时，只保留最近更新的一条作为门面，其余进入历史任务。
-- 历史任务按 `cwd` 分组，每个仓库一个可折叠区，组内最新在前。
-- `Skeleton` 在首轮数据未到达时显示。
-- 渲染构建期异常会直接显示 `Panel error`，避免整块白屏。
-
-### 7.3 任务卡内容
-
-`jobCard(job, showCwd)` 按优先级组织信息：
-
-1. 顶部行：类型 `Tag`、仓库短名、阶段状态、`throughputBadge`、取消按钮。
-2. 进度行：总百分比、分段进度带或纯色兜底条、当前阶段与原生阶段说明。
-3. 图例：阶段颜色、当前完成百分比或终态耗时。
-4. 次要信息行：已写篇数、失败数、引擎阶段、质量门与落地结果、批次进度、排队与执行时长、用量、最新备注。
-5. 排队提示：显示 `queueAhead` 中的等待链。
-6. 折叠区：活动流、引擎日志、逐篇清单。
-7. 底部：错误信息和 wiki 路径复制按钮。
-
-备注只常显最后一条，活动流折叠区排除这一条，避免重复。失败或自动提交原因放进 `title` 悬停提示，避免撑爆一行元数据。
-
-### 7.4 取消与复制
-
-- `cancel(jobId)` 调用 `POST /api/codewiki/control`，载荷为 `{ action: 'cancel', jobId }`。
-- `busyId` 防止重复点击；`cancelRequested === true` 时按钮显示 `cancelRequestedLabel`。
-- `copyPath(path)` 使用 `navigator.clipboard.writeText`；权限被拒绝时静默忽略，成功后短暂显示 `copiedLabel`。
-
-## 8. 阶段可视化算法
-
-### 8.1 阶段归一化与计算流程
-
-```mermaid
-flowchart TD
-  A["job.stage"] --> B["stageOf 使用 LEGACY_STAGE 归一化"]
-  B --> C["stageRows 生成六步状态"]
-  C --> D["stageFraction 计算阶段完成度"]
-  D --> E["overallPct 按 STAGE_WEIGHTS 求总进度"]
-  C --> F["stageWeight 计算段宽"]
-  F --> G["prepareRows 展开 env graph cluster"]
-  G --> H["stageSegments 绘制分段带"]
-  H --> I["stageLegend 绘制图例"]
-```
-
-### 8.2 粗粒度六步
-
-| 阶段 | 含义 | 权重 |
+| 端点 | 方法 | 客户端用途 |
 | --- | --- | --- |
-| `queued` | 排队，不进入进度带 | `0` |
-| `prepare` | 探测环境、解析代码图、聚类模块 | `0.24` |
-| `articles` | 写文章 | `0.46` |
-| `validate` | 校验，含质量门与校对修复动作 | `0.21` |
-| `index` | 建索引 | `0.05` |
-| `commit` | 提交产物 | `0.04` |
+| `/api/codewiki/jobs` | GET | 任务页 2s 轮询，取 `jobSummary` 数组、阶段耗时、原生阶段、日志尾与 `queueAhead` |
+| `/api/codewiki/repos` | GET | 总览页 10s 轮询，取仓库状态、`lastJob` 与 `scheduler` 实时统计 |
+| `/api/codewiki/models` | GET | 设置页模型目录 `{ providers }`，失败时降级手填 |
+| `/api/codewiki/model-efforts` | GET | 选中 `provider/model` 后取 `{ efforts, defaultEffort }` |
+| `/api/codewiki/logs` | GET | 完整引擎日志端点（客户端当前通过 `job.logFile` 展示完整日志路径，未自动拉取该端点） |
+| `/api/codewiki/control` | POST | `cancel { jobId }`、`compile { cwd, scope? }`、`confirm { cwd }`、`refresh` |
 
-`overallPct` 对各阶段完成度加权求和，运行时封顶 99；只有 `done` 或 `partial` 才显示 100。`partial` 被视为所有阶段都跑过，但终态标签与阻塞原因说明为什么不是完整成功。
+## 样式与主题
 
-### 8.3 原生八段到面板五步
+注入的 `<style data-plugin="@ikliml666/dsh-codewiki">` 完全基于宿主的 `--dsw-alias-*` CSS 变量（如 `--dsw-alias-label-primary`、`--dsw-alias-border-l3`、`--dsw-alias-bg-layer-1`），深浅主题无需额外适配。关键设计约定：
 
-`NATIVE_STAGE_KEYS` 负责显示原生阶段名，`NATIVE_TO_STEP` 负责把原生阶段挂到面板步骤：
+- 设置页分组卡片化，窄屏退化为两列/一列；开关类字段标签与控件同行；原生 `<select>` 用 `[data-dscw-select]` 统一外观与焦点态。
+- 分段带用固定色相 `hsl(var(--seg-hue) 58% 52%)` 区分阶段身份，用 `--seg-done` 填充宽度表达完成度，两个视觉通道互不干扰；失败段改用 `--dsw-alias-state-error-primary`。
+- 折叠指示器统一用 `summary::before` 的 ▸ 三角，展开旋转 90°；骨架屏 `dscw-shimmer`、脉动 `dscw-pulse` 均遵守 `prefers-reduced-motion: reduce`。
+- 设置页与面板页签分别以 `[data-dscw-*]` 与 `[data-dscw-p-*]` 前缀命名空间隔离，避免与宿主样式冲突。
 
-| 原生阶段 | 面板步骤 |
-| --- | --- |
-| `env`、`graph`、`cluster` | `prepare` |
-| `articles` | `articles` |
-| `proofread`、`validate` | `validate` |
-| `index`、`baseline` | `index` |
-| `commit` | `commit` |
+## 与其他模块的关联
 
-引擎阶段来自原生契约，面板六步是粗粒度视图，两者刻意不混用。引擎契约与阶段推进细节见 [root_4.md](root-4.md)。
-
-### 8.4 准备阶段细分
-
-`prepareRows(job)` 只在当前粗粒度阶段为 `prepare` 且 `nativeStage` 属于 `env`、`graph`、`cluster` 时展开。展开规则：
-
-- 已完成子阶段用 `nativeStageTimings` 的真实耗时定宽。
-- 未跑到但用于占位的子阶段按 `PREPARE_WEIGHT` 估算：`env: 0.08`、`graph: 0.62`、`cluster: 0.30`。
-- 引擎自报百分比区间由 `ENGINE_PCT` 限定：`env: [0, 100]`、`graph: [0, 36]`、`cluster: [36, 54]`，界值来自 `lib/engine/python/stage_map.py` 的权重与进度上限，见 [root_4.md](root-4.md)。
-- `withinRange` 把绝对百分比归一化到子阶段内部的 0–1 完成度。
-- 子段色相使用 `PREPARE_HUE`：`env: 184`、`graph: 196`、`cluster: 208`，在保持“同属准备”的同时可区分。
-
-### 8.5 分段带宽度的双重口径
-
-`stageWeight(job, stage, running)` 是分段带的核心：
-
-- 进行中：使用 `STAGE_WEIGHTS`，段宽表示“这一步占总进度的多少”。
-- 终态：使用 `stageTimings` 的真实耗时，段宽表示“时间花在哪一步”。
-- `queued` 不进入分段带，只在用时行中单独显示。
-- 未执行阶段不画实段，只累加为透明 spacer，保持总宽度不随阶段推进跳动。
-- 老任务没有 `stageTimings` 时退回纯色进度条，避免画一条全 0 空白带。
-
-### 8.6 吞吐、用量与日志
-
-- `throughputBadge`：
-  - 实时通道显示 `tok/s`，并渲染 `Spark`。
-  - 批量通道使用 `batchProgress` 与 EWMA 速率显示篇/分与 ETA。
-  - 批次尚无完成样本时显示从 `batchSubmittedAt` 起算的执行时长。
-- `usageLine`：输入 token 为提交时估算，输出 token 为响应实测；`overTier2` 用警告色标出超单请求预算数。
-- `engineLogBlock`：只渲染内存最近 40 条 `nativeLogs`，完整 NDJSON 由后端端点按需提供；客户端仅显示 `logFile` 路径。日志实现见 [root_5.md](root-5.md)。
-
-## 9. `ReposTab`：仓库总览
-
-### 9.1 数据拉取
-
-`ReposTab` 首次挂载立即 `GET /api/codewiki/repos`，随后每 `REPOS_POLL_MS = 10000` 毫秒轮询。`inFlightRef` 防止重叠，`mountedRef` 防止卸载后更新。
-
-### 9.2 统计与排序
-
-统计条回答五个问题：
-
-| 统计格 | 含义 |
-| --- | --- |
-| 待确认 | `needsConfirm` 且未排除的仓库数 |
-| 有变更 | `state === 'stale'` 的仓库数 |
-| 编译中 | 最后一个任务尚未进入终态的仓库数 |
-| 干净 | `state === 'clean'` 的仓库数 |
-| 仓库 | 总仓库数 |
-
-已排除仓库不参与统计。排序使用 `rankOf`：待确认优先，其次有变更，再是未编译与编译中，干净沉底，出错靠后，排除项最后。
-
-### 9.3 调度器展示
-
-调度区块显示：
-
-- 自动更新开/关与扫描间隔。
-- 正在扫描状态。
-- 上次扫描时间与错误。
-- 下次扫描的估算时间与剩余时长。
-- 上次扫描的扫描数、提交数、跳过数、待确认数。
-
-### 9.4 用户动作
-
-```mermaid
-sequenceDiagram
-  participant U as 用户
-  participant R as ReposTab
-  participant F as form
-  participant C as POST /api/codewiki/control
-  participant G as GET /api/codewiki/repos
-  U->>R: 点击排除或取消排除
-  R->>F: mutate excludePaths
-  R->>C: action refresh
-  R->>G: 立即重拉总览
-  U->>R: 点击确认首次编译
-  R->>C: action confirm 与 cwd
-  U->>R: 点击更新有变更仓库
-  R->>C: action compile 与 cwd
-```
-
-`toggleExclude` 会读取当前配置快照，按换行、分号、中文逗号或英文逗号拆分 `excludePaths`，用规范化路径比较后增删条目。保存成功后调用 `action: 'refresh'`，让服务端总览缓存失效并立即重拉。
-
-首次编译确认只在后端判定仓库“从未编译且没有 wiki”时出现；手动编译按钮本身就是用户主动动作，因此确认后走普通编译路径，不会再次要求确认。
-
-## 10. 词典与样式
-
-### 10.1 词典
-
-`zh()` 与 `en()` 返回同名键的完整文案表，覆盖设置、阶段、状态、空状态、用量、调度、日志、按钮提示等。源码注释明确要求词典值必须是字符串；若值为函数，`t()` 会回退返回键名。
-
-动态文案通过拼接键生成，例如：
-
-- `stage${Stage}`：`stageQueued`、`stagePrepare`、`stageArticles` 等。
-- `step${Step}`：`stepPrepare`、`stepArticles` 等。
-- `state${State}`：`stateClean`、`stateStale`、`stateMissing` 等。
-- `kind${Kind}`：`kindFull`、`kindStale`、`kindResume`。
-
-因此新增阶段或状态时，必须同步补齐两套词典中的对应键。
-
-### 10.2 样式策略
-
-注入的样式以 `data-dscw-*` 属性为作用域，重点包括：
-
-- 设置卡片三列自适应，1020px 退为两列，660px 退为一列。
-- 自动保存条 `position: sticky`，状态点使用 pulse 动画；`prefers-reduced-motion` 下关闭动画。
-- 骨架屏使用 shimmer 渐变；空状态提供标题与解释。
-- 任务卡左侧使用状态色轨，进行中只加淡品牌色背景。
-- 分段带用固定色相表达阶段身份，填充宽度表达完成度；失败段覆盖为错误色。
-- 折叠指示器统一用 `::before` 绘制三角，展开时旋转 90 度。
-- 会话、阶段与请求层级使用缩进、竖线和点线区分，避免多层卡片堆叠。
-- 样式表只注入一次，避免 HMR 或重复加载造成堆积。
-
-## 11. 健壮性设计
-
-| 场景 | 处理方式 |
-| --- | --- |
-| 服务卡顿 | 任务与仓库轮询使用 `inFlight` / `inFlightRef` 防重叠 |
-| 组件卸载 | `alive` 与 `mountedRef` 阻止迟到响应更新状态 |
-| JSON 解析失败 | `apiGet` / `apiPost` 回退空对象并抛出 HTTP 或 `error` |
-| 渲染异常 | `CodewikiPanel` 捕获并显示 `Panel error`；`ReposTab` 显示 `Repos error` |
-| 配置只读 | 禁止提交并显示 `readonlyHint` |
-| 保存冲突 | `form.mutate` 未接受时进入 `error` 状态并允许重试 |
-| 模型目录不可用 | 设置项退化为手填 provider/model，不阻断保存 |
-| 旧任务阶段名 | `LEGACY_STAGE` 将 `plan`、`crosscut`、`review` 映射回当前阶段 |
-| 老任务无耗时 | 终态退回纯色进度条，不画空白分段带 |
-| 自定义档位丢失 | 目录外当前值保留为额外 `option` |
-| 重复样式加载 | 根据 `style[data-plugin]` 去重 |
-
-## 12. 相关文档
-
-- [index.js.md](index-js.md)：宿主半侧、任务服务、Web 端点、`jobSummary`、工具注册与自动调度。
-- [cordis.patch.yml.md](cordis-patch-yml.md)：bundle patch、安装方式、`id: codewiki` 约定与配置示例。
-- [root_6.md](root-6.md)：`package.json` 元信息、`exports`、平台声明与包文件清单。
-- [root.md](root.md)：引擎客户端与编译计划相关实现。
-- [root_2.md](root-2.md)：引擎结果契约与校验。
-- [root_3.md](root-3.md)：校对相关实现。
-- [root_4.md](root-4.md)：FSoft Python 运行时与 `stage_map.py` 阶段权重。
-- [root_5.md](root-5.md)：质量门、TechDocs、日志与搜索索引等宿主能力。
+- [index.js.md](index-js.md)：宿主半侧配置 schema、任务服务、自动扫描与六个 HTTP 端点的实现；客户端的 `SAVE_KEYS`、`ACTIVE_STAGES`、阶段权重与 `ENGINE_PCT` 均与宿主及引擎侧口径对齐。
+- [cordis.patch.yml.md](cordis-patch-yml.md)：bundle patch 与 `id: codewiki` 条目，决定了插件页与 `configForms` 命名空间。
+- [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md)：原生引擎八段契约、阶段映射（`stage_map.py`）、进度帧与质量门结果，是 `nativeStage` / `nativeStageTimings` / `nativePercent` 与质量门、落地 outcome 的数据来源。
+- [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md)：搜索工具、工作区快照与质量门底座，与设置页的 `searchEnabled`、`searchIndexWaitMs`、`techdocs` 等开关对应。

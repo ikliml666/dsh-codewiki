@@ -1,368 +1,376 @@
 ---
-title: index.js 模块
+title: index.js：插件入口、命令控制器与宿主集成
 type: module
 source_files:
   - index.js
 tags: []
 generated_by: fsoft-native
-fsoft_page: index.js.md
+fsoft_page: Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md
 ---
-# index.js 模块
+# index.js：插件入口、命令控制器与宿主集成
 
-`index.js` 是 `@ikliml666/dsh-codewiki` 的服务端入口与插件编排层。它把 DSH/Cordis 宿主提供的服务注入、配置、工具、Web 路由、后台任务服务与原生编译引擎串联起来：对外暴露 `apply(ctx, config)` 作为插件生命周期入口，对内维护编译任务队列、取消语义、进度汇总、日志与增量基线推进。
+`index.js` 是 `@ikliml666/dsh-codewiki` 包的主入口（`package.json` 的 `"main": "index.js"`，`cordis.patch.yml` 中以 `id: codewiki` 装载），承担整个插件与 DeepSeek Harness（DSH）宿主之间的集成层职责：定义配置 schema、注册四个模型可调用工具、运行常驻编译任务机、暴露仅本机可访问的面板 HTTP 后端、注入会话系统提示与检索工具，并把编译产物的 git 提交责任从会话模型收回到插件侧。
 
-根据 [package.json](../repo/package.json) 的清单，本包 `main` 与 `exports["."]` 都指向 `index.js`，`exports["./client"]` 指向 `client.js`；要求 Node.js `>=24.9.0`、DSH `>=0.2.0-rc.0`，并通过 `dsh.bundle.patch` 指向 [cordis.patch.yml](../repo/cordis.patch.yml)。插件安装与配置覆盖方式详见 [cordis.patch.yml.md](cordis-patch-yml.md)，面板前端详见 [client.js.md](client-js.md)。
+插件本身不实现文档生成算法。编译执行与终态裁决委托给 [CodeWiki_Generation_Engine_Pipeline](codewiki-generation-engine-pipeline.md) 中的 `runNativeJob` 裁决链与 FSoft Python 引擎；检索、质量门、工作区索引与 vendored 平台能力见 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform](workspace-search-quality-and-vendored-fsoft-platform.md)；侧边栏 UI 与配置表单见 [client.js.md](client-js.md)，bundle patch 与安装方式见 [cordis.patch.yml.md](cordis-patch-yml.md)。
 
-## 1. 模块定位
-
-`index.js` 本身不负责写文章，也不负责实现 Python 引擎；它的职责是：
-
-- 启动时解析配置、检测废弃配置键、注入宿主服务。
-- 创建并启动后台 `JobService`，以节拍推进任务状态机。
-- 注册 `cw`、`codewiki_generate`、`codewiki_update`、`codewiki_progress` 工具。
-- 注册只读 Web API 与控制端点，供侧边栏面板读取任务、仓库状态、日志和模型目录。
-- 在模型侧安装搜索工具、已编译 Wiki 优先提示与 CodeWiki 维护提醒。
-- 将原生引擎返回的 `progress`、`result`、质量门与落地结果整理成统一的 `jobSummary`。
-- 处理首次编译确认、排除清单、工作区过滤、worktree 与空壳目录闸门。
-- 在多实例并存时维护任务现场一致性、取消标记、孤儿任务接管与幂等提交。
-
-引擎内部八段协议、契约校验、质量门和落地器的实现不在本页展开，分别参见 [root.md](root.md)、[root_2.md](root-2.md)、[root_3.md](root-3.md)、[root_4.md](root-4.md) 与 [root_5.md](root-5.md)。
-
-## 2. 总体架构
-
-```mermaid
-flowchart LR
-  A["DSH 与 Cordis 宿主"] --> B["index.js apply"]
-  B --> C["配置 liveConfig"]
-  B --> D["JobService createJobService"]
-  B --> E["工具注册"]
-  B --> F["Web 路由 installWebServer"]
-  B --> G["搜索工具 installSearchTools"]
-  B --> H["更新提醒 installUpdateReminder"]
-  D --> I["原生引擎通道 runNativeJob"]
-  I --> J["FSoft Python entry.py"]
-  J --> K["质量门 gateNativeOutput"]
-  K --> L["落地器 apply-plan"]
-  L --> M[".codewiki 与 CodeWiki.md"]
-  E --> N["LLM 宿主服务"]
-  D --> O["任务现场文件与日志"]
-  F --> P["侧边栏面板 client.js"]
-  G --> Q["工作区与会话工具"]
-```
-
-### 2.1 依赖图
+## 1. 架构总览
 
 ```mermaid
 flowchart TB
-  IDX["index.js"] --> PKG["package.json 入口与打包"]
-  IDX --> PATCH["cordis.patch.yml 安装与配置覆盖"]
-  IDX --> CLIENT["client.js 面板视图"]
-  IDX --> STORE["lib/job-store.js 任务现场"]
-  IDX --> LOGS["lib/job-logs.js 引擎日志"]
-  IDX --> CHANGE["lib/change-set.js 变更采集"]
-  IDX --> NATIVE["lib/engine/native-run.js 原生执行"]
-  IDX --> SEARCH["lib/search/tools.js 搜索工具"]
-  IDX --> CW["cw CLI 状态与索引"]
+  subgraph HOST["宿主 DSH / cordis 服务"]
+    CTX["cordis ctx"]
+    LLM["llm 服务"]
+    TOOLS["tools 注册表"]
+    WEB["webServer 服务"]
+    WR["workspaceRegistry"]
+    CE["configEditor"]
+    UQ["userQuestions"]
+    WD["workingDirectory"]
+    SP["systemPrompt"]
+  end
+
+  subgraph CORE["index.js 插件核心"]
+    CFG["Config / liveConfig / retiredConfigKeys"]
+    CW["cw 工具与进程封装"]
+    GEN["codewiki_generate / codewiki_update"]
+    PROG["codewiki_progress / progressView"]
+    SVC["createJobService 任务机"]
+    HTTP["installWebServer 本机后端"]
+    AUTO["autoCommitWiki / commitHintText"]
+    SCAN["autoScan 自动调度"]
+    SEARCH["installSearchTools / installUpdateReminder"]
+    DIALOG["createDialogHelpers"]
+  end
+
+  subgraph DOWNSTREAM["下游模块"]
+    ENGINE["CodeWiki_Generation_Engine_Pipeline<br/>native-run / apply-plan / llm-bridge"]
+    SEARCHLIB["Workspace_Search<br/>search/tools / quality-gate / job-store"]
+    UI["client.js 侧边栏面板"]
+  end
+
+  subgraph EXTERNAL["外部进程与存储"]
+    CWCLI["cw Rust CLI 或 bin/cw"]
+    PY["FSoft Python 引擎 venv"]
+    GIT["git 仓库"]
+    FS["jobs.json / repos.json / NDJSON 日志"]
+  end
+
+  CTX -->|apply 注入| CFG
+  CTX -->|apply| SVC
+  CTX -->|apply| HTTP
+  CTX -->|apply| SCAN
+  CTX -->|apply| SEARCH
+  CTX -->|apply| DIALOG
+  LLM -->|stream / listProviders / resolveModelInfo| GEN
+  LLM -->|llmRef| SVC
+  TOOLS -->|register| CW
+  TOOLS -->|register| GEN
+  TOOLS -->|register| PROG
+  WEB -->|register 回环路由| HTTP
+  WR -->|workspaceOnly 过滤| HTTP
+  WR -->|workspaceOnly 过滤| SCAN
+  CE -->|excludePaths 持久化| DIALOG
+  UQ -->|首次编译 / 取消排除卡片| DIALOG
+  WD -->|workspaceOf| SEARCH
+  SP -->|代码优先 / 维护提醒| SEARCH
+  UI -->|GET /api/codewiki/*| HTTP
+  HTTP -->|compile / cancel / list| SVC
+  GEN -->|submit / findActive| SVC
+  PROG -->|list| SVC
+  SVC -->|runNativeJob| ENGINE
+  SVC -->|runCw| CWCLI
+  SVC -->|autoCommitWiki| GIT
+  SVC -->|appendLog / jobsStore| FS
+  SEARCH -->|createSearchTools| SEARCHLIB
+  PY -->|引擎进程| ENGINE
+  CWCLI -->|status / init / meta / index| GIT
 ```
 
-- 宿主服务依赖：`llm`、`workspaceRegistry`、`tools`、`webServer`、`userQuestions`、`configEditor`、`workingDirectory`、`agents`、`systemPrompt` 都通过 `ctx.inject` 获取，缺失时多数功能走静默降级或明确报错。
-- 原生环境依赖：默认编译通道是上游 FSoft Python 引擎。环境准备依赖 [tools/fsoft-engine/setup-env.sh](../repo/tools/fsoft-engine/setup-env.sh)，脚本会创建独立 venv、按冻结清单安装依赖、执行 `pip check`、预下载 grammar 并做 import 冒烟。环境不闭合时，本模块以 `engine-deps` 类失败明确暴露，而不是伪装成引擎逻辑故障。
-- 配置默认值与安装形态由 [cordis.patch.yml](../repo/cordis.patch.yml) 说明；同 id 覆盖条目会整对象替换配置，未写键回落到 `Config` schema 默认值。
+### 1.1 依赖清单
 
-## 3. 生命周期：`apply(ctx, config)`
+| 依赖 | 用途 | 详见 |
+| --- | --- | --- |
+| `./lib/compiled-wiki.js` `hasCompiledWiki` | 判断会话仓库是否存在可见文章，决定是否注入「CodeWiki 优先」提示 | [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md) |
+| `./lib/change-set.js` `collectChangeSet` | 采集 committed/staged/unstaged/untracked/deleted/renamed 四路变更，供 `idleNativeReason` 与 stale 分支判空 | [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md) |
+| `./lib/engine/native-run.js` `runNativeJob`、`DEFAULT_ENGINE_ENTRY`、`DEFAULT_ENGINE_TIMEOUT_MS` | 原生引擎唯一裁决链：决议 update/full/no_change，推进引擎八段，落地质量门与提交 | [CodeWiki_Generation_Engine_Pipeline/engine.md](engine.md) |
+| `./lib/job-store.js` `createJobsStore`、`mergeJobLists`、`findActiveJob`、`reassignSession`、`snapshotNativeRun`、`planNativeReplay`、`heartbeat`、`adoptOrphan`、`planForeignJob`、`lastSeenAt` | 任务现场持久化、损坏隔离、跨进程 tick 锁、孤儿接管与重放规划 | [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md) |
+| `./lib/job-logs.js` `appendLog`、`readLogTail`、`logStats`、`logFileOf` | 仓库外 NDJSON 引擎事件日志 | [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md) |
+| `./lib/engine/native-state.js` `mergeUnconsumed`、`readState`、`NATIVE_STATE_DIR`、`STATE_REQUIRED_DOCS`、`graphFileName`、`stateDocsDir` | 原生受管状态读取与消费范围核对 | [CodeWiki_Generation_Engine_Pipeline/engine_2.md](engine-2.md) |
+| `./lib/update-record.js` `buildUpdateRecord`、`saveUpdateRecord`、`describeOutcome`、`TERMINAL`、`UPDATE_RECORD_REL` | 终态集合与可机读更新记录 | [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md](fsoft-engine.md) |
+| `./lib/git-paths.js` `withQuotepathOff`、`decodeGitPaths` | 中文路径八进制转义处理 | [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md) |
+| `./lib/search/tools.js`、`./lib/search/signals.js`（动态 import） | `codewiki_search` / `codewiki_read` 工具与上下文信号 | [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md](fsoft-engine.md) |
+| `@deepseek-ai/schemastery`、`@deepseek-ai/dsh-llm` | Config schema、`createUserMessage`、`BlockAssembler` 流式组装 | `package.json` |
 
-`apply(ctx, config)` 是插件入口，所有副作用都在这里装配：
+运行环境要求见 `package.json`（`node >= 24.9.0`，`dsh >= 0.2.0-rc.0 < 0.5.0-0`）；原生引擎的 Python 依赖环境由 `tools/fsoft-engine/setup-env.sh` 在插件仓库外构造并校验依赖闭合。
 
-1. 调用 `warnRetiredConfigKeys(ctx, config)`，启动时显式警告已废弃但仍写在 profile 里的配置键，避免“设置悄悄失效”。
-2. 通过 `ctx.inject(['llm'], ...)` 注入宿主 LLM 服务到模块级 `llmRef`。
-3. 通过 `ctx.inject(['workspaceRegistry'], ...)` 注入工作区注册表，供自动调度和面板过滤共用。
-4. 构造 `schedState`，保存扫描时间、扫描结果计数、待确认仓库、排除清单版本等内存态。
-5. 通过 `createDialogHelpers(ctx, schedState)` 获得 `askUser`、`editExcludePaths`、`onExcludeChanged`，分别负责原生确认卡片、排除清单持久化和缓存失效。
-6. 调用 `createJobService(config)` 并 `service.start()`；通过 `ctx.effect` 注册 `service.stop()` 清理器。
-7. 构造 `generateDef`、`updateDef`，启动自动更新扫描定时器，并注册四个工具。
-8. 调用 `installWebServer(ctx, service, { config, schedState, compile: ... })` 注册面板 API。面板编译入口强制带 `confirmed: true`，因为用户按下按钮本身就是确认。
-9. 异步调用 `installSearchTools(ctx, config)`，失败只写宿主日志，不影响主插件。
-10. 调用 `installUpdateReminder(ctx, config)`，在工作区已有编译 Wiki 时注入「已编译 Wiki 优先」提示，并在已有 `CodeWiki.md` 的会话工作区注入维护提醒。
+## 2. 核心组件速览
+
+| 组件 | 层级 | 职责 |
+| --- | --- | --- |
+| `apply(ctx, config)` | 插件入口 | 废弃键告警、注入 `llm`/`workspaceRegistry`、启动任务机与调度器、注册四个工具与 HTTP 路由、安装搜索工具与系统提示 |
+| `Config` / `liveConfig` / `updateOptionsOf` / `retiredConfigKeys` | 配置 | schema 定义、运行参数归一化与硬顶裁剪、增量档位校验、升级后废弃键诊断 |
+| `nativeChannelFor` / `resolveNativePython` / `nativeEnginePlan` | 引擎桥接 | 判定原生通道是否接管、解析 Python 解释器、构造只含占位 key 的子进程环境 |
+| `cwToolDefinition` / `resolveBinary` / `runCw` / `parseStatus` | 命令控制器 | `cw` CLI 薄封装、三态判态、超时与 `onAbort` 信号终止 |
+| `generateToolDefinition` / `updateToolDefinition` / `progressToolDefinition` | 命令控制器 | 提交制编译、确认卡片、排除/worktree/空壳闸门、只读进度视图 |
+| `createJobService` 及其 `submit` / `cancel` / `list` / `stop` / `tick` | 任务机 | 10s 节拍状态推进、项目闸门、原生执行器启停与结果收割、多实例合并与孤儿接管 |
+| `jobSummary` / `progressView` | 视图投影 | 面板与 `codewiki_progress` 共用的任务摘要；`progressView` 补充完成百分比 |
+| `autoCommitWiki` / `autoCommitState` / `commitHintText` | 产物入库 | 主题分支提交合并、自动提交状态、一次性待提交提醒 |
+| `installWebServer` | 本机后端 | 六个 `auth: 'anonymous'` + 回环 guard 的 HTTP 端点、SWR 缓存与单飞刷新 |
+| `installSearchTools` / `workspaceOf` / `installUpdateReminder` | 会话集成 | 注册检索工具、解析会话工作区、注入两段系统提示 |
+| `createDialogHelpers` / `firstCompileQuestion` / `unexcludeQuestion` | 交互 | 原生提问卡片与 `excludePaths` 持久化 |
+| `reposFileFor` / `readJsonFile` / `scanRepoFiles` / `mapLimit`（内含 `worker`） | 基础工具 | 持久化路径推导、JSON 安全读取、源码扫描、有界并发执行 |
+
+## 3. 配置体系
+
+`Config` 使用 `@deepseek-ai/schemastery` 定义全部 `volatile()` 字段，默认覆盖在 `cordis.patch.yml` 的 `codewiki` 条目中。配置读取统一经 `val(x)` 兼容 schemastery 包装对象与普通对象，再由 `liveConfig(config)` 归一化为内部运行参数：
+
+- **编译模型通道**：`batchProvider` / `batchModel` 无默认值，留空会在 `submit` 的唯一模型通道校验中显式报错，杜绝静默空跑；`batchReasoningEffort` 与 `effortByStage` 由模型目录 `reasoning.efforts` 校验（`effortError`），`resolveModelEfforts` 优先 `llm.resolveModelInfo`，兼容 `llm.resolveModel`。
+- **并发与预算**：`maxConcurrency`（默认 2，硬顶 8）、`moduleConcurrency`（0 = 跟随默认档并发）、`requestLimit`（默认 100，硬顶 1000）、`emptyStreakLimit`（默认 3，0 关闭）、`historyCompactionKeep`（默认 3，-1 关闭）、`serialProjects`（默认 true）/ `parallelProjects`（默认 2，上限 4）。
+- **原生引擎**：`nativeEngine`（默认 true）、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`（0 = `DEFAULT_ENGINE_TIMEOUT_MS`），以及增量档位 `updateRung`（`0/1/2/3/3b`）和四个阈值 `updateTauNb/Grow/Full/Tree`。阈值留空返回 `undefined` 交给上游引擎默认，避免插件侧焊死上游默认；非法档位在 `submit` 时由 `updateOptionsOf` 提前抛错。
+- **行为开关**：`autoCommit`、`autoUpdate`/`autoUpdateMin`、`workspaceOnly`、`excludePaths`、`articleLanguage`、`updateReminder`、`searchEnabled`、`semanticEnabled`、`searchIndexWaitMs`、`techdocs`、`nativeEngine`。
+
+```mermaid
+flowchart LR
+  PATCH["cordis.patch.yml<br/>codewiki.config"] --> RAW["raw config"]
+  RAW -->|启动时一次| RETIRED["warnRetiredConfigKeys<br/>retiredConfigKeys"]
+  RAW --> VAL["val 解包"]
+  VAL --> LIVE["liveConfig 归一化与裁剪"]
+  LIVE --> SUBMIT["submit 校验<br/>provider/model/effort/rung"]
+  LIVE --> CH["nativeChannelFor<br/>resolveNativePython"]
+  LIVE --> GATE["项目闸门<br/>serialProjects / parallelLimit"]
+  LIVE --> SVC["tick / startNativeRun"]
+  LIVE --> HTTP["installWebServer 过滤与总览"]
+  SUBMIT --> OPT["updateOptionsOf"]
+  OPT --> RUN["runNativeJob"]
+  CH --> RUN
+```
+
+`reposFileFor(jobsFile, explicit)` 负责从任务文件路径推导已知仓库清单路径：把基名中的 `-jobs` 换成 `-repos`（默认 `dsh-codewiki-jobs.json` → `dsh-codewiki-repos.json`），否则追加 `.repos`；`DSH_CODEWIKI_REPOS_FILE` 永远最优先。这样各测试套件隔离 `DSH_CODEWIKI_JOBS_FILE` 时不会把 fixture 路径污染进真实宿主的清单。`readJsonFile` 是容错 JSON 读取工具（异常返回 `null`）。
+
+## 4. 工具层：命令控制器
+
+插件向宿主 `tools` 服务注册四个工具，均检查 `enabled` 开关，且 `cwd` 经 `normalizeCwd` 把 Windows/Git-Bash 的 `/e/...` 归一为 `E:/...`。
+
+### 4.1 `cw` —— Rust CLI 薄封装
+
+允许子命令集合 `CW_SUBCOMMANDS = ['init', 'status', 'index', 'meta', 'path', 'projects', 'setup', 'uninstall']`。`resolveBinary` 顺序为：`binaryPath` → PATH 中的 `cw`（`where` / `which`）→ 插件自带 `bin/cw(.exe)` → `'cw'`。`runCw` 以 120s 超时启动子进程，并注册 `onAbort` 监听 `signal` 以 `SIGKILL` 终止；返回 `{ exitCode, stdout, stderr, timedOut }`。`parseStatus` 把输出归为 `missing` / `uncompiled` / `clean` / `stale` 四态，并从变更清单中摘除 `.codewiki/` 产物（编译基线落在产物提交之前，`git diff` 必然包含整批 `.codewiki/`，不过滤会导致面板永远显示「有变更」）。
+
+### 4.2 `codewiki_generate` 与 `codewiki_update`
+
+`codewiki_generate` 是提交制工具：判态与提交后立即返回，编译由后台服务推进；`codewiki_update` 是固定 `scope=auto` 的快捷入口，复用 `generateDef.execute` 并改写引导文案与错误前缀。执行顺序如下：
+
+```mermaid
+flowchart TB
+  START["execute cwd scope unexclude"] --> EXCL{"命中 excludePaths?"}
+  EXCL -->|是且 unexclude 非 true| NEUTRAL["返回 state=excluded<br/>中性终态不转述"]
+  EXCL -->|是且 unexclude=true| UNEX["unexcludeQuestion 卡片"]
+  UNEX -->|用户确认移除| REMOVE["configEditor 移除排除项"]
+  UNEX -->|跳过或保持| KEEP["排除清单不变并返回"]
+  EXCL -->|否| WT{"detectLinkedWorktree?"}
+  REMOVE --> WT
+  WT -->|是| WTRET["拒绝或 auto 静默跳过"]
+  WT -->|否| SRC{"hasCompilableSources?"}
+  SRC -->|否| EMPTY["拒绝或 auto 静默跳过"]
+  SRC -->|是| ACTIVE{"svc.findActive cwd?"}
+  ACTIVE -->|是| EXIST["返回已有活动任务"]
+  ACTIVE -->|否| STATUS["runCw status + parseStatus + wikiPathFor"]
+  STATUS --> FIRST{"missing/uncompiled 且未确认?"}
+  FIRST -->|是| CARD["firstCompileQuestion 卡片"]
+  CARD -->|确认| FULL0["effectiveScope=full"]
+  CARD -->|不编译| ADDEX["写入排除清单并返回"]
+  CARD -->|不可用或跳过| NOPE["不提交并给出替代路径"]
+  FIRST -->|否| NATIVE{"nativeChannelFor 支持<br/>且非 full?"}
+  FULL0 --> NATIVE
+  NATIVE -->|是| IDLE{"idleNativeReason 判空?"}
+  IDLE -->|有变化| SUBN["submit kind=stale<br/>决议权在 runNativeJob"]
+  IDLE -->|无变化| SKIP["跳过本轮不提交任务"]
+  NATIVE -->|否| CLEAN{"clean 且非 full?"}
+  CLEAN -->|是| UPTODATE["报告 Wiki is up to date"]
+  CLEAN -->|否| STALE{"stale 且有过期文章?"}
+  STALE -->|是| RUNSTALE["collectChangeSet + attributeChanges<br/>提交 stale 或拒绝推进基线"]
+  STALE -->|否| FULL["cw init 如需 + submit kind=full"]
+```
+
+关键闸门与交互：
+
+- **排除清单**：`excludePaths` 以换行/分号/逗号分隔绝对路径，`excludedItem` / `isExcluded` / `matchingExcludeItems` / `addExcludeItem` / `removeExcludeItems` 统一处理父目录与精确项覆盖关系；取消排除一次移除所有覆盖该 `cwd` 的条目。工具改动经 `createDialogHelpers.editExcludePaths` 走宿主 `configEditor`，与面板表单共用同一配置键并 volatile 热生效。
+- **首次编译确认**：`firstCompileQuestion` 弹出 DSH 原生卡片（「确认」/「不编译（加入排除项）」）；`scope=full` 也不能绕过卡片，放行只认卡片确认、`args.confirmed`（面板按钮，schema 不暴露）或自动调度的显式标记。自动调度对「无任务历史 + 无 wiki」的仓库只登记 `pendingConfirm`，不代用户决定。
+- **worktree 与空壳闸门**：`detectLinkedWorktree` 比较 `git rev-parse --git-dir` 与 `--git-common-dir` 识别 linked worktree（缓存 60s）；`hasCompilableSources` 经 `scanRepoFiles`（黑名单目录、二进制后缀、单文件 256KB、最多 2000 文件）判定是否有源码，有结果缓存 10 分钟、空结果缓存 60 秒（`DSH_CODEWIKI_SOURCE_PROBE_EMPTY_TTL_MS`）。`isDeadCompileTarget` / `isDeadCompileTargetAsync` 合并两者，用于启动清理与面板过滤，但目录已不存在时保留历史任务。
+- **原生增量接管**：`nativeChannelFor` 允许 `full`/`stale`/`auto`，决议权在 `runNativeJob`；`idleNativeReason` 乐观判空（基线、四路变更、受管状态必备文档与图文件、消费范围均齐备才跳过），避免 AutoScan 每小时提交空转任务。
+
+### 4.3 `codewiki_progress` 与 `progressView`
+
+`progressView(job)` 基于 `job.taskList` 中 `state === 'done'` 的占比计算 `progress`（无任务时为 `null`），其余字段直接来自 `jobSummary`。工具只读调用 `svc.list()`，支持 `cwd` 或 `jobId` 过滤，立即返回不阻塞，渲染出 stage、百分比、篇数、引擎阶段/日志路径、自动提交结果与错误。
+
+## 5. 任务机：`createJobService`
+
+编译只有原生引擎一条通道。`createJobService(config)` 返回 `{ submit, cancel, list, listActiveCwds, findSummary, findActive, start, stop, tick }`，内部以 `TICK_MS`（默认 10000ms，`DSH_CODEWIKI_TICK_MS`）节拍推进，并用 `JOBS_FILE`（`DSH_CODEWIKI_JOBS_FILE`，默认 `os.tmpdir()/dsh-codewiki-jobs.json`）持久化最多 `MAX_JOBS_KEPT = 30` 条任务。
+
+### 5.1 状态与终态语义
+
+- 进度阶段：`queued` → `articles`；面板粗粒度阶段由 `NATIVE_STAGE_TO_PANEL` 映射：`env`/`graph`/`cluster` → `prepare`，`articles` → `articles`，`proofread`/`validate` → `validate`，`index`/`baseline` → `index`，`commit` → `commit`。引擎真实九段另存 `job.nativeStage`，八段耗时另存 `job.nativeStageTimings`。
+- 终态：`done` 表示完整成功；`partial` 表示写成部分文章但存在未消化变化或质量阻塞（**不推进基线**）；`failed` 表示无可交付成果；`cancelled` 表示已取消且基线绝不前移。
+- `jobSummary` 为面板与 `codewiki_progress` 的共用投影：`panel: true` 时终态任务省略 `taskList`、`blockers` 截断至 3 条，`nativeResult` 经 `nativeResultBrief` 裁剪为 `outcome`/`stage`/`gate.outcome`/`apply.outcome`，`nativeLogs` 保留最近 40 条经 `nativeLogBrief` 裁剪的事件，避免 2s 轮询推送十几倍冗余数据。`tps` 由 `tpsSamples` 聚合得到。
+
+### 5.2 原生执行器启停、收割与取消
 
 ```mermaid
 sequenceDiagram
-  participant H as Cordis宿主
-  participant I as index.apply
-  participant J as JobService
-  participant T as tools
-  participant W as webServer
-  H->>I: apply(ctx, config)
-  I->>I: warnRetiredConfigKeys 与 liveConfig 准备
-  I->>H: inject llm, workspaceRegistry, tools, agents
-  I->>J: createJobService, start, effect stop
-  I->>T: register cw, generate, update, progress
-  I->>W: register /api/codewiki 端点
-  I->>H: installSearchTools, installUpdateReminder
+  participant M as 模型或面板
+  participant S as JobService
+  participant J as jobs.json / jobsStore
+  participant R as runNativeJob 裁决链
+  participant P as 面板轮询 /api/codewiki/jobs
+
+  M->>S: submit kind cwd scope language
+  S->>J: 先写 submitting 占位并校验模型通道
+  S->>S: setStage articles 或 queued
+  M-->>M: 立即返回 jobId
+  loop 每 TICK_MS 或 submit 后立即 tick
+    S->>J: acquireTickLock + mergeFromDisk + heartbeat
+    S->>S: syncCancelFlags 与项目闸门 activeIds
+    S->>R: startNativeRun 经 nativeEnginePlan 构造 env
+    R-->>S: onProgress 阶段/百分比/篇数
+    S->>S: nativeStageTimings 累加 + recordNativeLog
+    R-->>S: EngineResult 含 gate/apply/commit/usage
+    S->>S: tickNative 收割 usage/articles/blockers/autoCommit
+    S->>S: saveRecord 写仓库外更新记录 + finishJob
+    S->>J: flush 落盘终态并释放 tick 锁
+  end
+  P->>S: GET /api/codewiki/jobs
+  S-->>P: jobSummary panel true
 ```
 
-### 3.1 工具注册隔离
+- `startNativeRun` 将引擎原始产物 `docsDir`、TechDocs `techdocsDir`、原始树留档根 `nativeRawTreeDir()`、更新记录目录 `nativeRecordDir()` 全部放在仓库外临时目录，避免 `.codewiki/` 被提前建出导致落地器误判 `wiki-missing`，也避免污染 git 状态；`finally` 清理 `docsDir` 与 `techdocsDir` 但保留留档树。`deps.applyDeps.runCw` 与 `commit` 复用主实现，且落地事务**故意不接 `ac.signal`**：取消只终止引擎进程树，已启动的 apply 事务照常跑完，`tickNative` 按真实结果收割，杜绝把「已落盘、已提交」改写成「产物未落地」。
+- `deps.chat` 使用与写作相同的编译模型通过 `llmChat` 做语义校对；`nativeEnginePlan` 只把 `bridge.placeholderKey` 放入 `CODEWIKI_API_KEY`，真实凭证不进入子进程环境或日志，并设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`、`CODEWIKI_NO_KEYRING=1`。
+- `cancel(jobId)` 仅置 `cancelRequested` 并立即落盘；`tickBody` 在跨实例同步取消标记后分情况处理：结果已就绪或执行器已结束则按真实结果收割，执行器仍在跑则 `AbortController.abort()` 并等待收割，否则直接置 `cancelled` 终态。
 
-工具注册被逐项包裹在 `try/catch` 中。宿主 `tools.register(definition)` 可能因为 JSON Schema 不受支持而抛错；此时只丢弃当前工具并记录 `console.error`，不让 `apply` 回调失败。否则 Cordis 会把 fiber 标成 `FAILED`，并回滚已经注册的全部工具。
+### 5.3 多实例安全、持久化与 `stop`
 
-### 3.2 自动更新调度
+- 启动即从磁盘种子 `rememberRepo`，清理 Temp 沙箱终态任务与 `isDeadCompileTarget` 命中的噪音任务，并从已知仓库清单摘除空壳/worktree。
+- `mergeFromDisk` + `dirtyIds` + `dirty` 实现「只写变更过的任务」与「本实例内存现场不被磁盘旧快照反向覆盖」；`heartbeat` 与 `lastSeenAt` 判定归属存活，`planForeignJob` / `adoptOrphan` 接管停更孤儿或作废无执行状态的排队项，`planNativeReplay` + `snapshotNativeRun` 按非敏感执行快照重跑并尽量复用已落盘叶子断点。
+- `acquireTickLock` / `releaseTickLock` 通过 `${file}.lock` 与 `instanceTag` 保证同一时刻只有一个实例推进 tick，释放时校验 token 归属。任务现场损坏时 `loadJobs` fail-closed 抛错，拒绝把损坏现场当成空任务以避免重复编译。
+- `occupancyHeld` 防止停更任务长期占住项目闸门；`serialProjects`（`parallelLimit = 1`）或 `parallelProjects` 决定 `activeIds` 上限，其余任务保持 `queued` 并注入 `queueAhead` 排队可见性。
+- `stop()` 置 `stopped = true` 并清除定时器，tick 入口与 `flush` 同时让路，防止停机过程中的在途 tick 用旧内存现场把其他实例已推进到终态的任务「复活」；cordis 生命周期通过 `ctx.effect(() => () => service.stop())` 挂载清理器。
 
-`apply` 内部启动 `autoScan` 定时器，默认 60 秒，可由 `DSH_CODEWIKI_AUTO_SCAN_MS` 覆盖。只有 `autoUpdate` 开启时才扫描。
+## 6. 产物自动提交与系统提示
 
-扫描流程：
+`autoCommitWiki(cwd, { jobId })` 把「等待编译完成 → 提交 `.codewiki/`」完全收归插件：仅操作 `WIKI_PATHS = ['.codewiki', 'CodeWiki.md']` 固定 pathspec，先用 `withQuotepathOff` 关闭 `core.quotepath` 保证中文页名可读，再检查 git 仓库、HEAD、merge/rebase/cherry-pick 进行中、未解决冲突、`.gitignore` 忽略与 `user.name`/`user.email`；正常路径在主题分支 `codewiki/wiki-<jobId>` 上 `git commit --no-verify` 后 `--no-ff` 合并回原分支并 `-d` 删除主题分支，detached HEAD 或建分支失败降级 `mode: 'direct'` 直接提交，合并失败立即 `merge --abort` 并保留主题分支。
 
-- 合并 `loadKnownRepos()` 与任务历史中的 `cwd`。
-- 按 `workspaceOnly` 过滤，只处理已添加到 DSH 的工作区及子目录。
-- 跳过排除清单、worktree 目录和无可编译源码的空壳目录。
-- 对“没有任务历史且 `cw status` 为 `missing` 或 `uncompiled`”的仓库，只登记到 `schedState.pendingConfirm`，不自动替用户决定首次编译。
-- 其余仓库以 `scope=auto`、`auto=true`、`confirmed=true` 提交，结果是 `submitted`、`busy`、`noop` 三类计数分别累加。
+`autoCommitState(job)` 把 `committed` / `no-changes` / `pending` 统一为单一判据，保证提示与系统提示不会重复提醒；`commitHintText(cwd, jobs)` 以 60s 缓存比较最近成功编译完成时间与 `WIKI_PATHS` 最后提交时间，仅在自动提交失败时注入一次性「产物待提交」提醒。
 
-### 3.3 系统提示注入：已编译 Wiki 优先
+`installUpdateReminder(ctx, config)` 为每个 agent 注入两段 `systemPrompt.section`：
 
-`installUpdateReminder(ctx, config)` 通过 `ctx.inject(['systemPrompt'])` 拿到宿主的 `systemPrompt` 服务，并为每个 agent（存量代理经 `ctx.inject(['agents'])` 取得，新会话经 `agent/created` 事件）注入两条 `sp.section(...)`：
+1. `codewiki:compiled-wiki-first`（位于 persona 之后、其他指导之前）：`hasCompiledWiki(cwd)` 为真时要求优先使用 `codewiki_search` / `codewiki_read`。
+2. `codewiki:update-reminder`（位于 `TOOL_REPORT` 之后）：会话仓库根存在 `CodeWiki.md` 时注入 `reminderText`（收尾必须调用 `codewiki_generate`、不要手改 `.codewiki/`、不要等待轮询、自动提交成功则无需跑 git）并追加 `commitHintText`。
 
-- `codewiki:compiled-wiki-first`：本次新增。排在 persona 之后、其它指导之前，`order` 取 `sp.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX') + 1`（该值不可用时按 `0 + 1`）。其 `text()` 在 `updateReminder` 或 `searchEnabled` 任一为 `false` 时返回空；否则从 `agent.session.header.cwd` 取工作区，用 `hasCompiledWiki(cwd)` 判断 `.codewiki/` 下是否已有文章，只有存在时才注入提示。提示内容要求模型检索或理解代码时先使用 `codewiki_search` / `codewiki_read`：在已编译 Wiki 的仓库里，`codewiki_search` 默认同时检索代码与 Wiki，并在融合结果中把 Wiki 命中排在前面（显式 `corpus` 为 `code` 时只搜源码），仅当需要精确原码或该工具覆盖不到时才回退原生 `grep` / `read`。
-- `codewiki:update-reminder`：沿用原有维护提醒，`order` 为 `sp.getSectionOrder('TOOL_REPORT') + 1`（缺省 `2900 + 1`），仅在 `updateReminder` 非 `false` 且会话仓库根目录存在 `CodeWiki.md` 时注入。
+## 7. 本机面板后端：`installWebServer`
 
-两条 section 都通过 `hasCompiledWiki` / `CodeWiki.md` 的存在性判定按需出现，在无编译 Wiki、无搜索能力或用户关闭提醒时静默不注入，不改变工具的注册与执行逻辑。
+通过 `ctx.inject(['webServer'])` 注册六个路由，全部显式 `auth: 'anonymous'` 并叠加 `guard` 仅允许 `127.0.0.1` / `::1` / `::ffff:127.0.0.1` 回环访问（非回环写 403）；同时 `ctx.inject(['workspaceRegistry'])` 支持 `workspaceOnly` 过滤。
 
-## 4. 核心组件速查
-
-| 组件 | 类型 | 作用 |
+| 端点 | 方法 | 说明 |
 | --- | --- | --- |
-| `apply(ctx, config)` | 插件入口 | 装配配置、服务、任务队列、工具、Web 路由、搜索工具与提醒 |
-| `cancel(jobId)` | 任务服务方法 | 合并磁盘现场后设置 `cancelRequested`，写入 note 并落盘；终态任务返回 `false` |
-| `jobSummary(job)` | 汇总函数 | 把内部 job 转换成面板与工具共用的只读摘要，包含原生通道字段与裁剪后的结果 |
-| `list()` | 任务服务方法 | 先从磁盘合并现场，再对每个 job 调用 `jobSummary` |
-| `onAbort` | `runCw` 内的回调 | 收到 `AbortSignal` 时对 `cw` 子进程发送 `SIGKILL` |
-| `progressView(job)` | 进度视图 | 基于 `job.taskList` 中 `state=done` 的比例计算 `progress` |
-| `readJsonFile(p)` | 文件助手 | 同步读取并解析 JSON，读取或解析失败返回 `null` |
-| `reposFileFor(jobsFile, explicit = null)` | 路径助手 | 从 jobs 文件路径推导 repos 文件路径，显式传入时直接返回显式值 |
-| `stop()` | 任务服务方法 | 停止 tick 定时器并禁用后续 flush，避免插件重载时的旧现场回写 |
-| `workspaceOf(exec)` | 工作区解析 | 从 `exec.agent.session` 或 `workingDirectory` 解析当前工作区，缺失时抛出 `WORKSPACE_UNAVAILABLE` |
-
-## 5. 任务服务与状态机
-
-`createJobService(config)` 是 `index.js` 的核心。它返回 `{ submit, cancel, list, findActive, start, stop }`，内部维护内存 `jobs`、磁盘现场合并、项目闸门、原生长任务和日志。
-
-### 5.1 任务现场治理
-
-- 实例身份：每个服务实例生成 `instanceId`，tick 只推进本实例拥有的任务；无 owner 的历史任务可被接管。
-- 磁盘合并：`mergeFromDisk()` 使用 `store.loadForIdempotency()`，现场不可读时直接抛错并停止推进，避免重复执行。
-- 脏标记：`dirty` 与 `dirtyIds` 确保只有本实例真正改动过的 job 能在 flush 时覆盖磁盘快照。
-- 幽灵任务回收：磁盘上已不存在、owner 不是本实例、本实例也未修改的任务会被清掉，避免它们永久占用项目闸门。
-- 启动清理：清理系统临时目录中的终态任务、worktree 目录任务和无可编译源码的空壳目录任务；目录不存在时不误删历史。
-- 取消同步：`syncCancelFlags()` 每轮从磁盘拾取跨实例取消标记。
-- 停止语义：`stop()` 设置 `stopped` 并清除定时器；正在飞行中的 tick 也不能再 flush，避免旧实例把终态任务“复活”。
-
-### 5.2 状态流转
-
-```mermaid
-stateDiagram-v2
-  state "提交中" as Submitting
-  state "文章中" as Articles
-  state "排队中" as Queued
-  state "校验中" as Validate
-  state "索引中" as Index
-  state "提交产物" as Commit
-  state "完成" as Done
-  state "部分完成" as Partial
-  state "失败" as Failed
-  state "已取消" as Cancelled
-
-  [*] --> Submitting
-  Submitting --> Articles: 模型与凭证校验通过
-  Submitting --> Failed: 校验失败
-  Articles --> Queued: 项目闸门已满
-  Queued --> Articles: 轮到该项目
-  Articles --> Validate: 引擎进度映射
-  Validate --> Index: 质量门收尾
-  Index --> Commit: 落地阶段
-  Commit --> Done: done 且无 blockers
-  Commit --> Partial: 部分成果或 blockers
-  Articles --> Cancelled: 用户取消且未进入落地事务
-  Validate --> Failed: 引擎或契约失败
-  Done --> [*]
-  Partial --> [*]
-  Failed --> [*]
-  Cancelled --> [*]
-```
-
-面板看到的是粗粒度 `stage`；原生引擎真实阶段保存在 `job.nativeStage`，耗时保存在 `job.nativeStageTimings`。二者映射如下：
-
-| 引擎阶段 | 面板阶段 | 说明 |
-| --- | --- | --- |
-| `env` | `prepare` | 探测原生引擎环境 |
-| `graph` | `prepare` | 解析代码图 |
-| `cluster` | `prepare` | 聚类模块 |
-| `articles` | `articles` | 写文章 |
-| `proofread` | `validate` | 语义校对与失效链接修复 |
-| `validate` | `validate` | 质量门校验 |
-| `index` | `index` | 索引构建 |
-| `baseline` | `index` | 基线与增量状态处理 |
-| `commit` | `commit` | 自动提交产物 |
-
-### 5.3 终态语义
-
-- `done`：完整成功。计划内文章全部写好，变更全部有归属，质量门无阻塞。
-- `partial`：有可交付成果，但存在未消化变化、失败文章、质量降级或超时后已写文章；不推进基线。
-- `failed`：没有可交付成果。
-- `cancelled`：终态但不是成功；`canAdvanceBaseline` 恒为 `false`。
-
-`finishJob()` 只处理 `done`、`partial`、`failed`；原生取消由 `tickNative()` 单独落 `cancelled`，避免把取消误写成 `done`。
-
-## 6. 原生编译数据流
+| `/api/codewiki/jobs` | GET | `service.list({ panel: true })`，按工作区与非终态规则过滤、`cachedOnly` 编译对象过滤，并给 `queued` 任务注入 `queueAhead` / `queueAheadCount` |
+| `/api/codewiki/repos` | GET | 仓库总览：签名失效 + SWR 30s 缓存 + 单飞刷新 + 启动 800ms 预热；`computeReposSig` 含工作区、已知仓库、活动任务与 `excludeVersion`；`buildReposSnapshot` 用 `mapLimit(..., 8)`（内含 `worker`）并发执行异步空壳检测与 `cw status`（8s），给出 `state`、`articleCount`、`lastJob`（`pickOverviewJob` 活动优先其次最新）、`excluded`、`needsConfirm` 与调度统计 |
+| `/api/codewiki/logs` | GET | `?jobId=&limit=`，读取仓库外 NDJSON 全量日志（`readLogTail` / `logStats`） |
+| `/api/codewiki/models` | GET | `listModelCatalog(llm)`，返回宿主已注册 provider/model，30s 缓存；单 provider 探测失败仅附 `error` 不影响其他 |
+| `/api/codewiki/model-efforts` | GET | `?provider=&model=`，`resolveModelEfforts` 拉取 `reasoning.efforts`、`defaultEffort`、`context`，60s 缓存 |
+| `/api/codewiki/control` | POST | `cancel`（`service.cancel`）、`refresh`（清总览缓存）、`compile`（带 `confirmed: true` 调 `generateDef.execute`）、`confirm`（从 `pendingConfirm` 摘除并提交）；请求体上限 1MB |
 
 ```mermaid
 sequenceDiagram
-  participant U as 用户或模型
-  participant G as codewiki_generate
-  participant S as cw status
-  participant Q as JobService
-  participant N as runNativeJob
-  participant E as Python引擎
-  participant GATE as 质量门与落地器
-  participant P as 面板
+  participant UI as client.js 面板
+  participant HTTP as installWebServer 路由
+  participant SVC as JobService
+  participant FS as reposCache / NDJSON / jobs.json
+  participant CW as cw status
 
-  U->>G: 提交 cwd 与 scope
-  G->>S: runCw status
-  S-->>G: missing, uncompiled, clean 或 stale
-  G->>Q: submit 任务
-  Q-->>G: jobId 与 stage
-  Q->>N: tickNative 启动长任务
-  N->>E: 写请求行并启动进程树
-  E-->>N: progress 帧与 result 帧
-  N-->>Q: onProgress 更新阶段和计数
-  N->>GATE: gateNativeOutput 与 apply-plan
-  GATE-->>N: gate, apply, artifacts 与 usage
-  N-->>Q: nativeResults 落地
-  Q->>P: jobSummary 暴露结果
+  UI->>HTTP: GET /api/codewiki/repos
+  alt 缓存命中且未过期
+    HTTP-->>UI: reposCache + 实时 scheduler / needsConfirm
+  else 首次无缓存
+    HTTP->>FS: computeReposSig + buildReposSnapshot mapLimit 8
+    HTTP->>CW: 并发 cw status
+    HTTP->>FS: 写 reposCache
+    HTTP-->>UI: 真实数据
+  else 有旧缓存
+    HTTP-->>UI: 旧数据 stale=true
+    HTTP->>FS: 后台单飞 refreshRepos
+    UI->>HTTP: 800ms 后补拉
+  end
+  UI->>HTTP: POST /api/codewiki/control compile 或 confirm
+  HTTP->>SVC: compile confirmed true
+  SVC-->>HTTP: jobId / stage
+  HTTP-->>UI: ok true 并清 reposCache
+  UI->>HTTP: GET /api/codewiki/jobs（2s 轮询）
+  HTTP->>SVC: list panel true
+  SVC-->>UI: jobSummary 列表
 ```
 
-关键约束：
+## 8. 宿主集成与自动调度
 
-- 原生任务是一次长任务，`tick` 只负责启动、等待结果和收割，不能把完整执行塞进单个 10 秒节拍。
-- 引擎原始产物目录放在系统临时目录，不放在 `.codewiki/temp/native-docs`，避免落地器误判 `.codewiki` 已存在但缺 `_meta.yaml`。
-- `AbortController` 只用于终止引擎进程树；落地事务 `runCw`、`commit` 不接 `ac.signal`，防止取消把已经落盘的文章和基线一起回滚。
-- 结果宽限、静默检测、超时与取消都由 `lib/engine/client.js` 的协议读取器裁决；有已写文章时超时或静默走 `partial`，无产物时走 `failed`。
-- 进度帧消费者异常不被吞掉，防止契约阶段错误被误判成“某一帧丢了但任务成功”。
-- 引擎原始树留档写入 `rawTreeRoot`，消费后的临时 `docsDir` 与技术文档临时目录在 finally 中清理；留档不清，便于事后复盘。
+### 8.1 `apply` 生命周期
 
-引擎协议与运行时细节见 [root_2.md](root-2.md) 和 [root_4.md](root-4.md)；质量门见 [root_5.md](root-5.md)；落地与基线处理见 [root.md](root.md)。
+```mermaid
+flowchart TB
+  A["apply ctx config"] --> B["warnRetiredConfigKeys"]
+  B --> C["ctx.inject llm 与 workspaceRegistry"]
+  C --> D["createDialogHelpers + createJobService + service.start"]
+  D --> E["ctx.effect 注册 service.stop"]
+  E --> F["生成 cw / generate / update / progress 四个 tool 定义"]
+  F --> G["ctx.inject tools 逐个 register<br/>单工具 schema 失败只丢该工具"]
+  G --> H["installWebServer 六个本机路由"]
+  H --> I["installSearchTools 动态导入检索模块"]
+  I --> J["installUpdateReminder 注入系统提示段"]
+  J --> K["60s autoScan 定时器 + effect 清理"]
+```
 
-## 7. 工具与 Web 接口
+`installSearchTools(ctx, config)` 在 `searchEnabled` 开启时动态导入 `./lib/search/tools.js` 与 `./lib/search/signals.js`，通过 `ctx.inject(['workingDirectory'])` 与会话 `header.cwd` 实现 `workspaceOf(exec)`，为每个 agent 注册 `runtime.search` 与 `runtime.read`，监听 `fs/observed` 记录上下文信号，并在 `ctx.effect` 释放索引、运行时与工具注册。`createDialogHelpers` 注入 `userQuestions` 与 `configEditor`，`askUser` 发出 `firstCompileQuestion` / `unexcludeQuestion` 卡片，`onExcludeChanged` 递增 `excludeVersion` 令总览缓存立即失效。
 
-### 7.1 注册的工具
+### 8.2 自动更新调度器 `autoScan`
 
-| 工具 | 作用 | 关键行为 |
+以 `DSH_CODEWIKI_AUTO_SCAN_MS`（默认 60000ms）心跳检查 `autoUpdate` 与 `autoUpdateMin`（最小 5 分钟），合并 `loadKnownRepos()` 与 `service.list()` 的 `cwd`，并遵守 `workspaceFilterPaths(schedWorkspaceRegistry, config)`、`excludedItem`、`isWorktreeCwd` 与 `hasCompilableSources`：
+
+```mermaid
+flowchart TB
+  T["60s 心跳 autoScan"] --> G{"autoUpdate 且无扫描中<br/>且距上次超过 autoUpdateMin?"}
+  G -->|否| END["返回"]
+  G -->|是| REPOS["合并 knownRepos 与 job 历史 cwd"]
+  REPOS --> EACH["逐仓库遍历"]
+  EACH --> WS{"workspaceOnly 命中?"}
+  WS -->|否| SKIP["lastScanSkipped++"]
+  WS -->|是| EX{"在 excludePaths?"}
+  EX -->|是| CLR["摘除 pendingConfirm"]
+  EX -->|否| DEAD{"worktree 或空壳?"}
+  DEAD -->|是| IGN["静默跳过"]
+  DEAD -->|否| HIST{"有编译任务历史?"}
+  HIST -->|否| ST["cw status 判态"]
+  ST -->|missing/uncompiled| PEND["登记 pendingConfirm<br/>等待用户确认"]
+  ST -->|判态失败| ERR["记 lastError 下一轮重试"]
+  ST -->|其它| SUB
+  HIST -->|是| SUB["generateDef.execute<br/>scope=auto auto=true confirmed=true"]
+  SUB -->|submitted| CNT1["lastScanSubmitted++"]
+  SUB -->|jobId 幂等命中| CNT2["lastScanBusy++"]
+  SUB -->|无变更| CNT3["lastScanNoop++"]
+```
+
+`pendingConfirm` 仅存在内存：无任务历史且无 wiki 的仓库等用户在面板点「确认编译」或 `POST /api/codewiki/control {action:"confirm"}`；用户点排除后 `onExcludeChanged` 摘除该条目。自动调度不会替用户做首次建 wiki 的决定。
+
+## 9. 关键设计约束与故障边界
+
+| 约束 | 实现位置 | 目的 |
 | --- | --- | --- |
-| `cw` | 直接运行 CodeWiki CLI 的只读维护子命令 | 允许 `status`、`init`、`index`、`meta update`、`path`、`projects`；写文章必须走 `codewiki_generate` |
-| `codewiki_generate` | 编译或刷新指定仓库 | 支持 `scope=auto/full/stale`；首次编译需用户确认；返回立即提交后的 `jobId` 与 `stage` |
-| `codewiki_update` | 固定 `scope=auto` 的日常维护入口 | 转发到 `codewiki_generate.execute({ ...args, scope: 'auto' })`，并改写错误信息前缀 |
-| `codewiki_progress` | 查询任务进度 | 只读、立即返回；可按 `cwd` 或 `jobId` 过滤；与面板同源 |
+| 原生通道唯一且显式 | `nativeChannelFor`、`tickBody` | 开关关闭或 scope 不支持时直接 fail，绝不中途静默切回旧实现冒充成功 |
+| 模型通道唯一 | `submit`、`llmChat` | 只走宿主 `llm` 服务已注册的 provider/model；凭证不进插件配置与子进程环境 |
+| 独占模型选择权归调用方 | `nativeEnginePlan` | `CODEWIKI_MAIN_MODEL` 必须由 `submit` 显式传入 `c.batchModel`，不依赖 `bridge.model` |
+| `workspaceOnly` 语义一致 | `workspaceFilterPaths` | 面板、总览与自动调度共用同一过滤清单；注册表异常降级不过滤，全部解析失败则返回空清单暂停自动编译 |
+| 归一化路径身份 | `normPathKey` | 仅在 win32 折叠大小写；POSIX 上保持大小写敏感，避免 `/home/u/Foo` 与 `/home/u/foo` 混淆 |
+| jobs 现场 fail-closed | `loadJobs`、`createJobsStore` | 损坏文件时隔离并拒绝提交，防止幂等判定失效导致重复编译 |
+| 取消不吞产物 | `tickNative`、`tickBody` | 落地事务不接取消信号，终态以真实 EngineResult 为准；半成品绝不前移基线 |
 
-`cw` 与 `codewiki_generate` 都会先检查 `enabled`、`cwd` 存在性，以及 worktree 和空壳目录闸门。`resolveBinary(cfg)` 的查找顺序是：显式 `binaryPath`、PATH 中的 `cw`、插件自带 `bin/cw.exe` 或 `bin/cw`，最后是裸 `cw`。
+## 10. 与其他模块的关联
 
-### 7.2 首次编译与排除清单
-
-- 仓库状态为 `missing` 或 `uncompiled` 时，模型调用工具不会直接建 wiki；必须弹原生确认卡片，用户选择“确认”后继续，选择“不编译（加入排除项）”后写入排除清单。
-- `scope=full` 不绕过确认卡片；只有面板按钮的 `confirmed` 或用户卡片选择能放行。
-- `unexclude=true` 只是请求，仍要弹卡片确认“取消排除并编译 / 仅取消排除 / 保持排除”。
-- 排除清单通过宿主 `configEditor` 持久化，工具路径与面板设置页共用同一配置项；变更后 `schedState.excludeVersion` 递增，使仓库总览缓存立即失效。
-
-### 7.3 Web 路由
-
-所有路由显式声明 `auth: 'anonymous'`，因为面板使用自身注册的裸 HTTP 路由与浏览器 `fetch`；访问边界由 `guard()` 负责，非回环请求返回 `403 loopback only`。
-
-| 端点 | 方法 | 用途 |
-| --- | --- | --- |
-| `/api/codewiki/jobs` | GET | 返回任务摘要，按工作区过滤、隐藏无效编译对象、补充排队可见性 |
-| `/api/codewiki/repos` | GET | 返回仓库总览、`cw status`、文章数、排除状态与调度器统计；30 秒缓存 |
-| `/api/codewiki/logs` | GET | 按 `jobId` 读取仓库外完整 NDJSON 日志尾部 |
-| `/api/codewiki/models` | GET | 从宿主 LLM 服务读取 provider 与模型目录；30 秒缓存 |
-| `/api/codewiki/model-efforts` | GET | 读取指定 provider/model 的思考档位；60 秒缓存 |
-| `/api/codewiki/control` | POST | 支持 `cancel`、`refresh`、`compile`、`confirm` |
-
-`confirm` 与 `compile` 都会清掉仓库总览缓存，并调用带 `confirmed: true` 的面板编译入口。待确认列表与 `needsConfirm` 不进 30 秒缓存，确保用户点确认后 2 秒轮询即可看到状态变化。
-
-## 8. 配置模型
-
-`liveConfig(config)` 是运行时配置的唯一归一化入口。它把 Cordis 传入的原始配置转换成稳定的字段和默认值，后续工具、调度器、引擎通道与 Web 端点都读它。
-
-| 配置项 | 默认或约束 | 含义 |
-| --- | --- | --- |
-| `enabled` | `true` | 插件总开关 |
-| `binaryPath` | 空 | `cw` 可执行文件路径，留空走 PATH 探测与内置副本 |
-| `batchProvider` / `batchModel` | 见配置 schema | 编译模型；必须来自宿主模型设置，插件不保存密钥 |
-| `batchReasoningEffort` | 空 | 默认思考档位；非法档位在提交时阻断 |
-| `effortByStage` | 空对象 | 按引擎阶段覆盖思考档位 |
-| `maxConcurrency` | 默认档，硬上限 `CONCURRENCY_HARD_CAP` | LLM 请求并发上限 |
-| `moduleConcurrency` | `0` | 原生模块生成并行度，`0` 表示跟随默认 |
-| `requestLimit` | 默认档，硬上限 `1000` | 单模块写作请求上限 |
-| `emptyStreakLimit` | `3` | 连续空产出熔断阈值，`0` 关闭 |
-| `historyCompactionKeep` | `3` | 历史压缩保留次数，`-1` 关闭 |
-| `serialProjects` | `true` | 单项目串行；关闭后按 `parallelProjects` 并行 |
-| `parallelLimit` | 串行时 `1`，否则按 `parallelProjects` | 项目闸门并发上限 |
-| `articleLanguage` | `中文` | 文章语言 |
-| `excludePaths` | 空字符串 | 排除仓库清单 |
-| `autoUpdate` | `false` | 自动更新扫描开关 |
-| `autoUpdateMin` | 最小 `5`，默认 `30` | 自动扫描最小间隔，单位分钟 |
-| `autoCommit` | `true` | 编译完成后自动提交 wiki 产物 |
-| `workspaceOnly` | `true` | 只处理已加入 DSH 工作区的仓库 |
-| `nativeEngine` | `true` | 是否启用原生 FSoft 引擎通道 |
-| `nativeEnginePython` | 空 | venv 解释器；留空依次尝试 `DSH_CODEWIKI_PYTHON`、`python` |
-| `nativeEngineEntry` | 空 | 引擎入口脚本；留空使用默认入口 |
-| `nativeEngineTimeoutMs` | `0` | 单次引擎调用上限，`0` 表示使用引擎默认 |
-| `searchEnabled` / `semanticEnabled` | `false` | 搜索与语义能力开关；`searchEnabled` 为 `false` 时不注入「已编译 Wiki 优先」提示 |
-| `updateReminder` | `true` | 会话系统提示注入开关：为 `false` 时不注入维护提醒，也不注入「已编译 Wiki 优先」提示 |
-| `searchIndexWaitMs` | `5000` | 搜索索引等待上限 |
-| `techdocs` | `false` | 是否导出 Backstage TechDocs 站点 |
-| `updateRung` / `updateTau*` | 空 | 增量档位与阈值，留空使用上游默认 |
-
-配置说明与 bundle 覆盖规则见 [cordis.patch.yml.md](cordis-patch-yml.md)。原生环境安装必须按 [tools/fsoft-engine/setup-env.sh](../repo/tools/fsoft-engine/setup-env.sh) 准备独立 venv，避免依赖解析冲突。
-
-## 9. `jobSummary` 与进度视图
-
-`jobSummary(job)` 是面板、`codewiki_progress`、Web API 共用的数据契约。主要字段包括：
-
-- 基础标识：`id`、`cwd`、`kind`、`scope`、`auto`、`stage`、`batchId`。
-- 结果与计数：`writtenCount`、`failedCount`、`outcome`、`blockers`、`canAdvanceBaseline`、`baselineEligible`、`baselineAdvanced`、`deliveryComplete`。
-- 文章明细：`articles` 与 `taskList`。`taskList` 将已结算文章放在前面，当前批次待办放在后面，作为进度条分母。
-- 阶段信息：`stageStartedAt`、`stageTimings`、`nativeStage`、`nativeStageTimings`、`nativePercent`、`nativeMessage`、`nativeTotal`。
-- 资源与提交：`usage`、`tps`、`autoCommit`、`updateRecord`、`updatePlan`。
-- 原生现场：`channel`、`nativeResult`、`nativeLogs`、`logFile`、`logError`、`error`。
-- 时间：`createdAt`、`updatedAt`、`finishedAt`。
-
-`tps` 由 `job.tpsSamples` 聚合得到，即总输出 token 除以总生成毫秒；无样本时为 `null`。
-
-`nativeResultBrief(nr)` 只保留 `outcome`、`stage`、`gate.outcome`、`apply.outcome`。这是为了避免 `gate.articles` 与增量水合清单在 2 秒轮询中反复推送大量无用数据。完整引擎日志由 `lib/job-logs.js` 写到仓库外临时目录，通过 `/api/codewiki/logs` 按需读取。
-
-`progressView(job)` 在 `jobSummary` 基础上追加 `progress`：当 `taskList` 为空时返回 `null`，否则返回 `done` 数量占总任务数的百分比。
-
-## 10. 关键助手函数细节
-
-- `readJsonFile(p)`：同步读取 UTF-8 JSON；文件不存在、权限不足或 JSON 损坏时返回 `null`。适合不希望因历史文件异常中断主流程的读取路径。
-- `reposFileFor(jobsFile, explicit = null)`：显式路径优先；否则从 `xxx-jobs` 推导 `xxx-repos`，再否则追加 `.repos`。它把任务现场文件与已知仓库清单文件绑定在同一目录。
-- `workspaceOf(exec)`：先取 `exec.agent.session`，再优先从 `workingDirectory.get(session)` 获取工作区，回退到 `session.header.cwd`；两者都没有时抛出 `WORKSPACE_UNAVAILABLE`。这是搜索工具解析会话仓库的唯一入口。
-- `onAbort`：定义在 `runCw(binary, cwd, args, timeoutMs, signal)` 内部，收到 `AbortSignal` 后调用 `child.kill('SIGKILL')`。它只负责 `cw` 子进程，不负责原生 Python 进程树；原生取消由 `AbortController` 与 `terminateProcessTree` 处理。
-- `stop()`：设置 `stopped = true` 并清除 tick 定时器。由于 `flush()` 也检查 `stopped`，插件卸载期间的飞行 tick 不会用旧内存现场覆盖新实例写盘结果。
-
-## 11. 错误治理与安全边界
-
-- 任务现场不可读时抛错并停止推进，宁可中断也不冒重复执行风险。
-- 非回环 Web 请求统一 `403`，避免本机面板端点暴露给远程调用者。
-- 首次编译、取消排除都要求用户明确表态，模型不能仅凭调用参数替用户决定。
-- worktree 与空壳目录在工具入口和 `submit()` 双闸门拦截，避免产生永远无法完成的垃圾任务。
-- 原生引擎协议破坏、异常退出、无 result、静默卡死、超时都有明确错误码与 blockers；有产物时按 `partial` 交付，避免下一轮重复消费同一批变更。
-- 跨实例取消通过磁盘标记与 `syncCancelFlags()` 同步；已落盘的原生结果不会被迟到取消改写。
-- 工具注册失败只影响单个工具；搜索工具安装失败只写宿主日志。
-- 日志落盘失败会写入 `job.logError` 与 note，不让黑匣子静默消失。
-
-## 12. 延伸阅读
-
-- [client.js.md](client-js.md)：侧边栏面板、仓库总览、进度与设置界面。
-- [cordis.patch.yml.md](cordis-patch-yml.md)：bundle 安装、配置覆盖与设置项说明。
-- [root.md](root.md)：文章契约、变更集、落地器与主引擎入口。
-- [root_2.md](root-2.md)：引擎协议契约、LLM 桥、manifest 与原生执行入口。
-- [root_3.md](root-3.md)：原生状态、输出映射、进程树、校对与 Python 通道。
-- [root_4.md](root-4.md)：Python 引擎入口、并行运行时、历史压缩、搜索索引与树覆盖。
-- [root_5.md](root-5.md)：质量门与 TechDocs 站点捕获。
+- [client.js.md](client-js.md)：消费本页 `/api/codewiki/jobs`、`/api/codewiki/repos`、`/api/codewiki/models`、`/api/codewiki/model-efforts`、`/api/codewiki/control` 端点，渲染 `jobSummary` 的任务卡片、阶段分段带、引擎日志块与设置表单。
+- [cordis.patch.yml.md](cordis-patch-yml.md)：随包合并的安装条目与配置覆盖说明，对应本页 `Config` schema 与 `apply`。
+- [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md) 及其 [engine.md](engine.md)、[engine_2.md](engine-2.md)、[engine_3.md](engine-3.md)、[engine_4.md](engine-4.md)：`runNativeJob` 裁决链、变更集、LLM 桥、质量门、落地器与 Python 引擎入口；本页只负责起进程、收进度、按结果判终态。
+- [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md) 及其 [engine_5.md](engine-5.md)、[fsoft-engine.md](fsoft-engine.md)：`job-store` 持久化语义、NDJSON 日志、检索工具实现、更新记录、质量门与 vendored FSoft 环境脚本。
