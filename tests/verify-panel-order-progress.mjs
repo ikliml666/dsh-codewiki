@@ -18,7 +18,7 @@ function slice(startMarker, endMarker) {
 
 const stageBlock = slice('const ENGINE_PCT =', '// 每个阶段一个固定色相')
 const stepBlock = slice('const NATIVE_TO_STEP = {', 'const prepareRows =')
-const sortSrc = slice('const byCreated =', 'const all =')
+const sortBlock = slice('const byCreated =', 'const rest =')
 
 // 在真实沙箱上下文里跑 client.js 的真实进度与排序函数
 const ctx = vm.createContext({
@@ -34,7 +34,12 @@ vm.runInContext(`
   ${stepBlock}
   ${slice('const overallPct = (job) => {', '// 并发池概览文案')}
   this.api = { withinRange, nativeSelfPct, articlesWrittenNum, articlesCountText, isWritingArticles, stageFraction, overallPct }
-this.sortByCreated = (jobs) => { const byCreated = ${sortSrc.replace('const byCreated = ', '').replace(/;\s*$/, '')}; const isActive = (j) => ACTIVE_STAGES.includes(j.stage); const all = jobs ?? []; return all.filter(isActive).sort(byCreated).map((j) => j.id) }
+  this.sortByCreated = (inputJobs) => {
+    const jobs = inputJobs
+    const isActive = (j) => ACTIVE_STAGES.includes(j.stage)
+    ${sortBlock}
+    return actives.map((j) => j.id)
+  }
 `, ctx)
 ctx.ACTIVE_STAGES = ['queued', 'prepare', 'articles', 'validate', 'index', 'commit']
 const api = ctx.api
