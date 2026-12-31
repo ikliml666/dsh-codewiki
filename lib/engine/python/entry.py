@@ -244,6 +244,7 @@ def _reset_detail():
 _DETAIL_PATTERNS = (
     # 增量并行（fsoft_runtime.run_leaf_order）：批次开始输出 (running)，每批合并后输出 (merged)。
     (re.compile(r"DSH leaf progress:\s*(\d+)/(\d+)\s*\((?:merged|running)\)(?:\s+pages=(\d+))?"), "leaf-progress"),
+    (re.compile(r"DSH leaf finished\s+pages=(\d+)\s+leaves=(\d+)/(\d+)"), "leaf-finished"),
     # 增量模式的叶子日志：「Updating leaf <name> (mode=...)」，不同于全量的 Processing leaf module。
     (re.compile(r"Updating leaf\s+(\S.*?)\s*\(mode="), "leaf"),
     # 阶段 1（call_graph_analyzer.py:118）每解析约十分之一文件打一条
@@ -283,6 +284,15 @@ class _DetailHandler(logging.Handler):
                 if not match:
                     continue
                 _DETAIL["phase"] = phase
+                if phase == "leaf-finished":
+                    _DETAIL["pages_written"] = max(_DETAIL["pages_written"], int(match.group(1)))
+                    _DETAIL["leaf_done"] = max(_DETAIL["leaf_done"], int(match.group(2)))
+                    if match.group(3):
+                        _DETAIL["leaf_total"] = max(_DETAIL["leaf_total"], int(match.group(3)))
+                    _DETAIL["leaf_active"] = True
+                    _DETAIL["phase"] = "leaf"
+                    _DETAIL["at"] = time.time()
+                    return
                 if phase == "leaf-progress":
                     _DETAIL["leaf_done"] = int(match.group(1))
                     _DETAIL["leaf_total"] = int(match.group(2))
@@ -378,7 +388,7 @@ def detail_suffix():
         module = _DETAIL["module"]
         phase = _DETAIL["phase"]
         if _DETAIL.get("leaf_active") and _DETAIL.get("leaf_total", 0) > 0 and phase != "parse" and phase != "parse-start":
-            suffix = f"，已合并 {_DETAIL['leaf_done']}/{_DETAIL['leaf_total']} 个模块"
+            suffix = f"，已完成 {_DETAIL['leaf_done']}/{_DETAIL['leaf_total']} 个模块"
             if module and phase == "leaf":
                 m = module if len(module) <= _DETAIL_MAX_LEN else module[: _DETAIL_MAX_LEN] + "…"
                 return f"{suffix}，正在写 {m}"
