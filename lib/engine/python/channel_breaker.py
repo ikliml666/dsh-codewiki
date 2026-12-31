@@ -125,6 +125,8 @@ class ChannelBreaker:
         self.max_streak = 0
         self.tripped = False
         self.empty_total = 0
+        # 每个 agent run 目标（leaf/page 名）最近一次工具调用签名与连续重复次数。
+        self._tool_sigs = {}
         self.call_total = 0
         # 历史压缩的累计计数，进 notes 供面板显示「省了多少」。
         self.compacted_blocks = 0
@@ -134,6 +136,73 @@ class ChannelBreaker:
     def note_compaction(self, blocks: int) -> None:
         with self._lock:
             self.compacted_blocks += blocks
+
+    def note_tools(self, response) -> None:
+        """检测同一 agent run 内连续重复同一组工具调用的死循环。
+
+        真机 job-myb5edss-0：模型 630 次请求 100% 带工具调用、输出恒 ~35 token、
+        输入卡在 2.4–3 万 token 反复重读，空产出熔断永远看不到空响应、无法拦截。
+        以 api_usage._CONTEXT 的当前 target（leaf/page 名）隔离并发叶子；同一 target
+        连续 6 次发出完全相同的工具调用（工具名+参数）即判死循环熔断。
+        """
+        import json as _json
+        try:
+            from codewiki.src.be.api_usage import _CONTEXT as _API_CTX
+            ctx = _API_CTX.get()
+            target = ctx.target if ctx is not None and ctx.target else "__default__"
+        except Exception:
+            target = "__default__"
+        calls = []
+        for part in getattr(response, "parts", ()):
+            if getattr(part, "part_kind", None) in ("tool-call", "builtin-tool-call"):
+                args = getattr(part, "args", None)
+                if not isinstance(args, str):
+                    try:
+                        args = _json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
+                    except Exception:
+                        args = str(args)
+                calls.append((str(getattr(part, "tool_name", "")), args or ""))
+        if not calls:
+            # 纯文本回复（收尾）不属于工具重读循环，清掉该 target 的重复计数
+            with self._lock:
+                self._tool_sigs.pop(target, None)
+            return
+        import json as _json2
+        sig = tuple(sorted(calls))
+        # 写入动作：str_replace_editor 的 create/str_replace/insert/undo_edit（view 不算写入）
+        def _is_write_call(name: str, args_str: str) -> bool:
+            if name != "str_replace_editor":
+                return False
+            try:
+                cmd = (_json2.loads(args_str) or {}).get("command")
+            except Exception:
+                return False
+            return cmd in ("create", "str_replace", "insert", "undo_edit")
+
+        has_write = any(_is_write_call(n, a) for n, a in calls)
+        trip_reason = None
+        with self._lock:
+            if self.tripped:
+                return
+            last_sig, cnt, ro_streak = self._tool_sigs.get(target, (None, 0, 0))
+            cnt = cnt + 1 if last_sig == sig else 1
+            ro_streak = 0 if has_write else ro_streak + 1
+            self._tool_sigs[target] = (sig, cnt, ro_streak)
+            if cnt >= 6:
+                self.tripped = True
+                names = sorted({n for n, _ in calls})
+                trip_reason = (
+                    f"检测到重复工具调用死循环：{target} 连续 {cnt} 次发出完全相同的工具调用 {names}，"
+                    f"判定为无效重读循环，中止本轮避免继续空烧预算"
+                )
+            elif ro_streak >= 40:
+                self.tripped = True
+                trip_reason = (
+                    f"检测到只读不写空转：{target} 已连续 {ro_streak} 轮模型响应只调读取类工具、没有任何写文件动作，"
+                    f"判定为卡死空转，中止本轮并交付已写文章"
+                )
+        if trip_reason is not None:
+            raise ChannelBreakerTripped(trip_reason)
 
     def trip(self, reason: str):
         """置熔断位并抛 :class:`ChannelBreakerTripped`。桥侧先熔断时也走这里。"""
@@ -220,7 +289,7 @@ def install(empty_streak_limit, compaction_keep=3, compaction_budget=0) -> Chann
             # 放在这里而不是改引擎源码——这是模型调用出口，所有叶子、所有通道都经过它。
             # 压缩只作用于本次请求的消息列表，不改 agent 持有的 message_history
             # （下一次 run 仍带完整历史，否则「压缩」会变成「永久丢失」）。
-            if compaction_keep >= 0:
+            if compaction_keep >= 0 or compaction_budget > 0:
                 messages, dropped = compact_messages(messages, compaction_keep, budget_tokens=compaction_budget)
                 if dropped:
                     breaker.note_compaction(dropped)
@@ -236,6 +305,7 @@ def install(empty_streak_limit, compaction_keep=3, compaction_budget=0) -> Chann
                     breaker.trip(f"模型通道限流（HTTP {getattr(exc, 'status_code', '?')}），本轮不再重试：{exc.message}")
                 raise
             breaker.note(_produced(response))
+            breaker.note_tools(response)
             return response
 
     def factory(config):

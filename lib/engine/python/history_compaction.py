@@ -96,8 +96,9 @@ def _placeholder(part: ToolReturnPart) -> str:
 def _component_placeholder(part: ToolReturnPart) -> str:
     ids = _COMPONENT_READ.findall(str(part.content))
     return (
-        f"Old environment output for read_code_components({', '.join(ids)}): omitted to save context. "
-        f"Call read_code_components again with the ids you need."
+        f"Old read_code_components({', '.join(ids)}) output omitted to save context. "
+        f"Do not loop re-reading old outputs: finish writing the pages with what you already know; "
+        f"only fetch a specific missing detail once right before editing."
     )
 
 
@@ -168,8 +169,9 @@ def compact_messages(
     原始消息对象不被修改——pydantic-ai 的 message_history 在本次 run 之后还要
     继续用（下一次 run 会带完整历史），原地改会让「压缩」变成「永久丢失」。
     """
-    if keep_recent < 0:
-        raise ValueError(f"keep_recent 不能为负：{keep_recent}")
+    # keep_recent < 0：关闭「固定保留窗口」硬裁剪，只做 budget_tokens 预算保险丝压缩。
+    # 代码组件素材（read_code_components）是写文章的原料，不能像 SWE-agent 的目录 view 那样
+    # 只看最近 3 条——否则模型读到后面忘了前面，跟着占位符提示反复重读，陷入乒乓重读死循环。
 
     positions: list[tuple[int, int]] = []
     for i, msg in enumerate(messages):
@@ -182,7 +184,8 @@ def compact_messages(
     if not positions:
         return messages, 0
 
-    keep_from = max(0, len(positions) - keep_recent)
+    # keep_recent >= 0 时 positions[:keep_from] 是窗口外的旧项；<0 时 keep_from=0，窗口外为空、只走预算分支。
+    keep_from = max(0, len(positions) - keep_recent) if keep_recent >= 0 else 0
     drop = set(positions[:keep_from])
 
     if budget_tokens > 0:

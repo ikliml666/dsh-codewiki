@@ -164,7 +164,8 @@ class ComponentReadCompactionTests(unittest.TestCase):
         self.assertEqual(dropped, 2)
         self.assertIn("a.py::A", str(out[2].parts[0].content))
         self.assertIn("omitted", str(out[2].parts[0].content))
-        self.assertIn("read_code_components again", str(out[2].parts[0].content))
+        self.assertIn("read_code_components(a.py::A) output omitted", str(out[2].parts[0].content))
+        self.assertNotIn("again with the ids", str(out[2].parts[0].content))
         self.assertIn("b.py::B, c.py::C", str(out[3].parts[0].content))
         self.assertIn("line 0 of d.py::D", str(out[4].parts[0].content))
 

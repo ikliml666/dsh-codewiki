@@ -105,7 +105,7 @@ export const Config = z.object({
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：上游写作 agent 用它做单次 run 的预算，写不完会续发补写提醒，每次提醒各自一份预算。默认 100（上游默认值）；调小能压住单模块成本，调大能减少大模块被预算中断的补写次数'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
   historyCompactionBudgetTokens: z.number().default(300000).volatile().description('历史自动压缩的估算 token 预算：单次请求估算超过它时，把更早的工具返回（含 read_code_components、view_range 读等所有工具）按时间顺序替换为占位符，直到降到 0.8×预算（覆盖保留窗口内更早的候选）。0 = 关闭预算触发，默认 300000。'),
-  historyCompactionKeep: z.number().default(3).volatile().description('历史压缩：保留最近几次工具返回的完整内容（0–20，-1 = 关闭；任何 ≥1600 字符的工具返回都可压缩，开头两轮任务定义永不裁剪），更早的替换成带行数的占位符。实测单次增量编译 110 次请求共 1,039 万输入 token，其中 65.7% 是工具返回的整篇文件内容——16 篇文档在第 2–7 次请求读入后，每轮都被完整重发一遍。默认 3 来自 SWE-agent 的 LastNObservations 策略（它默认 5）与本仓库实测（16 篇里 10 篇读入后再未访问），预期省 37%。开头两轮任务定义永不裁剪；超预算时保留窗口内更早的候选也会被压缩（见 historyCompactionBudgetTokens）'),
+  historyCompactionKeep: z.number().default(-1).volatile().description('历史压缩保留窗口：保留最近几次工具返回的完整内容（0–20），更早的替换成占位符。默认 -1 = 关闭固定窗口压缩（仅按 historyCompactionBudgetTokens 预算触发）——原默认 3 会把 read_code_components 代码素材也压成重读占位符，诱发模型乒乓重读死循环（实测连续 50 次输出恒 35 token、输入卡在 3 万 token 反复读同一批组件）。超预算时更早候选仍会被压缩'),
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
   articleLanguage: z.string().default('中文').volatile().description('wiki 文章书写语言'),
@@ -242,14 +242,14 @@ export function liveConfig(config) {
     // 上限 20 只是防配置手滑写成 999——那等于不压缩，但仍会每轮做一次无用的扫描。
     historyCompactionKeep: (() => {
       const raw = Number(val(c.historyCompactionKeep))
-      if (!Number.isFinite(raw)) return 3
+      if (!Number.isFinite(raw)) return -1
       if (raw < 0) return -1
       return Math.min(Math.round(raw), 20)
     })(),
     // 历史自动压缩预算：未配置/非数字 = 默认 300000；<=0 = 关闭预算触发；上限防手滑写太大（等于不压缩）。
     historyCompactionBudgetTokens: (() => {
       const raw = Number(val(c.historyCompactionBudgetTokens))
-      if (!Number.isFinite(raw)) return 300000
+      if (!Number.isFinite(raw)) return -100000
       if (raw <= 0) return 0
       return Math.min(Math.round(raw), 2_000_000)
     })(),
@@ -1328,8 +1328,16 @@ export function createJobService(config) {
     if (!dirty) return
     const dirtyJobs = new Map(jobs.filter((j) => dirtyIds.has(j.id)).map((j) => [j.id, j]))
     mergeFromDisk()
+    const diskById = new Map(store.load().jobs.map((d) => [d.id, d]))
     for (const [id, local] of dirtyJobs) {
       const at = jobs.findIndex((j) => j.id === id)
+      const diskJ = diskById.get(id)
+      // 取消标记不可逆：磁盘已被任一实例请求取消时，本实例内存里的运行状态不得把它洗掉
+      if (diskJ?.cancelRequested === true && local.cancelRequested !== true) local.cancelRequested = true
+      if (diskJ && JOB_TERMINAL.has(diskJ.stage) && !JOB_TERMINAL.has(local.stage)) {
+        jobs[at] = diskJ
+        continue
+      }
       if (at >= 0) jobs[at] = local
       else jobs.push(local)
     }
@@ -2128,6 +2136,13 @@ export function createJobService(config) {
     if (!job || JOB_TERMINAL.has(job.stage)) return false
     job.cancelRequested = true
     note(job, '收到取消请求，将在本轮收尾')
+    // 无执行器的排队任务立即判 cancelled 落盘，不必等下一轮 tick（tick 若卡住也不会阻止取消）
+    if (job.stage === 'queued' && !nativeRuns.has(job.id)) {
+      setStage(job, 'cancelled')
+      job.finishedAt = new Date().toISOString()
+    }
+    const nac = nativeAborters.get(job.id)
+    if (nac) nac.abort()
     touch(job)
     flush()
     return true
