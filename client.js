@@ -62,6 +62,9 @@ window.__ModuleLoader__.load({
       if (ENGINE_PCT[ns]) return Math.round(withinRange(ns, job.nativePercent) * 100)
       return Math.max(0, Math.min(100, Math.round(job.nativePercent)))
     }
+    // 写文章阶段用已写篇数代替百分比（刚进段时 nativePercent 停在起点，0% 长时间不动）。
+    const articlesCountText = (job) => `${t('writtenLabel')} ${Number(job.writtenCount) || 0} ${t('unitArticle')}`
+    const isWritingArticles = (job) => job.nativeStage === 'articles' || (!job.nativeStage && job.stage === 'articles')
     // 每个阶段一个固定色相，用来在同一条进度条里区分「时间花在哪一步」。
     // 色相挑的是彼此相距 40° 上下、且在中低饱和下仍能分辨的几支：青→蓝→紫→琥珀→绿。
     // 明度与饱和度写在 CSS（58% / 52%），两套主题下都不用改。
@@ -1950,7 +1953,7 @@ window.__ModuleLoader__.load({
                   : `${r.expanded ? r.label : stageLabel(r.stage)} · ${fmtMs(dur ?? 0)}`,
               },
                 el('i', { 'data-swatch': '' }),
-                `${name} ${running ? `${pct}%` : fmtMs(dur ?? 0)}`)
+                `${name} ${running ? (r.stage === 'articles' && isWritingArticles(job) ? `${Number(job.writtenCount) || 0} ${t('unitArticle')}` : `${pct}%`) : fmtMs(dur ?? 0)}`)
             }))
         }
         const overallPct = (job) => {
@@ -2429,14 +2432,16 @@ window.__ModuleLoader__.load({
             const total = taskList.length || arts.length
             const meta = []
             if (total) meta.push(`${t('writtenLabel')} ${okCount}/${total} ${t('unitArticle')}`)
-            else if (typeof job.writtenCount === 'number') meta.push(`${t('writtenLabel')} ${job.writtenCount} ${t('unitArticle')}`)
+            else if (typeof job.writtenCount === 'number' && !(active && job.channel === 'native' && isWritingArticles(job))) meta.push(`${t('writtenLabel')} ${job.writtenCount} ${t('unitArticle')}`)
             if (job.failedCount) meta.push(`${t('failedLabel')} ${job.failedCount}`)
             // 原生通道（阶段 4）：步骤条是粗粒度六步，引擎自报的是八段契约——粒度不同，
             // 所以真实引擎阶段另起一项显示，不能拿它去改步骤条的序号（那会让旧任务错位）。
             if (job.channel === 'native') {
               const ns = nativeStageName(job.nativeStage)
               const selfPct = nativeSelfPct(job)
-              if (active && ns) meta.push(`${t('nativeStageLabel')} ${ns}${selfPct != null ? ` ${selfPct}%` : ''}`)
+              if (active && ns) meta.push(isWritingArticles(job)
+                ? `${t('nativeStageLabel')} ${ns}（${articlesCountText(job)}）${job.nativeMessage && /，/.test(job.nativeMessage) ? ` · ${String(job.nativeMessage).split('，').slice(1).join('，')}` : ''}`
+                : `${t('nativeStageLabel')} ${ns}${selfPct != null ? ` ${selfPct}%` : ''}`)
               const nr = job.nativeResult
               if (!active && nr?.gate?.outcome) meta.push(`${t('gateLabel')} ${nr.gate.outcome}`)
               if (!active && nr?.apply?.outcome) meta.push(`${t('applyLabel')} ${nr.apply.outcome}`)
@@ -2490,7 +2495,9 @@ window.__ModuleLoader__.load({
             const activityNotes = noteList.slice(0, -1)
             const headMeta = []
             if (active) headMeta.push(`${stepName(curStep)}${liveMs != null ? ` ${fmtMs(liveMs)}` : ''}`)
-            if (ns) headMeta.push(`${ns}${nativeSelfPct(job) != null ? ` ${nativeSelfPct(job)}%` : ''}`)
+            if (ns) headMeta.push(isWritingArticles(job)
+              ? articlesCountText(job)
+              : `${ns}${nativeSelfPct(job) != null ? ` ${nativeSelfPct(job)}%` : ''}`)
             return el('div', {
               key: job.id, 'data-dscw-p-job': '',
               'data-active': active ? 'true' : null,

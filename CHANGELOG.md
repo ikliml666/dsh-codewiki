@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- 任务面板写文章阶段读数由百分比改为已写篇数：图例当前段显示「文章 N 篇」、右上头部显示「已写 N 篇」、meta 行显示「引擎阶段 写文章中（已写 N 篇）· 当前正在写的模块」并复用 `job.nativeMessage` 详情（去掉重复的独立「已写 N 篇」项）；进度条宽度与整体百分比仍按原阶段进度计算不变。
 - 任务面板卡片顺序跳动与写文章进度钉死修复：① 进行中任务卡片改为按创建时间 `createdAt` 稳定排序（原按 `updatedAt` 排，多任务心跳交替刷新导致上下换位）；② `client.js` 按引擎真实整体百分比区间归一化各阶段完成度（`articles` 段在引擎 54–81 区间、`validate` 81–90、准备段 `env/graph/cluster` 各自归一化），修复刚进写文章段总进度直接跳到 49% 且长时间不动的问题；③ `fsoft_runtime.py` 增量叶子循环通过 `codewiki.src.be` logger 输出 `Updating leaf` 与 `DSH leaf progress: done/total (running|merged)`（此前 `fsoft_runtime` logger 不在探针挂载的命名空间下，`Updating leaf` 从未被收到），`entry.py` 据此显示「已合并 X/Y 个模块，正在写 …」并按 `done/total` 计算写文章进度（原按整批落盘后的 mtime 变化计数，批内长时间为 0）。新增 `tests/verify-panel-order-progress.mjs`。
 
 - 单任务效率（工具调用与链路损耗）：① 生成/更新提示词与工具描述新增 `<TOOL_EFFICIENCY>` 批量调用指南：独立工具调用合并到同一响应并行执行、`read_code_components` 一次传入全部 id、不复读提示词或历史里已有的内容（更新提示词明确 CURRENT_LEAF_PAGE 已内嵌、不再 view，新页一次 `create` 写完）；② Mermaid 校验按图内容缓存（只缓存 valid/invalid；同一图跨多次写入不再重复校验），远程 mermaid-py 校验超时由 15 秒降为 3 秒（`MERMAID_VALIDATE_TIMEOUT` 可调），超时后本进程停止远程校验；③ 历史压缩扩展到旧的 `read_code_components` 工具结果（与整篇读共用 `keep_recent` 保留窗口，占位符附 id 与重读指引）。新增 `tests/test_tool_efficiency.py`（10 项）。

@@ -34,9 +34,36 @@ const fn = new Function('NATIVE_TO_STEP', 'ACTIVE_STAGES', 'stageOf', 'lastTimed
   ${fullStage.replace('const STAGE_WEIGHTS', 'const STAGE_WEIGHTS')}
   ${src.slice(src.indexOf('const stageRows = (job) => {'), src.indexOf('// 准备段细分'))}
   ${slice('const overallPct = (job) => {', '// 并发池概览文案')}
-  return { nativeSelfPct, stageFraction, overallPct }
+  return { nativeSelfPct, stageFraction, overallPct, articlesCountText, isWritingArticles }
 `)
 const api = fn(NATIVE_TO_STEP, ACTIVE_STAGES, stageOf, lastTimedStage, timingsOf)
+
+// 写文章图例渲染：running 时显示「21 篇」而非「0%」
+const legendSrc = slice('const expandPrepareRows =', 'const overallPct = (job) => {')
+const fakeRows = [
+  { stage: 'prepare', frac: 1, done: true, running: false, failedStep: false },
+  { stage: 'articles', frac: 0, done: false, running: true, failedStep: false },
+]
+const legendDeps = {
+  stageRows: () => fakeRows,
+  prepareRows: () => null,
+  stageWeight: () => 1,
+  stageLabel: () => '写文章中',
+  stepName: (s) => (s === 'articles' ? '文章' : '准备'),
+  el: (tag, props, ...kids) => ({ tag, kids: kids.flat().filter(Boolean) }),
+  tBound: (k) => k,
+  fmtMs: () => '10s',
+  STAGE_HUE: { articles: 262 },
+  PREPARE_HUE: {},
+  isWritingArticles: api.isWritingArticles,
+  t: (k) => (k === 'unitArticle' ? '篇' : k),
+  legendHintOf: () => '',
+  timingsOf: () => ({}),
+}
+const mkLegend = new Function('deps', `with (deps) { ${legendSrc}\nreturn (job) => stageLegend(job, true) }`)
+const legendCall = mkLegend(legendDeps)({ nativeStage: 'articles', writtenCount: 21 })
+const labels = legendCall.kids.map((node) => node.kids[1]).filter(Boolean)
+assert.ok(labels.includes('文章 21 篇'), `写文章图例应显示篇数，实得 ${JSON.stringify(labels)}`)
 
 // 刚进写文章：引擎整体百分比 54，写文章段完成度应为 0%，总进度 24% 而非 49%
 const earlyJob = { stage: 'articles', nativeStage: 'articles', nativePercent: 54 }
@@ -49,6 +76,14 @@ assert.ok(Math.abs(api.overallPct(midJob) - 47) <= 1)
 
 // prepare 阶段三种子阶段各自归一化
 assert.equal(Math.round(api.stageFraction({ stage: 'prepare', nativeStage: 'env', nativePercent: 50 }, 'prepare', 1, 1, false) * 100), 50)
+
+const countApi = new Function('t', `const tLocal = t; ${slice('const articlesCountText =', '// 每个阶段一个固定色相').replace(/t\(/g, 'tLocal(')}; return { articlesCountText, isWritingArticles }`)(
+  (k) => (k === 'unitArticle' ? '篇' : '已写'),
+)
+assert.equal(countApi.articlesCountText({ writtenCount: 21 }), '已写 21 篇')
+assert.equal(countApi.articlesCountText({}), '已写 0 篇')
+assert.equal(countApi.isWritingArticles({ nativeStage: 'articles' }), true)
+assert.equal(countApi.isWritingArticles({ nativeStage: 'graph', stage: 'prepare' }), false)
 assert.equal(Math.round(api.stageFraction({ stage: 'prepare', nativeStage: 'graph', nativePercent: 18 }, 'prepare', 1, 1, false) * 100), 50)
 
 // 排序：多个进行中任务 updatedAt 交错变化，顺序必须保持 createdAt 顺序
