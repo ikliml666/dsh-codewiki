@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- 增量并行冲突合并改为「保留未冲突页、只串行重跑撞车页」（`lib/engine/python/fsoft_runtime.py` `run_leaf_order`）：原逻辑只要一个叶子改写的页面与前面叶子有 1 篇重叠（`changes & claimed`）或改动模块树，就把该叶子隔离工作区里已写好的全部 12–28 篇页面整份丢弃并在正式目录从头完整重跑（真机一次重跑再烧上百次模型请求、耗时数分钟），是断点修复后仍出现「大量请求却不产出」的重要来源之一。现在未冲突页面直接落盘保留，仅对撞车子集（模块树变更时保守全量）串行重跑；同时修正冲突分支账本对齐，保证断点 `completed` 存档的 `calls` 与实际合并进 `rec` 的 `calls` 严格相等、恢复重载不翻倍。新增 `tests/test_partial_conflict_keep.py`。
+
 - 修复增量续跑/宿主重启接管后 100% 清空重跑、反复空烧额度的根因：① `_signature` 原先把 `extra.resumeBaselineDocsDir` 算进哈希，首次运行（`resume=false`，无该键）与接管重跑（`resume=true`，带该键）签名必然不同，触发 `_load_completed` 恢复受管基线并全量重跑；现从签名中剔除 `resume`、`resumeBaselineDocsDir`、`moduleConcurrency` 三个调度参数；② checkpoint 原先只保存记账 delta 而不保存页面正文，续跑时 `docsDir` 已被 `hydrateDocsDir(overwrite: true)` 覆盖回旧基线，跳过已完成叶子会丢失其已写页面；现每批合并落盘 checkpoint 时同步把页面快照写到 `docsDir` 同级的 `*.leaf-snapshot` 目录，恢复断点时一并写回 `docsDir`。
 
 - 修复增量写作期间「已写篇数」长时间停在 0 篇：`fsoft_runtime.py` 的每个隔离叶子 `runner.run` 一结束（或串行冲突重跑完）就立即把 `task_record.pages_written` 累加进实时集合 `live_stems` 并输出 `DSH leaf finished pages=N leaves=d/t`，`entry.py` 探针解析该日志更新 `pagesWritten` 与完成模块数（原逻辑要等整批并发叶子全部完成并合并回 `docsDir` 才计数，同批有一个大模块未写完时已完成叶子也显示 0 篇）；面板「已合并 X/Y」措辞同步改为「已完成 X/Y」。
