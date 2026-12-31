@@ -1132,10 +1132,12 @@ function nativeLogBrief(e) {
 }
 
 export function jobSummary(job, { panel = false } = {}) {
-  // tps：最近任务样本的聚合（总输出 token / 总生成毫秒），尚无完成任务时为 null
+  // tps：生成阶段吞吐 = 总输出 token / (总请求耗时 − 总首 token 等待)；老样本无 ttftMs 时退回端到端。
   const samples = job.tpsSamples ?? []
   const tok = samples.reduce((a, x) => a + (x.outputTokens ?? 0), 0)
   const ms = samples.reduce((a, x) => a + (x.durationMs ?? 0), 0)
+  const ttftMs = samples.reduce((a, x) => a + (x.ttftMs ?? 0), 0)
+  const genMs = ms - ttftMs
   const taskList = [
     ...(job.articles ?? []).map((a) => ({ name: a.name, state: a.ok ? 'done' : 'failed' })),
     ...(() => { const settled = new Set((job.articles ?? []).map((a) => a.name)); return (job.tasks ?? []).filter((t) => !settled.has(t.name)).map((t) => ({ name: t.name, state: 'pending' })) })(),
@@ -1201,7 +1203,8 @@ export function jobSummary(job, { panel = false } = {}) {
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     finishedAt: job.finishedAt ?? null,
-    tps: ms > 0 ? Math.round((tok / ms) * 10000) / 10 : null,
+    tps: genMs > 0 ? Math.round((tok / genMs) * 10000) / 10 : ms > 0 ? Math.round((tok / ms) * 10000) / 10 : null,
+    avgTtftMs: samples.length ? Math.round(ttftMs / samples.length) : null,
   }
 }
 
@@ -1532,7 +1535,8 @@ export function createJobService(config) {
     // 吞吐采样：桥请求的 output token / 耗时（缺失 usage 的 499 等不计）→ jobSummary.tps
     // （面板 tok/s 徽标）与 codewiki_progress 的吞吐行；只留最近 200 个样本控体积。
     if (entry?.phase === 'bridge' && Number(entry.usage?.output) > 0 && Number(entry.ms) > 0) {
-      job.tpsSamples = [...(job.tpsSamples ?? []), { outputTokens: Number(entry.usage.output), durationMs: Number(entry.ms) }].slice(-200)
+      const ttftMs = Number(entry.ttftMs) > 0 ? Math.min(Number(entry.ttftMs), Number(entry.ms)) : 0
+      job.tpsSamples = [...(job.tpsSamples ?? []), { outputTokens: Number(entry.usage.output), durationMs: Number(entry.ms), ttftMs }].slice(-200)
     }
     job.nativeLogs = [...(job.nativeLogs ?? []), nativeLogBrief(item)].slice(-NATIVE_LOG_MEMORY)
     if (appendLog(job.id, item)) {
@@ -2762,7 +2766,8 @@ function progressToolDefinition(cfg, svc) {
                 nativeLogs: { type: 'array', items: { type: 'object' }, description: '引擎事件日志最近若干条（完整 NDJSON 在 logFile，可用 /api/codewiki/logs 翻全量）' },
                 logFile: { oneOf: [{ type: 'string' }, { type: 'null' }], description: '引擎事件日志文件路径（仓库外临时目录）' },
                 logError: { oneOf: [{ type: 'string' }, { type: 'null' }], description: '日志落盘失败原因（非空表示日志只剩内存里最近若干条）' },
-                tps: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+                tps: { oneOf: [{ type: 'number' }, { type: 'null' }], description: '生成阶段吞吐（tok/s）= 输出 token /（请求耗时 − 首 token 等待），最近 200 次桥请求的聚合' },
+                avgTtftMs: { oneOf: [{ type: 'number' }, { type: 'null' }], description: '最近 200 次桥请求的首 token 平均等待（ms）' },
                 notes: { type: 'array', items: { type: 'string' } },
                 autoCommit: {
                   oneOf: [{ type: 'null' }, {
@@ -2796,7 +2801,7 @@ function progressToolDefinition(cfg, svc) {
           const pct = j.progress === null ? '' : ` ${j.progress}%`
           const head = `${j.id} ${j.cwd}｜${j.kind}/${j.scope}｜stage=${j.stage}${pct}｜写 ${j.writtenCount} 篇/失败 ${j.failedCount}${j.cancelRequested ? '｜取消中' : ''}`
           lines.push(head)
-          if (typeof j.tps === 'number' && j.tps > 0) lines.push(`  吞吐：${j.tps} tok/s（输出 token / 桥请求耗时合计，最近 200 次请求）`)
+          if (typeof j.tps === 'number' && j.tps > 0) lines.push(`  吞吐：${j.tps} tok/s（生成阶段：输出 token / 解码耗时，最近 200 次请求${typeof j.avgTtftMs === 'number' ? `；首 token 平均等待 ${j.avgTtftMs} ms` : ''}）`)
           if (j.usage && (j.usage.inputTok || j.usage.outputTok)) lines.push(`  用量：输入 ${j.usage.inputTok} / 输出 ${j.usage.outputTok} tok${j.usage.requests ? `，${j.usage.requests} 次请求` : ''}`)
           for (const t of (j.taskList ?? [])) {
             const mark = t.state === 'done' ? '✓' : t.state === 'failed' ? '✗' : '·'
