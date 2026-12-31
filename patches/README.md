@@ -5,10 +5,11 @@
 所以对上游源码的改动**不会随插件仓库一起提交**。这个目录保存那些改动的
 diff，让它们可追踪、可复现。
 
-## 并行不再靠改上游源码（0.17.12 起）
+## 模块执行回到上游串行
 
-`.probe-fsoft/src` 现在**保持上游原样**（`1b4af43d…`，工作区干净）。全量与增量的并行都在
-运行期适配器里实现，不往上游源码打补丁：
+自研模块并行隔离已退役：全量直接走上游原生 `_generate_modules_in_order`，增量叶子在
+`fsoft_runtime.py` 中按上游顺序串行执行（只保留叶子级断点续跑，不做隔离副本与并行合并）。
+以下补丁仅为历史留档，不再应用于当前运行环境：
 
 - `lib/engine/python/full_parallel_runtime.py`：替换 `DocumentationGenerator`
   的 `_generate_modules_in_order`（父等子、兄弟分支并行、`module_tree.json` 锁内合并、

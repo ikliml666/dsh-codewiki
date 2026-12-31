@@ -101,11 +101,8 @@ export const Config = z.object({
   batchReasoningEffort: z.string().default('').volatile().description('思考程度（该模型的 reasoning effort 档位 id）：留空=用模型的默认档；可选值由模型目录实时读取（/api/codewiki/model-efforts）'),
   effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
   maxConcurrency: z.number().default(DEFAULT_CONCURRENCY).volatile().description('默认档并发上限（1–8），硬顶 8；默认 2'),
-  moduleConcurrency: z.number().default(0).volatile().description('原生引擎的模块生成并行度（1–8），硬顶 8：留空或 0 = 跟随默认档并发（真机实测 2× 时吞吐 2.9×）；填 1 = 上游原本的严格串行（一篇约 12 分钟）。同一拓扑层的模块并发写文档，父模块仍等全部子模块；调大能明显缩短编译墙钟，代价是同批 LLM 请求更密集'),
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：上游写作 agent 用它做单次 run 的预算，写不完会续发补写提醒，每次提醒各自一份预算。默认 100（上游默认值）；调小能压住单模块成本，调大能减少大模块被预算中断的补写次数'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
-  historyCompactionBudgetTokens: z.number().default(300000).volatile().description('历史自动压缩的估算 token 预算：单次请求估算超过它时，把更早的工具返回（含 read_code_components、view_range 读等所有工具）按时间顺序替换为占位符，直到降到 0.8×预算（覆盖保留窗口内更早的候选）。0 = 关闭预算触发，默认 300000。'),
-  historyCompactionKeep: z.number().default(-1).volatile().description('历史压缩保留窗口：保留最近几次工具返回的完整内容（0–20），更早的替换成占位符。默认 -1 = 关闭固定窗口压缩（仅按 historyCompactionBudgetTokens 预算触发）——原默认 3 会把 read_code_components 代码素材也压成重读占位符，诱发模型乒乓重读死循环（实测连续 50 次输出恒 35 token、输入卡在 3 万 token 反复读同一批组件）。超预算时更早候选仍会被压缩'),
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
   articleLanguage: z.string().default('中文').volatile().description('wiki 文章书写语言'),
@@ -220,12 +217,6 @@ export function liveConfig(config) {
     maxConcurrency: Number.isFinite(concurrency) && concurrency >= 1
       ? Math.min(concurrency, CONCURRENCY_HARD_CAP)
       : DEFAULT_CONCURRENCY,
-    // 原生引擎的模块生成并行度：与 maxConcurrency（LLM 请求并发）是两个独立的设置项，
-    // 不能混用同一个值——0/未填 时跟随默认档并发。
-    moduleConcurrency: (() => {
-      const raw = Number(val(c.moduleConcurrency))
-      return Number.isFinite(raw) && raw >= 1 ? Math.min(Math.round(raw), CONCURRENCY_HARD_CAP) : 0
-    })(),
     // 单模块请求上限：非正值一律退回默认（0 会让 agent 循环一开就撞上限，整轮断在
     // articles 阶段）；硬顶 1000 防止配置失误把一轮编译拖成几小时。
     requestLimit: (() => {
@@ -237,21 +228,6 @@ export function liveConfig(config) {
     emptyStreakLimit: (() => {
       const raw = Number(val(c.emptyStreakLimit))
       return Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : 3
-    })(),
-    // 历史压缩：保留最近几次整篇文件读。-1 = 关闭，负值原样透传（引擎侧按 <0 关闭）。
-    // 上限 20 只是防配置手滑写成 999——那等于不压缩，但仍会每轮做一次无用的扫描。
-    historyCompactionKeep: (() => {
-      const raw = Number(val(c.historyCompactionKeep))
-      if (!Number.isFinite(raw)) return -1
-      if (raw < 0) return -1
-      return Math.min(Math.round(raw), 20)
-    })(),
-    // 历史自动压缩预算：未配置/非数字 = 默认 300000；<=0 = 关闭预算触发；上限防手滑写太大（等于不压缩）。
-    historyCompactionBudgetTokens: (() => {
-      const raw = Number(val(c.historyCompactionBudgetTokens))
-      if (!Number.isFinite(raw)) return -100000
-      if (raw <= 0) return 0
-      return Math.min(Math.round(raw), 2_000_000)
     })(),
     serialProjects: val(c.serialProjects) !== false,
     parallelLimit: (() => {
@@ -1597,17 +1573,11 @@ export function createJobService(config) {
         // 文章语言：job 提交时已按「入参 > 插件设置」解析好（submit 的 language），
         // 原生通道必须显式带下去，否则引擎按英文写、设置项形同虚设。
         language: job.language,
-        // 同层模块并行度：独立设置项，0/未填 跟随默认档并发，
-        // 填 1 = 上游原本的严格串行。不复用同一个配置键，两者语义不同。
-        moduleConcurrency: c.moduleConcurrency || c.maxConcurrency,
         // 单模块写作请求上限：上游写作 agent 的硬预算，不传就等于用引擎默认 100，
         // 大模块会撞满抛错把整轮判成 partial。
         requestLimit: c.requestLimit,
         // 连续空产出熔断：0 = 关闭。默认 3，见 Config 里的实测依据。
         emptyStreakLimit: c.emptyStreakLimit,
-        // 历史压缩：保留最近几次整篇文件读。-1 = 关闭。默认 3，见 Config 里的实测依据。
-        historyCompactionKeep: c.historyCompactionKeep,
-        historyCompactionBudgetTokens: c.historyCompactionBudgetTokens,
         // 原始树留档根（仓库外）：引擎产物在被映射/改写/裁剪之前先拷一份，
         // 失败只记 note 不影响终态——它是事实来源，不是交付物。
         rawTreeRoot: nativeRawTreeDir(),
@@ -1825,7 +1795,6 @@ export function createJobService(config) {
       channel,
       attempt: job.nativeSnapshot?.attempt ?? 1,
       docsDir: path.join(os.tmpdir(), `dsh-codewiki-native-${job.id}`),
-      moduleConcurrency: liveConfig(config).moduleConcurrency || liveConfig(config).maxConcurrency,
       rawTreeRoot: nativeRawTreeDir(),
     })
     touch(job)

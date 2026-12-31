@@ -275,7 +275,7 @@ FSoft 的 `generate.py` 只从 `<old_commit>..<new_commit>` 取 diff，未提交
    - `pip check` 必须零破损；
    - 起一个 venv 里的 Python，import `CLIDocumentationGenerator` 并打印
      `inspect.signature(__init__)`，确认入口传的每个关键字参数都还在；
-   - 跑 `install_full_runtime(1)` / `install_incremental_runtime()`，两处源码锚点不命中
+   - 跑 `install_incremental_runtime()`（叶子按上游串行 + 断点续跑），增量 Step 5 源码锚点不命中
      会直接抛「源码锚点不匹配，拒绝安装运行时适配」；
    - 跑 no-LLM 依赖图探针（不花模型费，只验引擎能算图）：
      `PYTHONIOENCODING=utf-8 <venv>/Scripts/python.exe tools/fsoft-engine/probe-no-llm-graph.py --fsoft-src vendor/fsoft-codewiki`，

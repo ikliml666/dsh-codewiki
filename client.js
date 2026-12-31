@@ -95,8 +95,6 @@ window.__ModuleLoader__.load({
       techdocsHint: '每轮额外导出 Backstage TechDocs 站点到 .codewiki/_techdocs/（约 37 个文件，不进 cw 索引）。',
       maxConcurrency: '默认档并发上限',
       maxConcurrencyHint: '默认档请求并发 1–8。',
-      moduleConcurrency: '模块生成并行度',
-      moduleConcurrencyHint: '同层模块并行写文档；留空或 0 跟随默认档，1 = 严格串行。',
       serialProjects: '单项目串行',
       serialProjectsHint: '开启时只推进一个仓库；关闭后按并行上限推进。',
       parallelProjects: '并行项目上限',
@@ -122,10 +120,6 @@ window.__ModuleLoader__.load({
       requestLimitHint: '单个模块写作的 LLM 请求上限（1–1000）。写不完时引擎会续发补写提醒，每次提醒各吃一份预算；大模块撞上限会让整轮从完成掉成部分完成。',
       emptyStreakLimit: '空产出熔断',
       emptyStreakLimitHint: '连续这么多次「上游返回 200 却没有任何正文/工具调用」就停发，不再把额度烧在注定失败的调用上；已写文章照常落盘。0 = 关闭。',
-      historyCompactionKeep: '历史压缩',
-      historyCompactionKeepHint: '保留最近几次工具返回的完整内容（旧版仅整篇 view 读，现含 read_code_components、view_range 读等任意 ≥1600 字符的工具返回），更早的替换成带重读指引的占位符。默认 -1（不按固定窗口硬裁，仅按上方预算触发压缩，避免代码素材被过早压掉导致模型反复重读）；开头两轮任务定义永不裁剪。',
-      historyCompactionBudgetTokens: '历史自动压缩预算（token）',
-      historyCompactionBudgetTokensHint: '单次请求的估算 token 超过它时，把更早的工具返回按时间顺序压成占位符，直到降到 0.8×预算（会覆盖保留窗口内更早的候选，留出增长余量避免每轮改前缀）。0 = 关闭预算触发，默认 300000。',
       batchProvider: '模型提供商',
       batchProviderHint: '模型设置里已注册的提供商；凭证由宿主按它解析。',
       batchProviderMissing: '目录不可用，请手填 provider id',
@@ -195,8 +189,6 @@ window.__ModuleLoader__.load({
       invalidConcurrency: '并发上限须为 1–8 的整数。',
       invalidRequestLimit: '单模块请求上限须为 1–1000 的整数。',
       invalidEmptyStreakLimit: '空产出熔断阈值须为 0–20 的整数（0 = 关闭）。',
-      invalidHistoryCompactionKeep: '历史压缩须为 -1 或 0–20 的整数（-1 = 关闭）。',
-      invalidHistoryCompactionBudgetTokens: '自动压缩预算须为 0–2000000 的整数（0 = 关闭）。',
       panelTitle: '编译任务',
       panelEmpty: '暂无编译任务——在会话里运行 codewiki_generate 开始编译。',
       stageQueued: '排队中',
@@ -344,8 +336,6 @@ window.__ModuleLoader__.load({
       techdocsHint: 'Also exports a Backstage TechDocs site to .codewiki/_techdocs/ every run (about 37 files, kept out of the cw index).',
       maxConcurrency: 'Default-tier concurrency',
       maxConcurrencyHint: 'In-flight requests for the default tier (batchModel), 1–8.',
-      moduleConcurrency: 'Module parallelism',
-      moduleConcurrencyHint: 'Modules on the same layer write concurrently; parents still wait for every child. Empty or 0 follows the default-tier concurrency; 1 is strictly sequential.',
       serialProjects: 'One project at a time',
       serialProjectsHint: 'Only one repository compiles at a time; later submissions queue. Turn off to compile several repos in parallel.',
       parallelProjects: 'Parallel repo limit',
@@ -359,10 +349,6 @@ window.__ModuleLoader__.load({
       requestLimitHint: 'LLM request budget for one module (1–1000). Unfinished modules get continuation reminders, each with its own budget; hitting the cap turns a whole run from complete into partial.',
       emptyStreakLimit: 'Empty-output breaker',
       emptyStreakLimitHint: 'Stop sending once the upstream returns 200 with no text and no tool call this many times in a row, so budget is not burned on calls that cannot succeed; articles already written still land. 0 = off.',
-      historyCompactionKeep: 'History compaction',
-      historyCompactionKeepHint: 'Keep the last N tool returns intact (originally whole-file views only; now any tool return >= 1600 chars, including read_code_components and view_range reads); older ones become placeholders with a re-read hint. Default -1 (no fixed-window hard trim; budget trigger still applies, avoiding re-read loops on code context); the first two task-definition turns are never compacted.',
-      historyCompactionBudgetTokens: 'Auto-compaction budget (tokens)',
-      historyCompactionBudgetTokensHint: 'When a request is estimated to exceed this token budget, older tool returns are replaced with placeholders in chronological order until below 0.8x budget (may also touch older candidates inside the keep window; headroom avoids rewriting the prefix every turn). 0 = off, default 300000.',
       batchProvider: 'Model provider',
       batchProviderHint: 'A provider from model settings; the host resolves credentials.',
       batchProviderMissing: 'Catalog unavailable — type the provider id',
@@ -432,8 +418,6 @@ window.__ModuleLoader__.load({
       invalidConcurrency: 'Concurrency cap must be an integer between 1 and 8.',
       invalidRequestLimit: 'Per-module request cap must be an integer between 1 and 1000.',
       invalidEmptyStreakLimit: 'Empty-output breaker must be an integer between 0 and 20 (0 = off).',
-      invalidHistoryCompactionKeep: 'History compaction must be -1 or an integer between 0 and 20 (-1 = off).',
-      invalidHistoryCompactionBudgetTokens: 'Auto-compaction budget must be an integer between 0 and 2000000 (0 = off).',
       panelTitle: 'Compilation jobs',
       panelEmpty: 'No compilation jobs yet — run codewiki_generate in a session to start one.',
       stageQueued: 'Queued',
@@ -919,12 +903,11 @@ window.__ModuleLoader__.load({
 
         // 设置页可自动保存的字段表：新增字段必须同时进这里与渲染，否则改了不会落盘。
         const SAVE_KEYS = [
-          'enabled', 'binaryPath', 'maxConcurrency', 'moduleConcurrency', 'searchEnabled', 'searchIndexWaitMs',
+          'enabled', 'binaryPath', 'maxConcurrency', 'searchEnabled', 'searchIndexWaitMs',
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
           'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'effortByStage',
           'excludePaths',
-          'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit', 'historyCompactionKeep',
-          'historyCompactionBudgetTokens',
+          'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit',
           'nativeEngine', 'nativeEnginePython', 'nativeEngineEntry', 'nativeEngineTimeoutMs',
           'updateRung', 'updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree',
         ]
@@ -1181,17 +1164,6 @@ window.__ModuleLoader__.load({
               const streak = Number(streakRaw)
               if (!Number.isInteger(streak) || streak < 0 || streak > 20) return t('invalidEmptyStreakLimit')
             }
-            // 历史压缩：-1（关闭）与 0–20 都合法；缺省不拦。
-            const compactRaw = d?.historyCompactionKeep
-            if (compactRaw !== undefined && compactRaw !== null && compactRaw !== '') {
-              const n = Number(compactRaw)
-              if (!Number.isInteger(n) || n < -1 || n > 20) return t('invalidHistoryCompactionKeep')
-            }
-            const budgetRaw = d?.historyCompactionBudgetTokens
-            if (budgetRaw !== undefined && budgetRaw !== null && budgetRaw !== '') {
-              const b = Number(budgetRaw)
-              if (!Number.isInteger(b) || b < 0 || b > 2000000) return t('invalidHistoryCompactionBudgetTokens')
-            }
             return null
           }
 
@@ -1336,16 +1308,6 @@ window.__ModuleLoader__.load({
                     }),
                     el('div', { 'data-dscw-hint': '' }, t('maxConcurrencyHint')),
                   ),
-                  el('label', null, t('moduleConcurrency')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: 0, max: 8, step: 1,
-                      value: String(draft.moduleConcurrency ?? 0),
-                      onChange: (e) => setPath('moduleConcurrency', e.target.value === '' ? 0 : Number(e.target.value)),
-                      placeholder: '0',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('moduleConcurrencyHint')),
-                  ),
                   el('div', { 'data-dscw-toggle': '' },
                     el('label', null, t('serialProjects')),
                     el(Switch, {
@@ -1487,27 +1449,6 @@ window.__ModuleLoader__.load({
                       onChange: (e) => setPath('emptyStreakLimit', e.target.value === '' ? 3 : Number(e.target.value)),
                     }),
                     el('div', { 'data-dscw-hint': '' }, t('emptyStreakLimitHint')),
-                  ),
-                  // 历史压缩：把早期整篇文件读换成占位符，避免每轮重发已读过的全文。
-                  // -1 = 关闭；0–20 是保留次数。
-                  el('label', null, t('historyCompactionKeep')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: -1, max: 20, step: 1,
-                      value: String(draft.historyCompactionKeep ?? -1),
-                      onChange: (e) => setPath('historyCompactionKeep', e.target.value === '' ? -1 : Number(e.target.value)),
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('historyCompactionKeepHint')),
-                  ),
-                  // 历史自动压缩预算：超预算时按时间顺序压更早的工具返回，0 = 关闭预算触发。
-                  el('label', null, t('historyCompactionBudgetTokens')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: 0, max: 2000000, step: 10000,
-                      value: String(draft.historyCompactionBudgetTokens ?? 300000),
-                      onChange: (e) => setPath('historyCompactionBudgetTokens', e.target.value === '' ? 300000 : Number(e.target.value)),
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('historyCompactionBudgetTokensHint')),
                   ),
                   // 按环节设档位：每个环节一个下拉，选项来自当前模型的思考档位（与上面的思考程度同一份）。
                   // 留空 = 用上面的 batchReasoningEffort 兜底；整组都留空时配置里就是空对象。
