@@ -52,6 +52,27 @@ try {
   fs.writeFileSync(path.join(docsDir, 'dsh_leaf_checkpoint.json'), JSON.stringify({ version: 3, completed: { a: {} } }))
   assert.deepEqual(readSafeResumePages(docsDir), { keepPages: [], removedPages: [] })
 
+  // hierarchical 布局：子模块 stem=login 实际在 auth/login.md，已写与已删都不能被覆盖/复活
+  fs.mkdirSync(path.join(stateDocs, 'auth'), { recursive: true })
+  fs.mkdirSync(path.join(docsDir, 'auth'), { recursive: true })
+  fs.writeFileSync(path.join(stateDocs, 'auth', 'login.md'), '# baseline login')
+  fs.writeFileSync(path.join(docsDir, 'auth', 'login.md'), '# NEW complete login')
+  fs.writeFileSync(path.join(stateDocs, 'auth', 'gone2.md'), '# baseline gone2')
+  fs.rmSync(path.join(docsDir, 'auth', 'gone2.md'), { force: true })
+  fs.writeFileSync(path.join(docsDir, 'dsh_leaf_checkpoint.json'), JSON.stringify({
+    version: 4,
+    completed: {
+      login: { delta: { pages_written: ['login'] } },
+      gone2: { delta: { pages_removed: ['gone2'] } },
+    },
+  }))
+  const nested = readSafeResumePages(docsDir, stateDocs)
+  assert.deepEqual(nested.keepPages, ['auth/login.md'])
+  assert.deepEqual(nested.removedPages, ['auth/gone2.md'])
+  hydrateDocsDir({ stateDir, repoRoot, docsDir, overwrite: false, ...nested })
+  assert.equal(fs.readFileSync(path.join(docsDir, 'auth', 'login.md'), 'utf8'), '# NEW complete login', '嵌套已完成子模块页必须保留新内容')
+  assert.equal(fs.existsSync(path.join(docsDir, 'auth', 'gone2.md')), false, '嵌套已删子模块页不能在续跑时复活')
+
   console.log('verify-resume-hydrate: OK')
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true })
