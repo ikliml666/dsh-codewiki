@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- 重构增量续跑中间层，消除「续跑即清空重跑 / 误判无变化 / 源码 exec 脆弱耦合」根因：① `hydrateDocsDir` 在续跑时把 `module_tree.json`、依赖图、索引等元数据一律还原回受管基线，只保留断点里已确认完成叶子的页面，并单独保持已完成 DELETE 叶子删掉的页面为删除态（不复活）；由此上游 `IncrementalUpdater._run` 算出的 `diff`、`order` 与首轮完全一致，不会误判 `no_change` 或触发 `full_fallback`。② `fsoft_runtime.py` 移除 exec 改写上游源码与 `tree_coverage.py`，改为仅在 `payload.resume === true` 时包装 `LeafAgentRunner.run` 按页跳过并回放账本；全新增量不挂载任何包装、直接走上游原生流程。③ 上游会把模型失败吞进 `CallCost.error` 而不抛异常，现对含失败调用或抛异常的叶子不写断点 `completed`，保证续跑一定重试失败页。
+- 重构增量续跑中间层，消除「续跑即清空重跑 / 误判无变化 / 已完成删页或新页被预检误判 / 源码 exec 脆弱耦合」根因：① `hydrateDocsDir` 在续跑（`resume=true`，`keepPages` 恒为非 null 数组）时把 `module_tree.json`、依赖图、索引等元数据一律覆盖还原为受管基线（含断点为空的首轮中断场景），只保留断点已完成叶子写入的新页（含 hierarchical 子目录页），并保持已完成 DELETE 叶子删掉的页不复活、清理其余非基线孤儿 .md；由此上游 `IncrementalUpdater._run` 算出的 `diff`、`order` 与首轮完全一致。② `native-run.js` 的陈页清退 / 缺页 / overview 陈链转全量预检只在非续跑（`!resume`）执行，续跑直接交给上游原生 `repair_tree` + fallback 比值检查 + Step 6.1 处理，避免已完成删页触发 `missing` 误转全量、已完成新建页被 `staleDocPages` 误删。③ `fsoft_runtime.py` 移除 exec 改写上游源码，仅通过包装上游方法实现：包装 `LeafAgentRunner.__init__` 补齐未归属文件（上游 Step 6.1 `generate_module_documentation` 末尾有 `validate_module_file_coverage`，需防止历史未归属文件触发失败）；仅在 `resume=true` 时额外包装 `LeafAgentRunner.run` 按页跳过并回放账本，且对含 `CallCost.error` 失败调用或抛异常的叶子不写断点，保证续跑重试失败页。
 
 ### Added
 

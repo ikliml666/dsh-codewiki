@@ -1049,11 +1049,11 @@ def action_generate(request_id, payload, is_update=False):
         # 一次字典查找）。实测两端产物指纹一致（595 组件 / 93 叶子 / 73c13b9e890c331d），
         # 源码版耗时 1.27 s 对补丁版 1.36 s，因此补丁层退役。
 
-        # 增量轮：叶子按上游串行执行；只有续跑（resume=True）才挂载断点续跑包装，
-        # 全新一轮必须直接走上游原生执行，避免同 jobId 的旧断点让新任务跳过叶子。
-        if is_update and payload.get("resume") is True:
-            from fsoft_runtime import install_incremental_runtime
-            install_incremental_runtime(resume=True)
+        # 增量轮：叶子按上游串行执行。文件归属补齐所有增量都需要（上游 Step 6.1 有覆盖校验）；
+        # 断点续跑包装只在 resume=True 时挂载，全新一轮绝不读取或跳过旧断点。
+        if is_update:
+            from fsoft_runtime import install_incremental_adapters
+            install_incremental_adapters(resume=payload.get("resume") is True)
 
         # TechDocs 导出（上游 a1b9f4a 的 PR #155）：把刚写好的 docs 树转成 mkdocs 站点。
         # 目标目录放在**仓库外**的临时位置，由 Node 侧读成写集的一部分再落进
