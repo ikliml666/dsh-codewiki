@@ -552,11 +552,15 @@ await test('client.js：apiGet 15s 超时、ReposTab 三态/切后台暂停/stal
   assert.deepEqual(tabIds(), ['tabOverview', 'tabTasks', 'tabSettings'])
   // 点「任务」
   tabs.find((b) => textOf(b) === 'tabTasks').props.onClick()
-  jobsResponses.push({ ok: true, json: async () => ({ jobs: [{ id: 'j1', cwd: 'C:/repoA', stage: 'running', kind: 'compile', taskList: [] }] }) })
+  jobsResponses.push({ ok: true, json: async () => ({ jobs: [{ id: 'j1', cwd: 'C:/repoA', stage: 'articles', channel: 'native', nativeStage: 'articles', nativePercent: 54, writtenCount: 21, nativeDetail: '正在写 foo/bar', createdAt: new Date().toISOString(), kind: 'compile', taskList: [] }] }) })
+  tree = mini.render(CodewikiPanel)
+  await sleep(20)
   tree = mini.render(CodewikiPanel)
   await sleep(20)
   tree = mini.render(CodewikiPanel)
   assert.equal(jobFetchCalls().length, 1, '切到任务页应拉一次 /jobs')
+  const taskCards = queryAll(tree, (n) => n.props['data-dscw-p-job'] !== undefined)
+  assert.ok(taskCards.some((c) => textOf(c).includes('writtenLabel 21 unitArticle')), '写文章卡片应显示已写篇数且不抛 ReferenceError')
   assert.equal(calls.fetch.find((f) => f.url.includes('/jobs')).opts.signal instanceof AbortSignal, true, 'apiGet 应携带 AbortSignal')
   assert.equal(calls.fetch.find((f) => f.url.includes('/jobs')).opts.signal instanceof AbortSignal, true, 'signal 应存在')
 

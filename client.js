@@ -63,7 +63,7 @@ window.__ModuleLoader__.load({
       return Math.max(0, Math.min(100, Math.round(job.nativePercent)))
     }
     const articlesWrittenNum = (job) => Number(job.nativePagesWritten ?? job.writtenCount) || 0
-    const articlesCountText = (job) => `${t('writtenLabel')} ${articlesWrittenNum(job)} ${t('unitArticle')}`
+    const articlesCountText = (job, translate) => `${translate('writtenLabel')} ${articlesWrittenNum(job)} ${translate('unitArticle')}`
     const isWritingArticles = (job) => job.channel === 'native' && (job.nativeStage === 'articles' || job.stage === 'articles')
     // 每个阶段一个固定色相，用来在同一条进度条里区分「时间花在哪一步」。
     // 色相挑的是彼此相距 40° 上下、且在中低饱和下仍能分辨的几支：青→蓝→紫→琥珀→绿。
@@ -1955,7 +1955,7 @@ window.__ModuleLoader__.load({
                   : `${r.expanded ? r.label : stageLabel(r.stage)} · ${fmtMs(dur ?? 0)}`,
               },
                 el('i', { 'data-swatch': '' }),
-                `${name} ${running ? (r.stage === 'articles' && isWritingArticles(job) ? `${articlesWrittenNum(job)} ${t('unitArticle')}` : `${pct}%`) : fmtMs(dur ?? 0)}`)
+                `${name} ${running ? (r.stage === 'articles' && isWritingArticles(job) ? `${articlesWrittenNum(job)} ${tBound('unitArticle')}` : `${pct}%`) : fmtMs(dur ?? 0)}`)
             }))
         }
         const overallPct = (job) => {
@@ -2442,7 +2442,7 @@ window.__ModuleLoader__.load({
               const ns = nativeStageName(job.nativeStage)
               const selfPct = nativeSelfPct(job)
               if (active && ns) meta.push(isWritingArticles(job)
-                ? `${t('nativeStageLabel')} ${ns}（${articlesCountText(job)}）${job.nativeDetail ? ` · ${job.nativeDetail}` : ''}`
+                ? `${t('nativeStageLabel')} ${ns}（${articlesCountText(job, t)}）${job.nativeDetail ? ` · ${job.nativeDetail}` : ''}`
                 : `${t('nativeStageLabel')} ${ns}${selfPct != null ? ` ${selfPct}%` : ''}`)
               const nr = job.nativeResult
               if (!active && nr?.gate?.outcome) meta.push(`${t('gateLabel')} ${nr.gate.outcome}`)
@@ -2498,7 +2498,7 @@ window.__ModuleLoader__.load({
             const headMeta = []
             if (active) headMeta.push(`${stepName(curStep)}${liveMs != null ? ` ${fmtMs(liveMs)}` : ''}`)
             if (ns) headMeta.push(isWritingArticles(job)
-              ? articlesCountText(job)
+              ? articlesCountText(job, t)
               : `${ns}${nativeSelfPct(job) != null ? ` ${nativeSelfPct(job)}%` : ''}`)
             return el('div', {
               key: job.id, 'data-dscw-p-job': '',
