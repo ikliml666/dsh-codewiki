@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { hydrateDocsDir, readSafeResumePages } from '../lib/engine/native-state.js'
+import { hydrateDocsDir, readCheckpointPages } from '../lib/engine/native-state.js'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-hydrate-'))
 try {
@@ -34,7 +34,7 @@ try {
     },
   }))
 
-  const { keepPages, removedPages } = readSafeResumePages(docsDir)
+  const { keepPages, removedPages } = readCheckpointPages(docsDir)
   assert.deepEqual(keepPages, ['a.md'], '只有已完成叶子的页面可保留')
   assert.deepEqual(removedPages, ['gone.md'], '已完成删页叶子移除的页必须记录')
   const res = hydrateDocsDir({ stateDir, repoRoot, docsDir, overwrite: false, keepPages, removedPages })
@@ -50,7 +50,7 @@ try {
 
   // 版本不匹配的断点不认
   fs.writeFileSync(path.join(docsDir, 'dsh_leaf_checkpoint.json'), JSON.stringify({ version: 3, completed: { a: {} } }))
-  assert.deepEqual(readSafeResumePages(docsDir), { keepPages: [], removedPages: [] })
+  assert.deepEqual(readCheckpointPages(docsDir), { keepPages: [], removedPages: [] })
 
   // hierarchical 布局：子模块 stem=login 实际在 auth/login.md，已写与已删都不能被覆盖/复活
   fs.mkdirSync(path.join(stateDocs, 'auth'), { recursive: true })
@@ -66,12 +66,34 @@ try {
       gone2: { delta: { pages_removed: ['gone2'] } },
     },
   }))
-  const nested = readSafeResumePages(docsDir, stateDocs)
+  const nested = readCheckpointPages(docsDir, stateDocs)
   assert.deepEqual(nested.keepPages, ['auth/login.md'])
   assert.deepEqual(nested.removedPages, ['auth/gone2.md'])
   hydrateDocsDir({ stateDir, repoRoot, docsDir, overwrite: false, ...nested })
   assert.equal(fs.readFileSync(path.join(docsDir, 'auth', 'login.md'), 'utf8'), '# NEW complete login', '嵌套已完成子模块页必须保留新内容')
   assert.equal(fs.existsSync(path.join(docsDir, 'auth', 'gone2.md')), false, '嵌套已删子模块页不能在续跑时复活')
+
+  // 空断点（首个叶子还没写完即重启）：即使 completed={} 也必须把已被首轮改写的 module_tree 还原回基线
+  fs.writeFileSync(path.join(docsDir, 'module_tree.json'), JSON.stringify({ A: {}, B: {}, C: {} }))
+  fs.writeFileSync(path.join(docsDir, 'dsh_leaf_checkpoint.json'), JSON.stringify({ version: 4, completed: {} }))
+  const emptyCp = readCheckpointPages(docsDir)
+  assert.deepEqual(emptyCp, { keepPages: [], removedPages: [] })
+  hydrateDocsDir({ stateDir, repoRoot, docsDir, overwrite: false, ...emptyCp })
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(docsDir, 'module_tree.json'), 'utf8'))).sort(), ['A', 'B'], '空断点续跑也必须用基线覆盖 module_tree.json')
+
+  // 已完成新建模块 c（不在基线树里）：必须保留现场文件
+  fs.writeFileSync(path.join(docsDir, 'c.md'), '# NEW module c')
+  fs.writeFileSync(path.join(docsDir, 'dsh_leaf_checkpoint.json'), JSON.stringify({
+    version: 4, completed: { c: { delta: { pages_written: ['c'] } } },
+  }))
+  const createCp = readCheckpointPages(docsDir)
+  assert.deepEqual(createCp.keepPages, ['c.md'])
+  hydrateDocsDir({ stateDir, repoRoot, docsDir, overwrite: false, ...createCp })
+  assert.equal(fs.readFileSync(path.join(docsDir, 'c.md'), 'utf8'), '# NEW module c', '已完成新建模块页必须保留')
+
+  const runSrc = fs.readFileSync(new URL('../lib/engine/native-run.js', import.meta.url), 'utf8')
+  assert.ok(runSrc.includes('if (!resume) {'), 'native-run 的陈页/缺页/overview 预检必须只在非续跑执行')
+  assert.ok(!runSrc.includes('safePages?.keepPages ?? null'), '不得再有无意义的可选链默认值兜底')
 
   console.log('verify-resume-hydrate: OK')
 } finally {

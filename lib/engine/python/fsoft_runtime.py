@@ -1,4 +1,11 @@
-"""增量叶子断点续跑：只包装上游 `LeafAgentRunner.run`，不改写上游 `_run` 源码。
+"""增量适配层（只包装上游类方法，不 exec、不改写上游 `_run` 源码）：
+
+- `LeafAgentRunner.__init__`：把依赖图里未被任何叶子认领的文件补挂到已有叶子。
+  上游 Step 6.1 `generate_module_documentation` 末尾会执行
+  `validate_module_file_coverage`，而 `repair_tree` / `close_ownership` 只认领本轮 diff
+  涉及的变更组件；历史漏挂文件不清掉，Step 6.1 末尾必抛 Invalid module file coverage。
+- `LeafAgentRunner.run`（仅 `resume=True` 时挂载）：续跑跳过断点已完成叶子并回放账本。
+
 
 工作方式（第一性原理）：
 1. 续跑时由 Node 侧 `native-run.js` 把基线元数据（module_tree / 依赖图 / 索引）还原回
@@ -19,6 +26,9 @@ from pathlib import Path
 from typing import Any
 
 from codewiki.src.be.updater.leaf_agent import LeafAgentRunner
+from codewiki.src.config import MODULE_TREE_FILENAME
+from codewiki.src.utils import file_manager
+from tree_coverage import adopt_unowned_files
 
 logger = logging.getLogger("codewiki.src.be")
 
@@ -81,10 +91,38 @@ def _load_completed(docs_dir: str, record: Any) -> dict[str, Any]:
     return completed
 
 
-def install_incremental_runtime(resume: bool = False) -> None:
-    """包装 `LeafAgentRunner.run`；非续跑先清旧断点，续跑只跳过已确认成功的叶子。"""
+def adopt_tree_coverage(runner: Any) -> None:
+    """在叶子执行前补齐未归属文件（内存树与磁盘 module_tree.json 同步、幂等）。"""
+    tree = getattr(runner, "tree", None)
+    graph = getattr(runner, "graph", None)
+    if not isinstance(tree, dict) or not tree or not graph:
+        return
+    adopted = adopt_unowned_files(tree, graph, runner.opts)
+    docs_path = Path(str(runner.docs_dir)) / MODULE_TREE_FILENAME
+    if docs_path.is_file():
+        disk_tree = file_manager.load_json(str(docs_path))
+        if isinstance(disk_tree, dict) and disk_tree:
+            adopt_unowned_files(disk_tree, graph, runner.opts)
+            file_manager.save_json(disk_tree, str(docs_path))
+    if adopted:
+        runner.record.detector_notes.append(
+            f"补齐 {len(adopted)} 个未归属文件到已有叶子：{', '.join(adopted[:3])}"
+        )
+
+
+def install_incremental_adapters(resume: bool = False) -> None:
+    """包装增量叶子执行器：所有增量补齐文件归属；`resume=True` 时额外启用断点续跑。"""
+    if not getattr(LeafAgentRunner, "_dsh_coverage_installed", False):
+        orig_init = LeafAgentRunner.__init__
+
+        def wrapped_init(self: Any, *args: Any, **kwargs: Any) -> None:
+            orig_init(self, *args, **kwargs)
+            adopt_tree_coverage(self)
+
+        LeafAgentRunner.__init__ = wrapped_init
+        LeafAgentRunner._dsh_coverage_installed = True
+
     if not resume:
-        logger.debug("增量全新执行，不读取任何旧叶子断点")
         return
     if getattr(LeafAgentRunner, "_dsh_resume_installed", False):
         return

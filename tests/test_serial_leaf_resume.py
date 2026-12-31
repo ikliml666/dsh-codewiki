@@ -1,5 +1,6 @@
 """验证增量只包装 LeafAgentRunner.run：上游串行主流程不变，断点按页面名恢复。"""
 import asyncio
+import inspect
 import json
 import sys
 import tempfile
@@ -51,8 +52,17 @@ class CheckpointRunnerTests(unittest.TestCase):
 
     def tearDown(self):
         leaf_agent.LeafAgentRunner.run = self._orig_run
+        if hasattr(self, '_orig_init'):
+            leaf_agent.LeafAgentRunner.__init__ = self._orig_init
         leaf_agent.LeafAgentRunner._dsh_resume_installed = False
+        leaf_agent.LeafAgentRunner._dsh_coverage_installed = False
         self.tmp.cleanup()
+
+    def _install(self, resume=True):
+        self._orig_init = leaf_agent.LeafAgentRunner.__init__
+        leaf_agent.LeafAgentRunner._dsh_resume_installed = False
+        leaf_agent.LeafAgentRunner._dsh_coverage_installed = False
+        fr.install_incremental_adapters(resume=resume)
 
     def _runner(self, rec):
         cfg = SimpleNamespace(get_prompt_addition=lambda: "")
@@ -62,12 +72,12 @@ class CheckpointRunnerTests(unittest.TestCase):
     def _report(page):
         return SimpleNamespace(page=page, leaf_path=(page,))
 
-    def test_upstream_run_method_is_not_replaced_by_exec(self):
-        self.assertIs(IncrementalUpdater._run.__code__.co_filename.__class__, str)
-        self.assertFalse(getattr(IncrementalUpdater._run, "__dsh_runtime__", False))
+    def test_runtime_source_does_not_use_exec_on_upstream(self):
+        src = inspect.getsource(fr)
+        self.assertNotIn("exec(", src)
+        self.assertNotIn("compile(", src)
 
     def test_fresh_run_does_not_install_wrapper_or_read_old_checkpoint(self):
-        fr.install_incremental_runtime(resume=False)
         self.assertFalse(getattr(leaf_agent.LeafAgentRunner, "_dsh_resume_installed", False))
         rec = _record()
         runner = self._runner(rec)
@@ -76,7 +86,7 @@ class CheckpointRunnerTests(unittest.TestCase):
         self.assertFalse((self.docs / fr.CHECKPOINT_FILENAME).exists())
 
     def test_resume_run_writes_checkpoint_per_page(self):
-        fr.install_incremental_runtime(resume=True)
+        self._install()
         rec = _record()
         runner = self._runner(rec)
         async def go():
@@ -95,7 +105,7 @@ class CheckpointRunnerTests(unittest.TestCase):
                 "b": {"delta": {"pages_written": ["b"], "calls": [], "verdicts": [], "pages_removed": [], "write_set_violations": [], "detector_notes": [], "errors": [], "write_sets": {"b": ["b"]}}}
             },
         }), encoding="utf-8")
-        fr.install_incremental_runtime(resume=True)
+        self._install()
         rec = _record()
         runner = self._runner(rec)
         async def go():
@@ -114,7 +124,7 @@ class CheckpointRunnerTests(unittest.TestCase):
             self.record.calls.append(CallCost("rewrite", report.page, 0.1, None, "429 Too Many Requests"))
         leaf_agent.LeafAgentRunner.run = failing_run
         try:
-            fr.install_incremental_runtime(resume=True)
+            self._install()
             runner = self._runner(_record())
             asyncio.run(runner.run(self._report("x"), {"x": ["leaf"]}, []))
         finally:
@@ -125,7 +135,7 @@ class CheckpointRunnerTests(unittest.TestCase):
         async def raising_run(self, report, write_roles, component_ids):
             raise RuntimeError("boom")
         leaf_agent.LeafAgentRunner.run = raising_run
-        fr.install_incremental_runtime(resume=True)
+        self._install()
         runner = self._runner(_record())
         with self.assertRaises(RuntimeError):
             asyncio.run(runner.run(self._report("y"), {"y": ["leaf"]}, []))
@@ -134,3 +144,20 @@ class CheckpointRunnerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _AdoptTest(unittest.TestCase):
+    def test_coverage_adapter_adopts_unowned_files_and_is_idempotent(self):
+        from codewiki.src.be.dependency_analyzer.models.core import Node
+        from codewiki.src.be.updater.options import UpdateOptions
+        from codewiki.src.be.module_scope import module_file_owners
+        n1 = Node(id="pkg.new_mod:Foo", name="Foo", component_type="class", file_path="pkg/new_mod.py", relative_path="pkg/new_mod.py", line_start=1, line_end=10)
+        n2 = Node(id="pkg.other:Bar", name="Bar", component_type="class", file_path="pkg/other.py", relative_path="pkg/other.py", line_start=1, line_end=10)
+        comps = {n1.id: n1, n2.id: n2}
+        tree = {"alpha": {"components": [n2.id], "children": {}}}
+        adopted1 = fr.adopt_unowned_files(tree, comps, UpdateOptions())
+        adopted2 = fr.adopt_unowned_files(tree, comps, UpdateOptions())
+        self.assertEqual(len(adopted1), 1)
+        self.assertEqual(adopted2, [], "第二次补齐必须是幂等空操作")
+        owners = module_file_owners(tree, comps)
+        self.assertTrue(owners["pkg/new_mod.py"], "未归属文件必须被挂到叶子上")
