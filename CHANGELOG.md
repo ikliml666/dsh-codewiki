@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- 修复增量续跑/宿主重启接管后 100% 清空重跑、反复空烧额度的根因：① `_signature` 原先把 `extra.resumeBaselineDocsDir` 算进哈希，首次运行（`resume=false`，无该键）与接管重跑（`resume=true`，带该键）签名必然不同，触发 `_load_completed` 恢复受管基线并全量重跑；现从签名中剔除 `resume`、`resumeBaselineDocsDir`、`moduleConcurrency` 三个调度参数；② checkpoint 原先只保存记账 delta 而不保存页面正文，续跑时 `docsDir` 已被 `hydrateDocsDir(overwrite: true)` 覆盖回旧基线，跳过已完成叶子会丢失其已写页面；现每批合并落盘 checkpoint 时同步把页面快照写到 `docsDir` 同级的 `*.leaf-snapshot` 目录，恢复断点时一并写回 `docsDir`。
+
 - 修复增量写作期间「已写篇数」长时间停在 0 篇：`fsoft_runtime.py` 的每个隔离叶子 `runner.run` 一结束（或串行冲突重跑完）就立即把 `task_record.pages_written` 累加进实时集合 `live_stems` 并输出 `DSH leaf finished pages=N leaves=d/t`，`entry.py` 探针解析该日志更新 `pagesWritten` 与完成模块数（原逻辑要等整批并发叶子全部完成并合并回 `docsDir` 才计数，同批有一个大模块未写完时已完成叶子也显示 0 篇）；面板「已合并 X/Y」措辞同步改为「已完成 X/Y」。
 
 - 修复面板写文章阶段渲染崩溃（`ReferenceError: t is not defined`）：`articlesCountText` 与 `stageLegend` 不在 `jobCard` 局部 `t` 作用域内，改为显式传 `translate` / 使用 `tBound`；补入真实挂载 `CodewikiPanel` 并渲染写文章中原生任务的端到端断言（此前只测非写文章阶段任务，漏掉了该路径）。

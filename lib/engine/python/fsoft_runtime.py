@@ -83,6 +83,22 @@ def write_checkpoint(docs_dir: str | os.PathLike[str], signature: str, completed
     os.replace(tmp, target)
 
 
+def _snapshot_dir(docs_dir: str | os.PathLike[str]) -> Path:
+    # 放在 docsDir 同级目录，避免被引擎扫描或被 _sync_snapshot 自身 rglob 进去。
+    return Path(docs_dir).parent / (Path(docs_dir).name + ".leaf-snapshot")
+
+
+def _sync_snapshot(docs_dir: str, snapshot: Path) -> None:
+    snapshot.mkdir(parents=True, exist_ok=True)
+    # 只同步 markdown 页面（其余 module_tree / 状态文件由批次合并同步写入）
+    for item in Path(docs_dir).rglob("*"):
+        if item.is_file():
+            rel = item.relative_to(docs_dir)
+            dst = snapshot / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, dst)
+
+
 def clear_checkpoint(docs_dir: str | os.PathLike[str]) -> None:
     checkpoint_path(docs_dir).unlink(missing_ok=True)
 
@@ -100,8 +116,13 @@ def _canonical(value: Any) -> Any:
 
 
 def _signature(updater: IncrementalUpdater, order: list[tuple[str, ...]], new_tree: dict[str, Any], new_graph: dict[str, Any]) -> str:
-    options = updater.opts.to_dict()
-    options.get("extra", {}).pop("resume", None)
+    options = copy.deepcopy(updater.opts.to_dict())
+    extra = options.get("extra", {})
+    # resume / resumeBaselineDocsDir / moduleConcurrency 只是调度参数：
+    # 若算进签名，第 1 次运行(resume=false)与重跑接管(resume=true)的签名必然不同，
+    # 导致每次重启接管都判为「签名变化」、恢复基线并从头重跑全部叶子。
+    for k in ("resume", "resumeBaselineDocsDir", "moduleConcurrency"):
+        extra.pop(k, None)
     material = {
         "adapter": ADAPTER_VERSION,
         "revision": updater.record.revision,
@@ -145,6 +166,16 @@ def _load_completed(updater: IncrementalUpdater, signature: str) -> dict[str, An
         logger.warning("增量断点签名已变化，已恢复受管基线并重跑全部叶子：%s", path)
         return {}
     completed = saved["completed"]
+    snapshot = _snapshot_dir(updater.docs_dir)
+    if snapshot.is_dir():
+        # 上一批合并回 docsDir 的页面正文必须一并恢复：
+        # 外层在 resume 时已用受管基线覆盖了 docsDir，只恢复记账 delta 会把已完成页内容丢掉。
+        for item in snapshot.rglob("*"):
+            if item.is_file():
+                rel = item.relative_to(snapshot)
+                dst = Path(updater.docs_dir) / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(item, dst)
     for key in sorted(completed, key=int):
         _merge_delta(updater.record, completed[key])
     logger.info("从增量断点恢复 %d 个已完成叶子", len(completed))
@@ -305,6 +336,7 @@ async def run_leaf_order(
                     completed[key] = _delta(task_record)
                 claimed.update(changes)
                 write_checkpoint(updater.docs_dir, signature, completed)
+                _sync_snapshot(updater.docs_dir, _snapshot_dir(updater.docs_dir))
             progress_logger.info("DSH leaf progress: %d/%d (merged) pages=%d", len(completed), total_leaves, _pages_written_count())
         clear_checkpoint(updater.docs_dir)
     finally:
