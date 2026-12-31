@@ -49,6 +49,33 @@ const DEFAULT_CONCURRENCY = 2
 // 真机上 change_set_management 模块撞满 100 次请求后抛错，已写好的 31 篇被记成 partial。
 // 300 是「大模块一轮能写完」的经验上限，同时保留硬顶 1000 防止配置失误拖成一小时。
 const DEFAULT_REQUEST_LIMIT = 100  // 上游写作 agent 的默认单模块请求预算
+// 429 限流接力：桥遇到 429 立即判本轮失败、不等冷却，任务收尾后自动重新提交同仓库的
+// 编译任务接力。连续 RATE_LIMIT_ALL_NODES_STREAK 个任务都 429 → 视为所有节点都在限流，
+// 先等冷却（retryAfter 或 60s）再重提；等待不放弃任务，冷却后继续接力。
+const RATE_LIMIT_ALL_NODES_STREAK = 3
+const RATE_LIMIT_WAIT_DEFAULT_MS = 60_000
+const RATE_LIMIT_WAIT_MAX_MS = 30 * 60_000
+
+// 429 后要等多久才重提：优先用桥透出的 retryAfterMs，其次解析错误消息里的
+// 「最早可于 <ISO> 再试」，都没有就用默认 60s（上限 30 分钟）。
+export function rateLimitRetryWaitMs(rateLimitRetryAfterMs, rateLimitMessage) {
+  const hint = Number(rateLimitRetryAfterMs)
+  if (Number.isFinite(hint) && hint > 0) return Math.min(hint, RATE_LIMIT_WAIT_MAX_MS)
+  const m = /最早可于\s*([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9]{2}:?[0-9]{2}))\s*再试/.exec(String(rateLimitMessage ?? ''))
+  if (m) {
+    const ms = Date.parse(m[1]) - Date.now()
+    if (Number.isFinite(ms) && ms > 0) return Math.min(ms, RATE_LIMIT_WAIT_MAX_MS)
+  }
+  return RATE_LIMIT_WAIT_DEFAULT_MS
+}
+
+// 429 接力判定（纯函数，便于单测）：none=不接力（非 429/已取消）、
+// relay=立即重提、wait=连续 RATE_LIMIT_ALL_NODES_STREAK 个任务 429 后等冷却再重提。
+export function decideRateLimitRelay({ rateLimited, cancelled, relayDepth }) {
+  if (rateLimited !== true || cancelled === true) return 'none'
+  if (Number(relayDepth) + 1 >= RATE_LIMIT_ALL_NODES_STREAK) return 'wait'
+  return 'relay'
+}
 // 编译产物路径：自动提交、忽略检测、待提交提醒共用的唯一定义。永远只认这两个 pathspec，
 // 不扩成 -A / 整个工作树（否则会把用户手上的其它改动卷进自动提交）。
 const WIKI_PATHS = ['.codewiki', 'CodeWiki.md']
@@ -1203,6 +1230,8 @@ export function createJobService(config) {
   let ticking = false
   let stopped = false
   let seq = 0
+  // 429 限流接力：等冷却到点后再自动重提的接力队列（[{ at, params, fromJobId }]）。
+  const rateLimitRelay = { pending: [] }
   // 实例身份：tick 只推进本实例创建的 job（owner 缺失=0.4.2 残留，任何实例可接管续查）。
   // 否则另一实例的 tick 会用 loadJobs 旧快照重复推进同一 job——双提交批量。
   const instanceId = `svc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -1362,6 +1391,74 @@ export function createJobService(config) {
     job.finishedAt = new Date().toISOString()
     note(job, `任务终态：${describeOutcome(stage, blockers)}`)
     touch(job)
+  }
+
+  // ── 429 限流：本轮判失败 → 自动重新提交任务接力 ───────────────────────────
+  // 桥遇 429 不再退避等待（见 llm-bridge.js），整轮由 channel_breaker 判停并收尾。
+  // 收尾后在这里自动重新提交同仓库任务接力；连续 RATE_LIMIT_ALL_NODES_STREAK 个任务
+  // 都 429 才等冷却（retryAfter 或默认 60s），一条接力链最多 RATE_LIMIT_RELAY_MAX 次。
+  function launchRelayJob(params, fromJob) {
+    void Promise.resolve()
+      .then(() => submit(params))
+      .then((r) => {
+        if (fromJob && r?.job?.id && !fromJob.relayJobId) {
+          fromJob.relayJobId = r.job.id
+          touch(fromJob)
+          flush()
+        }
+      })
+      .catch((err) => {
+        if (fromJob) {
+          note(fromJob, `429 接力任务提交失败：${String(err?.message ?? err).slice(0, 200)}`)
+          touch(fromJob)
+          flush()
+        }
+      })
+  }
+
+  function afterRateLimitOutcome(job, res) {
+    const depth = Number(job.relayCount ?? 0)
+    const action = decideRateLimitRelay({
+      rateLimited: res?.rateLimited === true,
+      cancelled: job.cancelRequested === true,
+      relayDepth: depth,
+    })
+    if (action === 'none') return
+    const params = {
+      kind: job.kind,
+      cwd: job.cwd,
+      wikiPath: job.wikiPath,
+      scope: job.scope,
+      language: job.language,
+      auto: job.auto === true,
+      sessionId: job.sessionId ?? null,
+      prebuiltTasks: job.kind === 'stale' ? (job.tasks ?? job.pendingTasks ?? []) : undefined,
+      changeSet: job.changeSet ?? undefined,
+      relayOf: job.id,
+      relayCount: depth + 1,
+    }
+    if (action === 'wait') {
+      const waitMs = rateLimitRetryWaitMs(res?.rateLimitRetryAfterMs, res?.rateLimitMessage)
+      rateLimitRelay.pending.push({ at: Date.now() + waitMs, params, fromJobId: job.id })
+      note(job, `连续 ${depth + 1} 个任务 429（所有节点都被判定限流）：等待 ${Math.round(waitMs / 1000)}s 后自动重新提交接力`)
+      touch(job)
+      return
+    }
+    note(job, `本轮遇 429 限流，已判失败；立即自动重新提交编译任务接力（第 ${depth + 1} 次）`)
+    touch(job)
+    launchRelayJob(params, job)
+  }
+
+  // 冷却到点的等待中接力由 tick 每次检查后重新提交（进程重启会丢 pending，可接受）。
+  function kickDeferredRelays() {
+    if (!rateLimitRelay.pending.length) return
+    const now = Date.now()
+    const due = rateLimitRelay.pending.filter((p) => p.at <= now)
+    rateLimitRelay.pending = rateLimitRelay.pending.filter((p) => p.at > now)
+    for (const p of due) {
+      const from = p.fromJobId ? jobs.find((j) => j.id === p.fromJobId) ?? null : null
+      launchRelayJob(p.params, from)
+    }
   }
 
   // 更新记录落盘（吸收自 FSoft updater 的 record）：一次编译做了什么、为什么、哪些变化
@@ -1675,6 +1772,7 @@ export function createJobService(config) {
         // 不在这里提交：commit 已在落地器里完成（提交失败会进 blockers，终态不会是
         // done）。再提交一次只会重复提交同一批产物。
         finishJob(job, res.outcome, res.blockers ?? [])
+        afterRateLimitOutcome(job, res)
       }
       flush() // 收割即落盘：不把终态押在「下一个 tick 还会按时到来」上
       return true
@@ -1743,6 +1841,7 @@ export function createJobService(config) {
 
   async function tickBody() {
     {
+      kickDeferredRelays()
       const diskJobs = mergeFromDisk()
       syncCancelFlags(diskJobs)
       for (const job of jobs) {
@@ -1870,7 +1969,7 @@ export function createJobService(config) {
     }
   }
 
-  async function submit({ kind, cwd, wikiPath, scope, language, prebuiltTasks, auto, sessionId, changeSet }) {
+  async function submit({ kind, cwd, wikiPath, scope, language, prebuiltTasks, auto, sessionId, changeSet, relayOf = null, relayCount = 0 }) {
     const c0 = liveConfig(config)
     const exHit = excludedItem(cwd, c0.excludePaths)
     if (exHit) {
@@ -1917,6 +2016,9 @@ export function createJobService(config) {
       stage: 'submitting',
       auto: auto === true,
       sessionId: sessionId ?? null, // 发起会话记账（面板/自动调度为 null）
+      // 429 限流接力链：由哪个任务接力而来、链上第几次自动重提（0 = 原始任务）。
+      relayOf: relayOf ?? null,
+      relayCount: Number(relayCount) || 0,
       plan: null,
       batchRef: null,
       tasks: [],

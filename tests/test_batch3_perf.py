@@ -267,6 +267,28 @@ class ChannelBreakerCallLlmTests(unittest.TestCase):
                 self.assertTrue(breaker.tripped)
                 self.tearDown()
 
+    def test_rate_limit_429_trips_breaker_immediately(self):
+        class RateLimited(Exception):
+            status_code = 429
+            code = "RATE_LIMIT"
+
+        breaker = channel_breaker.install(empty_streak_limit=10)
+        from openai import OpenAI, AsyncOpenAI
+        self.assertEqual(OpenAI(api_key="x", base_url="http://127.0.0.1:1/v1").max_retries, 0)
+        self.assertEqual(AsyncOpenAI(api_key="x", base_url="http://127.0.0.1:1/v1").max_retries, 0)
+        calls = {"n": 0}
+
+        def fake_create(**kwargs):
+            calls["n"] += 1
+            raise RateLimited("wb-cn-cooldown")
+
+        with patch.object(llm_services, "create_openai_client", return_value=self._fake_client(fake_create)):
+            with self.assertRaises(channel_breaker.ChannelBreakerTripped):
+                cm.call_llm("p", self._cfg())
+        self.assertTrue(breaker.tripped)
+        self.assertEqual(calls["n"], 1, "429 应立即熔断整轮，不再向上游重试")
+        self.tearDown()
+
 
 class ClusterModulesTests(unittest.TestCase):
     def test_parse_mapping_text_variants(self):

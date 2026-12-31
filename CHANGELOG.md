@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- 429 限流不再等待冷却：模型桥遇到 `RATE_LIMIT`（HTTP 429）立即判本次请求失败，不再按 `providerRetryAfterMs` 退避重试；引擎侧 `channel_breaker` 把 429 补成整轮判停（已写文章仍按 partial 交付），并关掉 openai SDK 自带重试（默认 max_retries=2 会在 429 后自行退避）。任务收尾后由 `index.js` 自动重新提交同仓库的新编译任务接力（job 记 `relayOf` / `relayCount`，stale 任务保留 `prebuiltTasks`）。连续 3 个任务都 429（视为所有节点都被判定限流）才按冷却时间（`rateLimitRetryAfterMs`、错误里的「最早可于 … 再试」或默认 60s）等待后再重提，冷却后继续接力不放弃。`ACCOUNT_QUOTA` / `QUOTA` 额度耗尽不算限流、不触发接力。新增 `tests/verify-rate-limit-relay.mjs`（6 项）。
+
 **原生引擎「经常性部分完成（partial）」三类根因治理与上游 `bfa95b6` 同步。**
 
 - 模型桥吞掉上游错误帧导致整轮误熔断（本机近 30 个任务中 12 个 partial 里占 7 个）：DSH 把上游零正文（`EMPTY_RESPONSE`）、限流（`RATE_LIMIT`）、5xx 等收敛为 `finish(reason={kind:'error'|'aborted', failure})` 终止 `llm.stream()` 而不抛异常，旧桥把它折成 HTTP 200 + 空 `content` + 非法 `finish_reason='error'`，客户端不会重试、Python 端当成「模型连续 3 次空产出」直接熔断。现 `openai-bridge.js` 新增 `finishFailureToHttp()`（`finish_reason` 绝不返回 `'error'`），`llm-bridge.js` 在桥内对可恢复上游错误做带 `providerRetryAfterMs` 的指数退避重试（默认 4 次，不计入空产出游程、对客户端透明）；流式响应在首个正文/工具分片前先缓冲，确认非错误流再写 200 SSE 头；重试耗尽后按真实状态码（429/400/401/502/504）回 HTTP 错误；已输出流内正文后失败则发 OpenAI 流内 `error` 对象结束（绝不发正常 finish）；持续上游失败连续 12 次同样触发整轮熔断保护。

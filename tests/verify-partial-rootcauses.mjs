@@ -59,33 +59,33 @@ test('finishFailureToHttp 按 status 与 failure.code 映射 HTTP 状态', () =>
   assert.equal(finishFailureToHttp({ kind: 'stop' }), null)
 })
 
-test('桥在短暂上游限流时桥内退避重试成功，对客户端透明且不污染熔断', async () => {
+test('桥遇上游 429 限流不等待不重试：立即回 429 并记限流证据（失败由上层重新提交接力）', async () => {
   let call = 0
   const llm = {
     async *stream() {
       call++
-      if (call <= 2) {
-        yield { type: 'usage', usage: { inputTokens: 0, outputTokens: 0 } }
-        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', status: 429, message: '上游限流', providerRetryAfterMs: 20 } } }
-      } else {
-        yield { type: 'text-delta', index: 0, text: 'ok' }
-        yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 2 } }
-        yield { type: 'finish', reason: { kind: 'stop' } }
-      }
+      yield { type: 'usage', usage: { inputTokens: 0, outputTokens: 0 } }
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', status: 429, message: '上游限流', providerRetryAfterMs: 20 } } }
     },
   }
   const bridge = await startLlmBridge({ llm, provider: 'p', model: 'm', emptyStreakLimit: 3 })
   try {
-    const ok = await fetch(`${bridge.url}/chat/completions`, {
+    const t0 = Date.now()
+    const r = await fetch(`${bridge.url}/chat/completions`, {
       method: 'POST',
       headers: { authorization: `Bearer ${bridge.placeholderKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
     })
-    assert.equal(ok.status, 200)
-    assert.equal((await ok.json()).choices[0].message.content, 'ok')
-    assert.equal(bridge.stats().upstreamRetries, 2)
+    assert.equal(r.status, 429)
+    const body = await r.json()
+    assert.ok(body.error && typeof body.error.message === 'string')
+    assert.equal(call, 1, '429 不应在桥内重试')
+    assert.equal(bridge.stats().upstreamRetries, 0)
+    assert.equal(bridge.stats().rateLimitFailures, 1)
+    assert.equal(bridge.stats().lastRateLimit.retryAfterMs, 20)
     assert.equal(bridge.stats().emptyResponses, 0)
     assert.equal(bridge.stats().tripped, false)
+    assert.ok(Date.now() - t0 < 1000, '429 不应等待退避')
   } finally {
     await bridge.close()
   }
@@ -168,7 +168,7 @@ test('桥超时按可重试失败走重试并最终报错 504，客户端断连�
   const llmSlowRetry = {
     async *stream() {
       calls++
-      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', status: 429, message: 'rl' } } }
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', status: 503, message: 'upstream down' } } }
     },
   }
   const bCancel = await startLlmBridge({ llm: llmSlowRetry, provider: 'p', model: 'm', upstreamRetries: 5 })
