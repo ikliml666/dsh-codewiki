@@ -183,6 +183,11 @@ async def run_leaf_order(
     ]
     signature = _signature(updater, order, new_tree, new_graph)
     completed = _load_completed(updater, signature)
+    total_leaves = len(order)
+    # 走 codewiki.src.be logger：entry.py 的进度探针只挂在这个命名空间上，
+    # 而 fsoft_runtime 自身 logger 不在其下，探针收不到 Updating leaf。
+    progress_logger = logging.getLogger("codewiki.src.be")
+    progress_logger.info("DSH leaf progress: %d/%d (running)", len(completed), total_leaves)
     limit = max(1, min(int(updater.opts.extra.get("moduleConcurrency", 1)), 8))
 
     tasks = []
@@ -214,7 +219,7 @@ async def run_leaf_order(
             getattr(updater, "_dsh_graph_diff", None), updater.opts, task_record,
         )
         target = _WholeRepoReport(report, P.OVERVIEW_STEM) if updater.whole_repo else report
-        logger.info("Updating leaf %s (mode=%s, write set=%s)", "/".join(path), report.mode, sorted(roles))
+        progress_logger.info("Updating leaf %s (mode=%s, write set=%s)", "/".join(path), report.mode, sorted(roles))
         try:
             await runner.run(target, roles, component_ids)
         except Exception as exc:
@@ -273,6 +278,7 @@ async def run_leaf_order(
                     completed[key] = _delta(task_record)
                 claimed.update(changes)
                 write_checkpoint(updater.docs_dir, signature, completed)
+            progress_logger.info("DSH leaf progress: %d/%d (merged)", len(completed), total_leaves)
         clear_checkpoint(updater.docs_dir)
     finally:
         shutil.rmtree(workspaces, ignore_errors=True)

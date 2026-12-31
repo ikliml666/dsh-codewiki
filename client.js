@@ -47,12 +47,20 @@ window.__ModuleLoader__.load({
     // 界值来自 lib/engine/python/stage_map.py 的
     // FSOFT_STAGE_WEIGHTS={1:0.40, 2:0.20} × FSOFT_PROGRESS_CEILING=90。
     // 不归一化的话，graph 跑完只显示 36%，看上去永远没跑完。
-    const ENGINE_PCT = { env: [0, 100], graph: [0, 36], cluster: [36, 54] }
+    const ENGINE_PCT = { env: [0, 100], graph: [0, 36], cluster: [36, 54], articles: [54, 81], validate: [81, 90] }
     const withinRange = (stage, pct) => {
       const r = ENGINE_PCT[stage]
       if (!r || !Number.isFinite(pct)) return 0
       const span = r[1] - r[0] || 1
       return Math.max(0, Math.min(1, (pct - r[0]) / span))
+    }
+    // 当前 nativeStage 自己的完成百分比（0..100）：引擎报的是整轮百分比，
+    // articles 段落在 54..81、validate 落在 81..90，直接显示会把「刚进写文章」显示成 54%。
+    const nativeSelfPct = (job) => {
+      const ns = job.nativeStage
+      if (!Number.isFinite(job.nativePercent)) return null
+      if (ENGINE_PCT[ns]) return Math.round(withinRange(ns, job.nativePercent) * 100)
+      return Math.max(0, Math.min(100, Math.round(job.nativePercent)))
     }
     // 每个阶段一个固定色相，用来在同一条进度条里区分「时间花在哪一步」。
     // 色相挑的是彼此相距 40° 上下、且在中低饱和下仍能分辨的几支：青→蓝→紫→琥珀→绿。
@@ -1752,9 +1760,10 @@ window.__ModuleLoader__.load({
           if (idx < curIdx) return 1
           if (idx > curIdx) return 0
           if (NATIVE_TO_STEP[job.nativeStage] === stage && Number.isFinite(job.nativePercent)) {
-            // prepare 覆盖引擎的 env/graph/cluster 三段，引擎整体百分比在这段里
-            // 只走 0..54；不归一化的话准备跑完时这一段只填到 8.6%，总进度偏小一半。
-            if (stage === 'prepare') return withinRange('cluster', job.nativePercent)
+            // prepare 覆盖引擎的 env/graph/cluster 三段（0..54）；articles 段自身也只走
+            // 整体百分比的 54..81。不归一化的话刚进写文章就会直接显示 54%（总进度 49%）。
+            if (stage === 'prepare') return withinRange(job.nativeStage, job.nativePercent)
+            if (stage === 'articles') return withinRange('articles', job.nativePercent)
             return Math.max(0, Math.min(100, job.nativePercent)) / 100
           }
           const tl = Array.isArray(job.taskList) ? job.taskList : []
@@ -2402,9 +2411,12 @@ window.__ModuleLoader__.load({
 
           // 进行中任务全部展开（并发上限 3，同时跑多个是常态）；没有进行中的时候
           // 只留最近更新的一个当门面，其余收进「历史任务」折叠区。
+          // 按创建时间排：进行中的任务 updatedAt 每 10s 心跳/每帧进度都在刷新，
+          // 用 updatedAt 排序会让多个并行任务随各自最后刷新时间互相换位、上下跳动。
+          const byCreated = (a, b) => String(a.createdAt ?? a.updatedAt ?? '').localeCompare(String(b.createdAt ?? b.updatedAt ?? '')) || String(a.id ?? '').localeCompare(String(b.id ?? ''))
           const byUpdated = (a, b) => String(b.updatedAt ?? b.createdAt ?? '').localeCompare(String(a.updatedAt ?? a.createdAt ?? ''))
           const all = jobs ?? []
-          const actives = all.filter(isActive).sort(byUpdated)
+          const actives = all.filter(isActive).sort(byCreated)
           const shown = actives.length ? actives : (all.length ? [[...all].sort(byUpdated)[0]].flat() : [])
           const rest = all.filter((j) => !shown.includes(j))
           const hasRunning = actives.length > 0
@@ -2423,7 +2435,8 @@ window.__ModuleLoader__.load({
             // 所以真实引擎阶段另起一项显示，不能拿它去改步骤条的序号（那会让旧任务错位）。
             if (job.channel === 'native') {
               const ns = nativeStageName(job.nativeStage)
-              if (active && ns) meta.push(`${t('nativeStageLabel')} ${ns}${Number.isFinite(job.nativePercent) ? ` ${job.nativePercent}%` : ''}`)
+              const selfPct = nativeSelfPct(job)
+              if (active && ns) meta.push(`${t('nativeStageLabel')} ${ns}${selfPct != null ? ` ${selfPct}%` : ''}`)
               const nr = job.nativeResult
               if (!active && nr?.gate?.outcome) meta.push(`${t('gateLabel')} ${nr.gate.outcome}`)
               if (!active && nr?.apply?.outcome) meta.push(`${t('applyLabel')} ${nr.apply.outcome}`)
@@ -2477,7 +2490,7 @@ window.__ModuleLoader__.load({
             const activityNotes = noteList.slice(0, -1)
             const headMeta = []
             if (active) headMeta.push(`${stepName(curStep)}${liveMs != null ? ` ${fmtMs(liveMs)}` : ''}`)
-            if (ns) headMeta.push(`${ns}${Number.isFinite(job.nativePercent) ? ` ${job.nativePercent}%` : ''}`)
+            if (ns) headMeta.push(`${ns}${nativeSelfPct(job) != null ? ` ${nativeSelfPct(job)}%` : ''}`)
             return el('div', {
               key: job.id, 'data-dscw-p-job': '',
               'data-active': active ? 'true' : null,
