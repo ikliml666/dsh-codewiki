@@ -18,7 +18,7 @@ function slice(startMarker, endMarker) {
 
 const stageBlock = slice('const ENGINE_PCT =', '// 每个阶段一个固定色相')
 const stepBlock = slice('const NATIVE_TO_STEP = {', 'const prepareRows =')
-const sortSrc = slice('const byCreated =', '\n')
+const sortSrc = slice('const byCreated =', 'const all =')
 
 // 在真实沙箱上下文里跑 client.js 的真实进度与排序函数
 const ctx = vm.createContext({
@@ -34,8 +34,7 @@ vm.runInContext(`
   ${stepBlock}
   ${slice('const overallPct = (job) => {', '// 并发池概览文案')}
   this.api = { withinRange, nativeSelfPct, articlesWrittenNum, articlesCountText, isWritingArticles, stageFraction, overallPct }
-  ${sortSrc}
-  this.sortByCreated = (jobs) => { const all = jobs; const actives = all.filter((j) => ACTIVE_STAGES.includes(j.stage)); return actives.map((j) => j.id) }
+this.sortByCreated = (jobs) => { const byCreated = ${sortSrc.replace('const byCreated = ', '').replace(/;\s*$/, '')}; const isActive = (j) => ACTIVE_STAGES.includes(j.stage); const all = jobs ?? []; return all.filter(isActive).sort(byCreated).map((j) => j.id) }
 `, ctx)
 ctx.ACTIVE_STAGES = ['queued', 'prepare', 'articles', 'validate', 'index', 'commit']
 const api = ctx.api
@@ -49,10 +48,11 @@ assert.equal(api.nativeSelfPct(midJob), 50)
 assert.ok(Math.abs(api.overallPct(midJob) - 47) <= 1)
 
 // validate 归一化：Node 质量门 validate 92 → 100%；proofread 88 → 83%
+assert.equal(Math.round(api.withinRange('validate', 81) * 100), 0)
 assert.equal(Math.round(api.withinRange('validate', 92) * 100), 100)
 assert.equal(api.nativeSelfPct({ nativeStage: 'validate', nativePercent: 92 }), 100)
 assert.equal(Math.round(api.stageFraction({ nativeStage: 'validate', nativePercent: 92 }, 'validate', 3, 3, false) * 100), 100)
-assert.equal(Math.round(api.stageFraction({ nativeStage: 'proofread', nativePercent: 77.5 }, 'validate', 3, 3, false) * 100), 50)
+assert.equal(Math.round(api.stageFraction({ nativeStage: 'proofread', nativePercent: 86.5 }, 'validate', 3, 3, false) * 100), 50)
 assert.equal(Math.round(api.stageFraction({ stage: 'prepare', nativeStage: 'graph', nativePercent: 18 }, 'prepare', 0, 0, false) * 100), 50)
 
 // 篇数来源：优先 nativePagesWritten，回退 writtenCount；非 native 任务不启用篇数标签
@@ -95,6 +95,7 @@ const mkJobs = (u1, u2) => [
   { id: 'B', stage: 'articles', createdAt: '2026-12-31T03:58:00Z', updatedAt: u2 },
 ]
 assert.deepEqual(ctx.sortByCreated(mkJobs('2026-12-31T04:50:20Z', '2026-12-31T04:50:00Z')), ['A', 'B'])
+assert.deepEqual(ctx.sortByCreated(mkJobs('2026-12-31T04:50:20Z', '2026-12-31T04:50:00Z').reverse()), ['A', 'B'], '输入顺序颠倒时必须按 createdAt 排回 A 在前')
 assert.deepEqual(ctx.sortByCreated(mkJobs('2026-12-31T04:50:30Z', '2026-12-31T04:50:40Z')), ['A', 'B'])
 
 // Python 探针：leaf pages、detail 独立字段、增量回全量时 leaf_active 复位
@@ -144,6 +145,9 @@ tr.start_stage(2, 'Incremental Update')
 assert frames[-1]['stage'] == 'articles'
 tr.start_stage(3, 'Documentation Generation')
 assert entry._DETAIL['leaf_active'] is False
+import sys as _s; _s.path.insert(0, os.path.join(os.path.dirname(entry.__file__)))
+import stage_map as sm
+assert sm.percent_of(3, 1.0) == 81 and sm.percent_of(4, 0.0) == 81 and sm.percent_of(5, 1.0) == 90, (sm.percent_of(4,0.0), sm.percent_of(5,1.0))
 print('PY-OK', frames[-1]['pagesWritten'], frames[-1]['detail'])
 `
 const venvPy = path.join(root, '.probe-fsoft', 'venv', 'Scripts', 'python.exe')
