@@ -187,7 +187,13 @@ async def run_leaf_order(
     # 走 codewiki.src.be logger：entry.py 的进度探针只挂在这个命名空间上，
     # 而 fsoft_runtime 自身 logger 不在其下，探针收不到 Updating leaf。
     progress_logger = logging.getLogger("codewiki.src.be")
-    progress_logger.info("DSH leaf progress: %d/%d (running)", len(completed), total_leaves)
+    def _pages_written_count():
+        stems = set()
+        for delta in completed.values():
+            stems.update(delta.get("pages_written", []))
+        return len(stems)
+
+    progress_logger.info("DSH leaf progress: %d/%d (running) pages=%d", len(completed), total_leaves, _pages_written_count())
     limit = max(1, min(int(updater.opts.extra.get("moduleConcurrency", 1)), 8))
 
     tasks = []
@@ -278,7 +284,7 @@ async def run_leaf_order(
                     completed[key] = _delta(task_record)
                 claimed.update(changes)
                 write_checkpoint(updater.docs_dir, signature, completed)
-            progress_logger.info("DSH leaf progress: %d/%d (merged)", len(completed), total_leaves)
+            progress_logger.info("DSH leaf progress: %d/%d (merged) pages=%d", len(completed), total_leaves, _pages_written_count())
         clear_checkpoint(updater.docs_dir)
     finally:
         shutil.rmtree(workspaces, ignore_errors=True)

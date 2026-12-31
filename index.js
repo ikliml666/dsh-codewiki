@@ -1197,6 +1197,8 @@ export function jobSummary(job, { panel = false } = {}) {
     nativePercent: job.nativePercent ?? null,
     nativeMessage: job.nativeMessage ?? null,
     nativeTotal: job.nativeTotal ?? null,
+    nativePagesWritten: job.nativePagesWritten ?? null,
+    nativeDetail: job.nativeDetail ?? '',
     // 原生通道结果（已裁剪）：这份结构里 gate.articles（57 项、11KB）与
     // incremental.hydrated/stateCaptured（各 66 项、3.2KB）占了整个 payload 的大半，
     // 而面板只用 gate.outcome 与 apply.outcome 两个短字符串。2s 轮询下等于每秒
@@ -1664,6 +1666,8 @@ export function createJobService(config) {
           if (p.writtenCount) job.writtenCount = p.writtenCount
           if (p.failedCount) job.failedCount = p.failedCount
           if (p.totalCount) job.nativeTotal = p.totalCount
+          if (typeof p.pagesWritten === 'number') job.nativePagesWritten = p.pagesWritten
+          if (typeof p.detail === 'string') job.nativeDetail = p.detail.slice(0, 160)
           // 进度帧也进日志，但要按「阶段/百分比/篇数」去重：引擎每秒可能发好几帧，
           // 全量落盘只会把真正的事件（桥请求失败、stderr、阶段切换）挤出去。
           const sig = `${p.stage}|${p.percent}|${p.writtenCount ?? 0}`
