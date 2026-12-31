@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- 任务面板卡片顺序跳动与写文章进度钉死修复：① 进行中任务卡片改为按创建时间 `createdAt` 稳定排序（原按 `updatedAt` 排，多任务心跳交替刷新导致上下换位）；② `client.js` 按引擎真实整体百分比区间归一化各阶段完成度（`articles` 段在引擎 54–81 区间、`validate` 81–90、准备段 `env/graph/cluster` 各自归一化），修复刚进写文章段总进度直接跳到 49% 且长时间不动的问题；③ `fsoft_runtime.py` 增量叶子循环通过 `codewiki.src.be` logger 输出 `Updating leaf` 与 `DSH leaf progress: done/total (running|merged)`（此前 `fsoft_runtime` logger 不在探针挂载的命名空间下，`Updating leaf` 从未被收到），`entry.py` 据此显示「已合并 X/Y 个模块，正在写 …」并按 `done/total` 计算写文章进度（原按整批落盘后的 mtime 变化计数，批内长时间为 0）。新增 `tests/verify-panel-order-progress.mjs`。
+
 - 单任务效率（工具调用与链路损耗）：① 生成/更新提示词与工具描述新增 `<TOOL_EFFICIENCY>` 批量调用指南：独立工具调用合并到同一响应并行执行、`read_code_components` 一次传入全部 id、不复读提示词或历史里已有的内容（更新提示词明确 CURRENT_LEAF_PAGE 已内嵌、不再 view，新页一次 `create` 写完）；② Mermaid 校验按图内容缓存（只缓存 valid/invalid；同一图跨多次写入不再重复校验），远程 mermaid-py 校验超时由 15 秒降为 3 秒（`MERMAID_VALIDATE_TIMEOUT` 可调），超时后本进程停止远程校验；③ 历史压缩扩展到旧的 `read_code_components` 工具结果（与整篇读共用 `keep_recent` 保留窗口，占位符附 id 与重读指引）。新增 `tests/test_tool_efficiency.py`（10 项）。
 - 吞吐统计：桥日志新增 `ttftMs`（首 token 等待）与 `decodeMs`（生成阶段耗时）分解；原生任务把每次桥请求的 output token / 耗时 / ttft 记入 `job.tpsSamples`（最近 200 个），`jobSummary.tps` 按生成阶段（总输出 token / 总 decodeMs）给出 tok/s，并附 `avgTtftMs`；面板活跃任务徽标显示 tok/s + 趋势线，`codewiki_progress` 增加「吞吐」「用量」行。新增 `tests/verify-tps-stats.mjs`（4 项）。
 - 429 限流不再等待冷却：模型桥遇到 `RATE_LIMIT`（HTTP 429）立即判本次请求失败，不再按 `providerRetryAfterMs` 退避重试；引擎侧 `channel_breaker` 把 429 补成整轮判停（已写文章仍按 partial 交付），并关掉 openai SDK 自带重试（默认 max_retries=2 会在 429 后自行退避）。任务收尾后由 `index.js` 自动重新提交同仓库的新编译任务接力（job 记 `relayOf` / `relayCount`，stale 任务保留 `prebuiltTasks`）。连续 3 个任务都 429（视为所有节点都被判定限流）才按冷却时间（`rateLimitRetryAfterMs`、错误里的「最早可于 … 再试」或默认 60s）等待后再重提，冷却后继续接力不放弃。`ACCOUNT_QUOTA` / `QUOTA` 额度耗尽不算限流、不触发接力。新增 `tests/verify-rate-limit-relay.mjs`（6 项）。
