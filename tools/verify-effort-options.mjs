@@ -207,7 +207,6 @@ const baseConfig = {
   batchReasoningEffort: 'high',
   effortByStage: {},
   maxConcurrency: 4,
-  moduleConcurrency: 0,
   serialProjects: 1,
   parallelProjects: 1,
   articleLanguage: '',
@@ -217,7 +216,6 @@ const baseConfig = {
   excludePaths: '',
   requestLimit: 100,
   emptyStreakLimit: 3,
-  historyCompactionKeep: 3,
 }
 
 let pass = 0

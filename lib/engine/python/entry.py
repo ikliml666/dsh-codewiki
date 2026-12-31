@@ -242,7 +242,7 @@ def _reset_detail():
 #   （顶层时是 "repository"，见 cluster_modules.py:290）。
 #   阶段 2 在真机上能跑十几分钟，只报「阶段 2，已写 0 篇」等于没有信息。
 _DETAIL_PATTERNS = (
-    # 增量并行（fsoft_runtime.run_leaf_order）：批次开始输出 (running)，每批合并后输出 (merged)。
+    # 增量串行（fsoft_runtime.run_leaf_order）：每个叶子开始输出 (running)，完成后输出 (merged)。
     (re.compile(r"DSH leaf progress:\s*(\d+)/(\d+)\s*\((?:merged|running)\)(?:\s+pages=(\d+))?"), "leaf-progress"),
     (re.compile(r"DSH leaf finished\s+pages=(\d+)\s+leaves=(\d+)/(\d+)"), "leaf-finished"),
     # 增量模式的叶子日志：「Updating leaf <name> (mode=...)」，不同于全量的 Processing leaf module。
@@ -977,18 +977,6 @@ def action_generate(request_id, payload, is_update=False):
         request_limit = 0
     config["request_limit"] = max(1, min(request_limit, 1000)) if request_limit > 0 else 100
     config["agent_retries"] = 3
-    # 同层模块并行度（0.16.14）。默认 1 = 上游原始的严格串行。
-    #
-    # 为什么需要并行：上游 `_generate_modules_in_order` 是
-    # `for module_path, module_name in processing_order: await ...` 的串行循环，
-    # 一篇文档约 12 分钟（15–20 次 LLM 请求，含 3–4 次 3–5 分钟长思考），
-    # 本仓库 16 节点串跑 180 分钟预算耗尽只写出 18 篇（真机 job-mvuf1c5b-5）。
-    # 并行按拓扑层分批：同层模块互不依赖可并发，父模块仍等子模块写完。
-    try:
-        module_concurrency = int(payload.get("moduleConcurrency") or 1)
-    except (TypeError, ValueError):
-        module_concurrency = 1
-    config["module_concurrency"] = max(1, min(module_concurrency, 8))
     config["use_gitignore"] = True
     config["prompt_caching"] = True
     # 阶段 6.8：把**我们自己的 wiki 产物**排除出源码分析面。
@@ -1052,15 +1040,7 @@ def action_generate(request_id, payload, is_update=False):
         # emptyStreakLimit 用下标：熔断阈值两侧必须同源同值，缺了就是协议对不上，
         # 让它当场 KeyError 比悄悄用另一个值诚实。
         #
-        # historyCompactionKeep 用 get：它是**新增**的下发字段，而宿主热重载时会出现
-        # 「旧 Node 下发 + 新 Python 接收」的窗口（改了两侧却只重启一侧）。那个窗口里
-        # 下标取值会让每轮编译都以 KeyError 失败，代价远大于「用默认值 3 跑一轮」。
-        # 缺省值 3 与 Config 的默认值一致，不是在这里另立一套语义。
-        install_channel_breaker(
-            payload["emptyStreakLimit"],
-            payload.get("historyCompactionKeep", 3),
-            payload.get("historyCompactionBudgetTokens", 0),
-        )
+        install_channel_breaker(payload["emptyStreakLimit"])
 
         # graph 段的重计算修复**不再在运行期打补丁**：它已经落进仓库内 vendor 的
         # FSoft 源码（vendor/fsoft-codewiki，见该目录的 FORK.md），editable 安装直接
@@ -1069,12 +1049,7 @@ def action_generate(request_id, payload, is_update=False):
         # 一次字典查找）。实测两端产物指纹一致（595 组件 / 93 叶子 / 73c13b9e890c331d），
         # 源码版耗时 1.27 s 对补丁版 1.36 s，因此补丁层退役。
 
-        # 全量轮：安装模块级并行（父模块等子模块，共享树合并，失败仍上抛）
-        from full_parallel_runtime import install_full_runtime
-        install_full_runtime(config.get("module_concurrency", 1))
-
-        # 增量轮：安装 Step 5 隔离并行适配器（含断点续跑）
-        # 每个叶子在独立工作副本中并行执行，真实写冲突时串行重跑
+        # 增量轮：叶子按上游串行执行，只挂载叶子级断点续跑（不做并行隔离）
         if is_update:
             from fsoft_runtime import install_incremental_runtime
             install_incremental_runtime()
@@ -1105,7 +1080,7 @@ def action_generate(request_id, payload, is_update=False):
         # 熔断必须是**整轮**终态，不能像普通异常那样交给 `except Exception` 分类：
         # 它由 channel_breaker 在模型调用出口抛出，专门用来穿过引擎里那些
         # `except Exception` 把失败吞成 no-op 的位置（orchestrator.py:425-427、
-        # leaf_agent.py:140-145、full_parallel_runtime 的 _run_module）。
+        # leaf_agent.py:140-145、上游 orchestrator 的叶子循环）。
         # 因此它是 BaseException 子类，**不会被下面的 except Exception 捕获**，
         # 必须在这里显式收口，否则异常会穿过 action_generate 撕掉协议流。
         #

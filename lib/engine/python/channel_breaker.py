@@ -12,7 +12,7 @@ inputTokens 恒为 74,817；#159–#185 是 27 次三空响应分散在多个叶
 1. ``max_output_retries`` 是 **per-run** 的。同一上游故障轮到每个叶子，各烧满一份
    重试预算（3 次请求 + 每次 7 万输入 token），跨叶子不共享。
 2. 引擎里到处是 ``except Exception``：``updater/orchestrator.py:425-427``、
-   上游 ``leaf_agent.py:140-145``、``full_parallel_runtime.py`` 的 ``_run_module``、
+   上游 ``leaf_agent.py:140-145``、``orchestrator.py`` 的叶子循环、
    ``fsoft_runtime.py:220-222`` 的 ``isolated``。一个叶子失败只记一条 error 就继续下一个，
    于是同一故障被逐叶子重新烧一遍；``orchestrator.py:432-438`` 的 Step 6.1 还会对缺页
    再跑一遍 generate。
@@ -112,7 +112,7 @@ def _produced(response) -> bool:
 class ChannelBreaker:
     """进程级空产出压力计数。空产出 +1，有产出 -1（下限 0），到阈值即熔断。
 
-    为什么不是「有产出即清零」：并行写作时（moduleConcurrency>1）一个叶子坏掉、
+    为什么不是「有产出即清零」：多个环节共享通道时部分调用坏掉、
     其他叶子还在正常写，健康流量会不断把故障叶子的空产出计数冲回 0，熔断永远不
     触发——实测 A 连空 6 次、B 正常 6 次交替时 max_streak 只有 2。衰减语义下，
     空产出与正常产出 1:1 交替时计数原地踏步，故障占比过半就持续上涨直到熔断；
@@ -128,14 +128,8 @@ class ChannelBreaker:
         # 每个 agent run 目标（leaf/page 名）最近一次工具调用签名与连续重复次数。
         self._tool_sigs = {}
         self.call_total = 0
-        # 历史压缩的累计计数，进 notes 供面板显示「省了多少」。
-        self.compacted_blocks = 0
         # cluster_modules 用 ThreadPoolExecutor 并发跑多批次 call_llm，计数与熔断检查-置位必须原子。
         self._lock = threading.Lock()
-
-    def note_compaction(self, blocks: int) -> None:
-        with self._lock:
-            self.compacted_blocks += blocks
 
     def note_tools(self, response) -> None:
         """检测同一 agent run 内连续重复同一组工具调用的死循环。
@@ -235,16 +229,12 @@ class ChannelBreaker:
             raise ChannelBreakerTripped(trip_reason)
 
 
-def install(empty_streak_limit, compaction_keep=3, compaction_budget=0) -> ChannelBreaker:
-    """装上熔断与历史压缩，返回本轮 breaker。
+def install(empty_streak_limit) -> ChannelBreaker:
+    """装上模型通道熔断器，返回本轮 breaker。
 
     ``empty_streak_limit`` 由 Node 侧下发（与桥同一个配置项、同源同值），0 = 关闭熔断。
     没有缺省值可退：native-run 恒下发它（none 时也是 3），传不进来就是协议对不上，
     这里让 ``int(None)`` 当场抛，而不是悄悄用一个和桥不同的阈值。
-
-    ``compaction_keep`` 是保留最近几次工具返回（见 history_compaction 模块）；
-    负数 = 关闭压缩。``compaction_budget`` 是估算 token 预算，0 = 只按保留窗口压缩，
-    >0 时超预算会把窗口内更早的候选也压掉。
 
     在任何 PydanticAIBackend 实例化**之前**调用：模型对象在
     ``PydanticAIBackend.__init__`` 里就由 ``create_fallback_models`` 建好
@@ -258,8 +248,6 @@ def install(empty_streak_limit, compaction_keep=3, compaction_budget=0) -> Chann
     from codewiki.src.be import llm_services
     from codewiki.src.be.api_usage import UsageModel
     from codewiki.src.be.llm_services import create_main_model
-
-    from history_compaction import compact_messages
 
     limit = int(empty_streak_limit)
 
@@ -285,14 +273,6 @@ def install(empty_streak_limit, compaction_keep=3, compaction_budget=0) -> Chann
             # 熔断后在入口就停：这一次请求一个 token 都不发给上游。
             if breaker.tripped:
                 breaker.note(False)
-            # 历史压缩：把早期整篇文件读替换成占位符，再交给上游。
-            # 放在这里而不是改引擎源码——这是模型调用出口，所有叶子、所有通道都经过它。
-            # 压缩只作用于本次请求的消息列表，不改 agent 持有的 message_history
-            # （下一次 run 仍带完整历史，否则「压缩」会变成「永久丢失」）。
-            if compaction_keep >= 0 or compaction_budget > 0:
-                messages, dropped = compact_messages(messages, compaction_keep, budget_tokens=compaction_budget)
-                if dropped:
-                    breaker.note_compaction(dropped)
             try:
                 response = await self.wrapped.request(messages, model_settings, model_request_parameters)
             except ModelHTTPError as exc:

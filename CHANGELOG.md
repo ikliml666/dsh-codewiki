@@ -9,6 +9,12 @@
 
 ### Fixed
 
+- 回归上游原生执行与上下文语义，彻底移除自研中间层的并行隔离和历史压缩（按需求决策）：
+  - **取消自研历史压缩，完全沿用上游**：删除 `lib/engine/python/history_compaction.py`，移除 `channel_breaker.install` 的历史压缩挂载及 `historyCompactionKeep` / `historyCompactionBudgetTokens` 在 Node 下发、`index.js` schema/liveConfig、`client.js` 设置项与校验中的全部接线。上下文历史原样保留（上游原生只以 `UsageLimits(request_limit=...)` 控制单次 run 预算），不再有任何工具返回被替换成占位符导致模型乒乓重读的机制。
+  - **删除并行叶子改回上游串行**：删除 `lib/engine/python/full_parallel_runtime.py`（全量恢复上游原生 `_generate_modules_in_order`）；`fsoft_runtime.py` 移除隔离工作目录 copytree、`asyncio.gather` 并行、页面合并与撞车页重跑，增量叶子直接在上游 `docs_dir` 按拓扑顺序串行调用 `LeafAgentRunner`。配置 `moduleConcurrency` 及面板输入项移除，模块执行恒为上游串行。
+  - **串行保留不删目录的叶子断点续跑**：每个叶子完成后立即落盘 `dsh_leaf_checkpoint.json` 与增量记账，`resume=true` 时跳过已完成叶子继续执行；断点版本/签名变化或文件损坏时**绝不 `rmtree` 清空 `docs_dir`**，只忽略断点重跑剩余流程并原样保留已写页面。移除 `resumeBaselineDocsDir` 依赖，并修复 `native-run.js` 在 `resume=true` 时恒以 `overwrite:true` 水合基线导致已完成叶子页面被旧基线覆盖的问题（续跑改为 `overwrite:!resume` 只补水缺失状态）。
+  - 新增 `tests/test_serial_leaf_resume.py`（验证严格并发度=1、模拟宿主中断后 `resume=true` 跳过已完成叶子、签名变化保留已写页面、`install_incremental_runtime` 锚点命中且无并行 `gather`），移除已退役机制的测试。
+
 - 修复「空转重读死循环」与「取消被洗掉继续空烧」两处根因：① `historyCompactionKeep` 默认由 3 改为 -1（默认只按 `historyCompactionBudgetTokens` 300k 预算保险丝触发压缩，不再把最近 3 条以外的 `read_code_components` 代码素材压成占位符）——原默认 3 会让模型读到后面忘掉前面，跟着占位符提示反复重读同一批组件陷入死循环（真机 `job-myb5edss-0`：630 次请求 100% 带工具调用、单次输出恒 35 token、输入卡在 2.4–3 万 token、99% 缓存命中，空产出熔断永不触发）；② 占位符去掉诱导反复重读的 `Call ... again` 文案；③ `channel_breaker.py` 新增「同一 agent run 连续 6 次完全相同工具调用」与「连续 40 轮只读不写」熔断（按当前 leaf/page 名隔离并发，触发后整轮中止并按 partial 交付已写文章）；④ 修复取消标志被并发实例/心跳 flush 洗掉复活：`job-store.js` `mergeJobLists` 保证终态不被非终态旧快照复活、`cancelRequested` 不被 `dirtyIds` 本地脏对象覆盖，`index.js` `flush()` 合入本地脏对象前合并磁盘取消标记，`cancel()` 对无执行器的 `queued` 任务立即置 `cancelled` 终态并对在飞原生任务立即 `abort()`。新增 `tests/test_loop_guard.py`、`tests/verify-cancel-merge-protection.mjs`。
 
 - 增量并行冲突合并改为「保留未冲突页、只串行重跑撞车页」（`lib/engine/python/fsoft_runtime.py` `run_leaf_order`）：原逻辑只要一个叶子改写的页面与前面叶子有 1 篇重叠（`changes & claimed`）或改动模块树，就把该叶子隔离工作区里已写好的全部 12–28 篇页面整份丢弃并在正式目录从头完整重跑（真机一次重跑再烧上百次模型请求、耗时数分钟），是断点修复后仍出现「大量请求却不产出」的重要来源之一。现在未冲突页面直接落盘保留，仅对撞车子集（模块树变更时保守全量）串行重跑；同时修正冲突分支账本对齐，保证断点 `completed` 存档的 `calls` 与实际合并进 `rec` 的 `calls` 严格相等、恢复重载不翻倍。新增 `tests/test_partial_conflict_keep.py`。

@@ -1,4 +1,4 @@
-"""默认窗口关闭（keep=-1）防重读乒乓 + 重复工具调用死循环熔断验证。"""
+"""重复工具调用死循环与只读不写死循环熔断验证。"""
 import asyncio
 import sys
 import types
@@ -12,7 +12,6 @@ for p in (str(ROOT / "lib" / "engine" / "python"), str(ROOT / "vendor" / "fsoft-
 from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart  # noqa: E402
 
 import channel_breaker  # noqa: E402
-from history_compaction import compact_messages  # noqa: E402
 
 
 def _fake_model_response(tool_name="read_code_components", ids=None):
@@ -21,29 +20,7 @@ def _fake_model_response(tool_name="read_code_components", ids=None):
     ])
 
 
-class TestCompactionDefaultAndLoopGuard(unittest.TestCase):
-    def test_keep_minus1_keeps_all_components_under_budget(self):
-        msgs = []
-        for i in range(30):
-            msgs.append(ModelResponse(parts=[ToolCallPart(tool_name="read_code_components", args={"component_ids": [f"m.py::C{i}"]}, tool_call_id=f"t{i}")]))
-            code = f"# Component m.py::C{i}:\n" + "def foo(): pass\n" * 100
-            msgs.append(ModelRequest(parts=[ToolReturnPart(tool_name="read_code_components", content=code, tool_call_id=f"t{i}")]))
-
-        out, dropped = compact_messages(msgs, -1, budget_tokens=300000)
-        self.assertEqual(dropped, 0, "keep=-1 且未超预算时绝不应压缩任何代码组件返回")
-        # 即便不传 budget 为 0 时，keep=-1 也不压
-        _, dropped2 = compact_messages(msgs, -1, budget_tokens=0)
-        self.assertEqual(dropped2, 0)
-
-    def test_keep_minus1_still_compacts_when_over_budget(self):
-        msgs = []
-        for i in range(10):
-            code = f"# Component m.py::C{i}:\n" + "def foo(): pass\n" * 500
-            msgs.append(ModelRequest(parts=[ToolReturnPart(tool_name="read_code_components", content=code, tool_call_id=f"t{i}")]))
-        # 10 * ~6000 chars ≈ 1.6万 token，设 budget=3000 必超
-        _, dropped = compact_messages(msgs, -1, budget_tokens=3000)
-        self.assertGreater(dropped, 0, "超预算保险丝仍应触发压缩")
-
+class TestLoopGuard(unittest.TestCase):
     def test_channel_breaker_catches_identical_tool_loop_per_target(self):
         b = channel_breaker.ChannelBreaker(limit=10)
         b.tripped = False
