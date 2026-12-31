@@ -4,7 +4,7 @@
 
 ### Added
 
-- 历史自动压缩（对齐 dsh-live-compact / Penro Loop 的自动压缩控制）并扩大压缩范围：① 方案照搬 dsh-live-compact / Penro Loop 的自动压缩控制——`historyCompactionBudgetTokens`（默认 120000，0 = 关闭）：单次请求估算 token（与宿主同款快速字符启发式）超过预算时，把更早的工具返回按时间顺序替换成占位符，直至估算降到 0.8×预算（留出增长停滞带，避免每轮都改前缀导致缓存失效）；② 压缩候选从「整篇 view 读 + read_code_components」扩大到任意 ≥1600 字符的工具返回（含 view_range、str_replace 回显等），占位符附工具名、省略行数/字符数与重读提示；③ 开头两轮任务定义仍受保护，最近 `historyCompactionKeep` 个候选只在预算触发时才可能被动到；④ `index.js` 设置项 / `native-run.js` / `entry.py` / `channel_breaker.install` 三参透传。`tests/test_tool_efficiency.py` 新增 4 项（共 14 项）通过。
+- 历史自动压缩（对齐 dsh-live-compact / Penro Loop 的自动压缩控制）并扩大压缩范围：① 方案照搬 dsh-live-compact / Penro Loop 的自动压缩控制——`historyCompactionBudgetTokens`（默认 120000，0 = 关闭）：单次请求估算 token（与宿主同款快速字符启发式）超过预算时，把更早的工具返回按时间顺序替换成占位符，直至估算降到 0.8×预算（留出增长停滞带，避免每轮都改前缀导致缓存失效）；② 压缩候选从「整篇 view 读 + read_code_components」扩大到任意 ≥1600 字符的工具返回（含 view_range、str_replace 回显等），占位符附工具名、省略行数/字符数与重读提示；③ 开头两轮任务定义仍受保护，最近 `historyCompactionKeep` 个候选只在预算触发时才可能被动到；④ `index.js` 设置项 / `native-run.js` / `entry.py` / `channel_breaker.install` 三参透传；⑤ 设置页（`client.js`）补上该字段的 `SAVE_KEYS`、草稿校验、数字输入框与中英文案；⑥ `str_replace_editor` 大返回的占位符改为提示用 `view` 重读、明确不要重复执行编辑（避免诱导模型重放编辑命令）。`tests/test_tool_efficiency.py` 新增 4 项（共 14 项）通过。
 - 声明支持 DSH `0.4.0-rc.1`：`engines.dsh` 由 `>=0.2.0-rc.0` 调整为 `>=0.2.0-rc.0 <0.5.0-0`（原区间在宿主 `includePrerelease` 规则下本就放行 0.4.0-rc.1，新增 `<0.5.0-0` 上界避免未适配的 0.5.0 静默加载），版本升至 `0.22.1`。
 
 ### Fixed
