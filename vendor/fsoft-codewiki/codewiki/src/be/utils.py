@@ -189,7 +189,12 @@ _DIAGRAM_VALIDATION_CACHE: dict[str, DiagramResult] = {}
 # 校验（原有 15s 超时）。它不可达时会让每次进程的首个 Mermaid 校验挂满超时才熔断，而校验
 # 挂在 str_replace_editor 的每次写文档之后（工具返回前），等于拖住整条 agent 循环。
 # 用短超时（默认 3s）把这次探测的代价压下来，超时后本进程不再远程校验。
-_MERMAID_REMOTE_TIMEOUT = float(os.environ.get("MERMAID_VALIDATE_TIMEOUT", "3"))
+try:
+    _MERMAID_REMOTE_TIMEOUT = float(os.environ.get("MERMAID_VALIDATE_TIMEOUT") or "3")
+except ValueError:
+    _MERMAID_REMOTE_TIMEOUT = 3.0
+if _MERMAID_REMOTE_TIMEOUT <= 0:
+    _MERMAID_REMOTE_TIMEOUT = 3.0
 
 
 async def _try_pythonmonkey_parse(diagram_content: str) -> str | None:
