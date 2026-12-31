@@ -1,4 +1,4 @@
-"""验证增量 Step 5 已改回上游串行执行，且只保留不删目录的叶子断点续跑。"""
+"""验证增量只包装 LeafAgentRunner.run：上游串行主流程不变，断点按页面名恢复。"""
 import asyncio
 import json
 import sys
@@ -6,143 +6,130 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (str(ROOT / "lib" / "engine" / "python"), str(ROOT / "vendor" / "fsoft-codewiki")):
     sys.path.insert(0, p)
 
 import fsoft_runtime as fr  # noqa: E402
+from codewiki.src.be.updater import leaf_agent  # noqa: E402
 from codewiki.src.be.updater.orchestrator import IncrementalUpdater  # noqa: E402
 
 
-class _FakeOpts:
-    def __init__(self, extra=None):
-        self.extra = dict(extra or {})
-
-    def to_dict(self):
-        return {"extra": dict(self.extra)}
-
-
 class _FakeRunner:
-    active_now = 0
-    max_active = 0
-    calls = []
-    fail_on = None
+    orig_run_calls = []
 
-    def __init__(self, config, backend, docs_dir, graph, tree, diff, opts, rec):
-        self.docs_dir = docs_dir
-        self.rec = rec
+    def __init__(self, config=None, backend=None, docs_dir=None, graph=None, tree=None, diff=None, opts=None, rec=None):
+        self.docs_dir = str(docs_dir)
+        self.record = rec
 
-    async def run(self, report, roles, component_ids):
-        _FakeRunner.calls.append(report.page)
-        _FakeRunner.active_now += 1
-        _FakeRunner.max_active = max(_FakeRunner.max_active, _FakeRunner.active_now)
-        await asyncio.sleep(0.02)
-        _FakeRunner.active_now -= 1
-        if report.page == _FakeRunner.fail_on:
-            raise RuntimeError("simulated leaf failure")
-        page_file = Path(self.docs_dir) / f"{report.page}.md"
-        page_file.parent.mkdir(parents=True, exist_ok=True)
-        page_file.write_text(f"# {report.page}\n", encoding="utf-8")
-        self.rec.pages_written.append(report.page)
+    async def run(self, report, write_roles, component_ids):
+        _FakeRunner.orig_run_calls.append(report.page)
+        stem = report.page
+        (Path(self.docs_dir) / f"{stem}.md").write_text(f"# {stem}\n", encoding="utf-8")
+        self.record.pages_written.append(stem)
+        self.record.write_sets[stem] = sorted(write_roles)
 
 
-class SerialLeafResumeTests(unittest.TestCase):
+def _record():
+    return SimpleNamespace(
+        active=[], pages_written=[], pages_removed=[], calls=[], verdicts=[],
+        write_set_violations=[], detector_notes=[], errors=[], write_sets={},
+    )
+
+
+class CheckpointRunnerTests(unittest.TestCase):
     def setUp(self):
-        _FakeRunner.calls = []
-        _FakeRunner.max_active = 0
-        _FakeRunner.fail_on = None
-        self._orig_runner = fr.LeafAgentRunner
-        fr.LeafAgentRunner = _FakeRunner
-        self.tmp = tempfile.TemporaryDirectory(prefix="cw-serial-")
+        _FakeRunner.orig_run_calls = []
+        self.tmp = tempfile.TemporaryDirectory(prefix="cw-ckpt-")
         self.docs = Path(self.tmp.name) / "docs"
         self.docs.mkdir()
+        self._orig_run = leaf_agent.LeafAgentRunner.run
+        leaf_agent.LeafAgentRunner.run = _FakeRunner.run
+        leaf_agent.LeafAgentRunner._dsh_resume_installed = False
 
     def tearDown(self):
-        fr.LeafAgentRunner = self._orig_runner
+        leaf_agent.LeafAgentRunner.run = self._orig_run
+        leaf_agent.LeafAgentRunner._dsh_resume_installed = False
         self.tmp.cleanup()
 
-    def _updater(self, resume=False):
-        rec = SimpleNamespace(
-            revision="rev1", active=[], pages_written=[], pages_removed=[],
-            calls=[], verdicts=[], write_set_violations=[], detector_notes=[],
-            errors=[], write_sets={},
-        )
-        return SimpleNamespace(
-            record=rec, docs_dir=str(self.docs), config={}, backend=object(),
-            opts=_FakeOpts({"resume": resume}), whole_repo=False,
-            _write_roles=lambda report, *_: {report.page: ["self"]},
-        )
+    def _runner(self, rec):
+        cfg = SimpleNamespace(get_prompt_addition=lambda: "")
+        return leaf_agent.LeafAgentRunner(cfg, None, str(self.docs), {}, {}, None, None, rec)
 
-    def _inputs(self):
-        order = [("m1",), ("m2",), ("m3",)]
-        reports = {p: SimpleNamespace(page=p[0], mode="create", leaf_path=p) for p in order}
-        new_tree = {
-            k[0]: {"components": [f"{k[0]}.py"]}
-            for k in order
-        }
-        graph = {
-            k: type("FakeNode", (), {"depends_on": [], "model_dump": lambda self, mode="json": {"depends_on": []}})()
-            for k in ("m1.py", "m2.py", "m3.py")
-        }
-        return order, reports, new_tree, graph, ["m1.py", "m2.py", "m3.py"]
+    @staticmethod
+    def _report(page):
+        return SimpleNamespace(page=page, leaf_path=(page,))
 
-    def test_strictly_serial_and_never_parallel(self):
-        order, reports, tree, graph, leaves = self._inputs()
-        asyncio.run(fr.run_leaf_order(self._updater(), order, reports, tree, graph, leaves))
-        self.assertEqual(_FakeRunner.calls, ["m1", "m2", "m3"])
-        self.assertEqual(_FakeRunner.max_active, 1, "任何时刻最多只能有一个叶子在跑")
-        self.assertFalse(fr.checkpoint_path(str(self.docs)).exists(), "全部跑完后断点文件应清除")
+    def test_upstream_run_method_is_not_replaced_by_exec(self):
+        self.assertIs(IncrementalUpdater._run.__code__.co_filename.__class__, str)
+        self.assertFalse(getattr(IncrementalUpdater._run, "__dsh_runtime__", False))
 
-    def test_resume_skips_completed_and_signature_change_keeps_pages(self):
-        order, reports, tree, graph, leaves = self._inputs()
-        # 中途宿主重启（用 KeyboardInterrupt/BaseException 模拟进程被直接终止，断点文件已落盘到 m1）
-        class _KillSim(BaseException):
-            pass
+    def test_fresh_run_does_not_install_wrapper_or_read_old_checkpoint(self):
+        fr.install_incremental_runtime(resume=False)
+        self.assertFalse(getattr(leaf_agent.LeafAgentRunner, "_dsh_resume_installed", False))
+        rec = _record()
+        runner = self._runner(rec)
+        asyncio.run(runner.run(self._report("a"), {"a": ["leaf"]}, []))
+        self.assertEqual(_FakeRunner.orig_run_calls, ["a"])
+        self.assertFalse((self.docs / fr.CHECKPOINT_FILENAME).exists())
 
-        class _CrashRunner(_FakeRunner):
-            async def run(self, report, roles, component_ids):
-                if report.page == "m2":
-                    raise _KillSim()
-                await super().run(report, roles, component_ids)
+    def test_resume_run_writes_checkpoint_per_page(self):
+        fr.install_incremental_runtime(resume=True)
+        rec = _record()
+        runner = self._runner(rec)
+        async def go():
+            await runner.run(self._report("b"), {"b": ["leaf"]}, [])
+            await runner.run(self._report("a"), {"a": ["leaf"]}, [])
+        asyncio.run(go())
+        self.assertEqual(_FakeRunner.orig_run_calls, ["b", "a"])
+        saved = json.loads((self.docs / fr.CHECKPOINT_FILENAME).read_text(encoding="utf-8"))
+        self.assertEqual(saved["version"], 4)
+        self.assertEqual(sorted(saved["completed"]), ["a", "b"])
 
-        fr.LeafAgentRunner = _CrashRunner
+    def test_resume_skips_completed_pages_and_replays_ledger(self):
+        (self.docs / fr.CHECKPOINT_FILENAME).write_text(json.dumps({
+            "version": 4,
+            "completed": {
+                "b": {"delta": {"pages_written": ["b"], "calls": [], "verdicts": [], "pages_removed": [], "write_set_violations": [], "detector_notes": [], "errors": [], "write_sets": {"b": ["b"]}}}
+            },
+        }), encoding="utf-8")
+        fr.install_incremental_runtime(resume=True)
+        rec = _record()
+        runner = self._runner(rec)
+        async def go():
+            await runner.run(self._report("b"), {"b": ["leaf"]}, [])
+            await runner.run(self._report("a"), {"a": ["leaf"]}, [])
+        asyncio.run(go())
+        self.assertEqual(_FakeRunner.orig_run_calls, ["a"], "已完成页面 b 不应再执行")
+        self.assertEqual(rec.pages_written, ["b", "a"], "恢复 b 的账本并追加 a")
+        saved = json.loads((self.docs / fr.CHECKPOINT_FILENAME).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(saved["completed"]), ["a", "b"])
+
+    def test_leaf_with_model_error_is_not_marked_completed(self):
+        orig = _FakeRunner.run
+        async def failing_run(self, report, write_roles, component_ids):
+            from codewiki.src.be.updater.record import CallCost
+            self.record.calls.append(CallCost("rewrite", report.page, 0.1, None, "429 Too Many Requests"))
+        leaf_agent.LeafAgentRunner.run = failing_run
         try:
-            asyncio.run(fr.run_leaf_order(self._updater(), order, reports, tree, graph, leaves))
-        except _KillSim:
-            pass
+            fr.install_incremental_runtime(resume=True)
+            runner = self._runner(_record())
+            asyncio.run(runner.run(self._report("x"), {"x": ["leaf"]}, []))
         finally:
-            fr.LeafAgentRunner = _FakeRunner
-        self.assertTrue(fr.checkpoint_path(str(self.docs)).exists(), "进程中断时断点文件已落盘")
-        self.assertTrue((self.docs / "m1.md").exists(), "m1 已写出文件留在 docsDir")
+            leaf_agent.LeafAgentRunner.run = orig
+        self.assertFalse((self.docs / fr.CHECKPOINT_FILENAME).exists(), "失败的叶子不能写进断点 completed")
 
-        # resume=True 接管：m1 不重跑，直接从 m2 继续
-        _FakeRunner.calls = []
-        asyncio.run(fr.run_leaf_order(self._updater(resume=True), order, reports, tree, graph, leaves))
-        self.assertEqual(_FakeRunner.calls, ["m2", "m3"], f"应跳过已完成 m1，实跑 {_FakeRunner.calls}")
-
-        # 签名变化（例如图内容变了）：保留已有 m1/m2/m3 文件，只重跑流程，绝不 rmtree
-        (self.docs / "sentinel_keep.md").write_text("keep me", encoding="utf-8")
-        _FakeRunner.calls = []
-        sig_before = fr._signature(self._updater(True), order, tree, graph)
-        changed_tree = dict(tree, extra={"components": []})
-        sig_after = fr._signature(self._updater(True), order, changed_tree, graph)
-        self.assertNotEqual(sig_before, sig_after)
-        u = self._updater(resume=True)
-        u.opts.extra["resumeBaselineDocsDir"] = str(Path(self.tmp.name) / "nonexistent-baseline")
-        asyncio.run(fr.run_leaf_order(u, order, reports, tree, graph, leaves))
-        self.assertTrue((self.docs / "sentinel_keep.md").exists(), "断点重跑绝不能删除 docsDir 里已有文件")
-
-    def test_upstream_patch_anchors_and_installs(self):
-        fr.install_incremental_runtime()
-        src = IncrementalUpdater._run
-        self.assertTrue(getattr(src, "__dsh_runtime__", False))
-        self.assertFalse(any("asyncio.gather" in line for line in inspect_source(src).splitlines()), "Step 5 不能再有并行 gather")
-
-
-def inspect_source(fn):
-    import inspect
-    return inspect.getsource(fn)
+    def test_leaf_raising_exception_is_not_marked_completed(self):
+        async def raising_run(self, report, write_roles, component_ids):
+            raise RuntimeError("boom")
+        leaf_agent.LeafAgentRunner.run = raising_run
+        fr.install_incremental_runtime(resume=True)
+        runner = self._runner(_record())
+        with self.assertRaises(RuntimeError):
+            asyncio.run(runner.run(self._report("y"), {"y": ["leaf"]}, []))
+        self.assertFalse((self.docs / fr.CHECKPOINT_FILENAME).exists(), "抛异常的叶子不能写进断点")
 
 
 if __name__ == "__main__":

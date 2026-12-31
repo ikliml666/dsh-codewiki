@@ -12,8 +12,7 @@ inputTokens 恒为 74,817；#159–#185 是 27 次三空响应分散在多个叶
 1. ``max_output_retries`` 是 **per-run** 的。同一上游故障轮到每个叶子，各烧满一份
    重试预算（3 次请求 + 每次 7 万输入 token），跨叶子不共享。
 2. 引擎里到处是 ``except Exception``：``updater/orchestrator.py:425-427``、
-   上游 ``leaf_agent.py:140-145``、``orchestrator.py`` 的叶子循环、
-   ``fsoft_runtime.py:220-222`` 的 ``isolated``。一个叶子失败只记一条 error 就继续下一个，
+   上游 ``leaf_agent.py:140-145`` 与 ``orchestrator.py`` 的叶子循环。一个叶子失败只记一条 error 就继续下一个，
    于是同一故障被逐叶子重新烧一遍；``orchestrator.py:432-438`` 的 Step 6.1 还会对缺页
    再跑一遍 generate。
 

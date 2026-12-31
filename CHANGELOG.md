@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### Fixed
+
+- 重构增量续跑中间层，消除「续跑即清空重跑 / 误判无变化 / 源码 exec 脆弱耦合」根因：① `hydrateDocsDir` 在续跑时把 `module_tree.json`、依赖图、索引等元数据一律还原回受管基线，只保留断点里已确认完成叶子的页面，并单独保持已完成 DELETE 叶子删掉的页面为删除态（不复活）；由此上游 `IncrementalUpdater._run` 算出的 `diff`、`order` 与首轮完全一致，不会误判 `no_change` 或触发 `full_fallback`。② `fsoft_runtime.py` 移除 exec 改写上游源码与 `tree_coverage.py`，改为仅在 `payload.resume === true` 时包装 `LeafAgentRunner.run` 按页跳过并回放账本；全新增量不挂载任何包装、直接走上游原生流程。③ 上游会把模型失败吞进 `CallCost.error` 而不抛异常，现对含失败调用或抛异常的叶子不写断点 `completed`，保证续跑一定重试失败页。
+
 ### Added
 
 - 历史自动压缩（对齐 dsh-live-compact / Penro Loop 的自动压缩控制）并扩大压缩范围：① 方案照搬 dsh-live-compact / Penro Loop 的自动压缩控制——`historyCompactionBudgetTokens`（默认 300000，0 = 关闭）：单次请求估算 token（与宿主同款快速字符启发式）超过预算时，把更早的工具返回按时间顺序替换成占位符，直至估算降到 0.8×预算（留出增长停滞带，避免每轮都改前缀导致缓存失效）；② 压缩候选从「整篇 view 读 + read_code_components」扩大到任意 ≥1600 字符的工具返回（含 view_range、str_replace 回显等），占位符附工具名、省略行数/字符数与重读提示；③ 开头两轮任务定义仍受保护，最近 `historyCompactionKeep` 个候选只在预算触发时才可能被动到；④ `index.js` 设置项 / `native-run.js` / `entry.py` / `channel_breaker.install` 三参透传；⑤ 设置页（`client.js`）补上该字段的 `SAVE_KEYS`、草稿校验、数字输入框与中英文案；⑥ `str_replace_editor` 大返回的占位符改为提示用 `view` 重读、明确不要重复执行编辑（避免诱导模型重放编辑命令）。`tests/test_tool_efficiency.py` 新增 4 项（共 14 项）通过。
