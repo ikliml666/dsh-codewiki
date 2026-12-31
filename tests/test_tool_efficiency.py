@@ -34,7 +34,7 @@ from codewiki.src.be.updater.prompts import (  # noqa: E402
     format_update_system_prompt,
     format_update_user_prompt,
 )
-from history_compaction import compact_messages  # noqa: E402
+from history_compaction import compact_messages, estimate_messages_tokens  # noqa: E402
 
 
 def _component_request(ids: list[str], lines: int = 5) -> ModelRequest:
@@ -178,6 +178,67 @@ class ComponentReadCompactionTests(unittest.TestCase):
         before = str(messages[2].parts[0].content)
         compact_messages(messages, keep_recent=0)
         self.assertEqual(str(messages[2].parts[0].content), before)
+
+
+class AutoCompactionTests(unittest.TestCase):
+    """预算触发与扩大范围的压缩（对齐 live-compact / Penro Loop 的自动压缩控制）。"""
+
+    @staticmethod
+    def _tool_req(name, content):
+        return ModelRequest(parts=[ToolReturnPart(tool_name=name, content=content, tool_call_id="call")])
+
+    def test_generic_large_tool_return_compacted_outside_keep_window(self):
+        big = "x" * 2000
+        messages = [
+            ModelRequest(parts=[]),
+            ModelRequest(parts=[]),
+            self._tool_req("str_replace_editor", big),
+            self._tool_req("str_replace_editor", big),
+            self._tool_req("str_replace_editor", big),
+        ]
+        out, dropped = compact_messages(messages, keep_recent=2)
+        self.assertEqual(dropped, 1)
+        self.assertIn("Old environment output for str_replace_editor", out[2].parts[0].content)
+        self.assertEqual(out[3].parts[0].content, big)
+
+    def test_small_tool_return_not_compacted(self):
+        messages = [
+            ModelRequest(parts=[]),
+            ModelRequest(parts=[]),
+            self._tool_req("str_replace_editor", "ok"),
+            self._tool_req("str_replace_editor", "x" * 2000),
+        ]
+        out, dropped = compact_messages(messages, keep_recent=0, budget_tokens=0)
+        self.assertEqual(dropped, 1)
+        self.assertEqual(out[2].parts[0].content, "ok")
+
+    def test_budget_triggers_compaction_inside_keep_window(self):
+        big = "x" * 8000
+        messages = [ModelRequest(parts=[]), ModelRequest(parts=[])] + [
+            self._tool_req("read_code_components", f"# Component a{i}.py::A{i}:\n" + big)
+            for i in range(4)
+        ]
+        out0, dropped0 = compact_messages(messages, keep_recent=10, budget_tokens=0)
+        self.assertEqual(dropped0, 0)
+
+        total = estimate_messages_tokens(messages)
+        budget = total // 2
+        out, dropped = compact_messages(messages, keep_recent=10, budget_tokens=budget)
+        self.assertGreater(dropped, 0)
+        self.assertLessEqual(estimate_messages_tokens(out), budget)
+        # 最新的候选原样保留，开头保护前缀不动
+        self.assertIn("a3.py::A3", out[-1].parts[0].content)
+        self.assertEqual(out[0].parts, messages[0].parts)
+
+    def test_budget_not_triggered_below_threshold(self):
+        big = "x" * 8000
+        messages = [ModelRequest(parts=[]), ModelRequest(parts=[])] + [
+            self._tool_req("read_code_components", f"# Component a{i}.py::A{i}:\n" + big)
+            for i in range(2)
+        ]
+        out, dropped = compact_messages(messages, keep_recent=10, budget_tokens=1_000_000)
+        self.assertEqual(dropped, 0)
+        self.assertIs(out, messages)
 
 
 if __name__ == "__main__":

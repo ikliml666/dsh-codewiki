@@ -998,6 +998,7 @@ def action_generate(request_id, payload, is_update=False):
         install_channel_breaker(
             payload["emptyStreakLimit"],
             payload.get("historyCompactionKeep", 3),
+            payload.get("historyCompactionBudgetTokens", 0),
         )
 
         # graph 段的重计算修复**不再在运行期打补丁**：它已经落进仓库内 vendor 的

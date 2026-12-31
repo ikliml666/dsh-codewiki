@@ -166,15 +166,16 @@ class ChannelBreaker:
             raise ChannelBreakerTripped(trip_reason)
 
 
-def install(empty_streak_limit, compaction_keep=3) -> ChannelBreaker:
+def install(empty_streak_limit, compaction_keep=3, compaction_budget=0) -> ChannelBreaker:
     """装上熔断与历史压缩，返回本轮 breaker。
 
     ``empty_streak_limit`` 由 Node 侧下发（与桥同一个配置项、同源同值），0 = 关闭熔断。
     没有缺省值可退：native-run 恒下发它（none 时也是 3），传不进来就是协议对不上，
     这里让 ``int(None)`` 当场抛，而不是悄悄用一个和桥不同的阈值。
 
-    ``compaction_keep`` 是保留最近几次整篇文件读（见 history_compaction 模块）；
-    负数 = 关闭压缩。
+    ``compaction_keep`` 是保留最近几次工具返回（见 history_compaction 模块）；
+    负数 = 关闭压缩。``compaction_budget`` 是估算 token 预算，0 = 只按保留窗口压缩，
+    >0 时超预算会把窗口内更早的候选也压掉。
 
     在任何 PydanticAIBackend 实例化**之前**调用：模型对象在
     ``PydanticAIBackend.__init__`` 里就由 ``create_fallback_models`` 建好
@@ -220,7 +221,7 @@ def install(empty_streak_limit, compaction_keep=3) -> ChannelBreaker:
             # 压缩只作用于本次请求的消息列表，不改 agent 持有的 message_history
             # （下一次 run 仍带完整历史，否则「压缩」会变成「永久丢失」）。
             if compaction_keep >= 0:
-                messages, dropped = compact_messages(messages, compaction_keep)
+                messages, dropped = compact_messages(messages, compaction_keep, budget_tokens=compaction_budget)
                 if dropped:
                     breaker.note_compaction(dropped)
             try:
