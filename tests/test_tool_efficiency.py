@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +32,7 @@ from codewiki.src.be.updater.prompts import (  # noqa: E402
     UPDATE_LEAF_SYSTEM_PROMPT,
     format_stale_fix_system_prompt,
     format_update_system_prompt,
+    format_update_user_prompt,
 )
 from history_compaction import compact_messages  # noqa: E402
 
@@ -72,6 +73,25 @@ class ToolEfficiencyPromptTests(unittest.TestCase):
         self.assertIn("CURRENT_LEAF_PAGE", UPDATE_LEAF_SYSTEM_PROMPT)
         self.assertIn("do not view it", UPDATE_LEAF_SYSTEM_PROMPT)
 
+    def test_update_user_prompt_actually_inlines_leaf_page(self):
+        report = SimpleNamespace(
+            own=[], up=[], context=[], refch=[], entered=[], left=[],
+            children_added=[], children_removed=[], reclustered=False,
+        )
+        prompt = format_update_user_prompt(
+            leaf_name="mod",
+            mode="edit",
+            roles={"mod": ["leaf"]},
+            report=report,
+            diff=SimpleNamespace(record_for=lambda cid: None),
+            tree={"mod": {"components": []}},
+            component_ids=[],
+            graph={},
+            leaf_page_text="UNIQUE_LEAF_BODY",
+            page_paths={"mod": "mod.md"},
+        )
+        self.assertIn("UNIQUE_LEAF_BODY", prompt)
+
     def test_tool_descriptions_ask_for_batched_calls(self):
         self.assertIn("ONE call", read_code_components_tool.description)
         self.assertIn("Batch independent calls", str_replace_editor_tool.description)
@@ -83,20 +103,29 @@ class MermaidValidationTests(unittest.TestCase):
     def setUp(self):
         mermaid_utils._DIAGRAM_VALIDATION_CACHE.clear()
 
-    def test_python312_default_skips_remote_validation(self):
-        if sys.version_info < (3, 12):
-            self.skipTest("PythonMonkey 仅 3.12+ 不可用")
-        self.assertTrue(mermaid_utils._PYTHONMONKEY_BROKEN)
-        if os.environ.get("MERMAID_VALIDATE") == "1":
-            self.skipTest("显式打开了远程校验")
-        self.assertTrue(mermaid_utils._MERMAID_PY_BROKEN)
+    def test_remote_timeout_is_short_and_latches(self):
+        old_broken = mermaid_utils._MERMAID_PY_BROKEN
+        old_timeout = mermaid_utils._MERMAID_REMOTE_TIMEOUT
+        try:
+            mermaid_utils._MERMAID_PY_BROKEN = False
+            mermaid_utils._MERMAID_REMOTE_TIMEOUT = 0.05
 
-    def test_validation_does_not_block_on_remote(self):
-        started = time.monotonic()
-        report = asyncio.run(mermaid_utils.validate_mermaid_content(self.TEMPLATE))
-        elapsed = time.monotonic() - started
-        self.assertLess(elapsed, 1.0, f"mermaid validation blocked for {elapsed:.2f}s")
-        self.assertEqual(report.diagrams, 1)
+            def slow(_content):
+                time.sleep(1)
+                return mermaid_utils.DiagramResult("valid")
+
+            with patch.object(mermaid_utils, "_PYTHONMONKEY_BROKEN", True), patch.object(
+                mermaid_utils, "_parse_via_mermaid_py", side_effect=slow
+            ):
+                started = time.monotonic()
+                report = asyncio.run(mermaid_utils.validate_mermaid_content(self.TEMPLATE))
+                elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 0.5, f"remote timeout not enforced: {elapsed:.2f}s")
+            self.assertTrue(mermaid_utils._MERMAID_PY_BROKEN)
+            self.assertEqual(len(report.unavailable), 1)
+        finally:
+            mermaid_utils._MERMAID_PY_BROKEN = old_broken
+            mermaid_utils._MERMAID_REMOTE_TIMEOUT = old_timeout
 
     def test_same_diagram_is_validated_once(self):
         calls = []
@@ -109,6 +138,18 @@ class MermaidValidationTests(unittest.TestCase):
             asyncio.run(mermaid_utils.validate_mermaid_content(self.TEMPLATE))
             asyncio.run(mermaid_utils.validate_mermaid_content(self.TEMPLATE))
         self.assertEqual(len(calls), 1)
+
+    def test_unavailable_is_not_cached(self):
+        calls = []
+
+        async def fake_validate(content):
+            calls.append(content)
+            return mermaid_utils.DiagramResult("unavailable", "renderer offline")
+
+        with patch.object(mermaid_utils, "_validate_diagram_uncached", side_effect=fake_validate):
+            asyncio.run(mermaid_utils.validate_mermaid_content(self.TEMPLATE))
+            asyncio.run(mermaid_utils.validate_mermaid_content(self.TEMPLATE))
+        self.assertEqual(len(calls), 2)
 
 
 class ComponentReadCompactionTests(unittest.TestCase):

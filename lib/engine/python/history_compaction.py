@@ -83,7 +83,7 @@ def _is_full_read(part: object) -> bool:
 def _is_component_read(part: object) -> bool:
     if not isinstance(part, ToolReturnPart):
         return False
-    if getattr(part, "tool_name", "") != "read_code_components":
+    if part.tool_name != "read_code_components":
         return False
     content = part.content
     return isinstance(content, str) and bool(_COMPONENT_READ.search(content))
