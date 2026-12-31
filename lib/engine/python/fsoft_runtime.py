@@ -19,6 +19,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import textwrap
 import time
 from pathlib import Path
@@ -187,11 +188,29 @@ async def run_leaf_order(
     # 走 codewiki.src.be logger：entry.py 的进度探针只挂在这个命名空间上，
     # 而 fsoft_runtime 自身 logger 不在其下，探针收不到 Updating leaf。
     progress_logger = logging.getLogger("codewiki.src.be")
+    live_lock = threading.Lock()
+    live_stems = set()
+    for delta in completed.values():
+        live_stems.update(delta.get("pages_written", []))
+    finished_so_far = [len(completed)]
+
+    def _record_live_pages(page_stems):
+        # 叶子一旦在隔离工作区写完就立即计入已写页数，不等整批合并落盘：
+        # 否则同批有 1 个大叶子跑十几分钟时，已完成叶子的文章也一直显示 0 篇。
+        with live_lock:
+            live_stems.update(page_stems)
+            finished_so_far[0] += 1
+            done_pages = len(live_stems)
+            done_leaves = finished_so_far[0]
+        progress_logger.info(
+            "DSH leaf finished pages=%d leaves=%d/%d",
+            done_pages, done_leaves, total_leaves,
+        )
+        return done_pages
+
     def _pages_written_count():
-        stems = set()
-        for delta in completed.values():
-            stems.update(delta.get("pages_written", []))
-        return len(stems)
+        with live_lock:
+            return len(live_stems)
 
     progress_logger.info("DSH leaf progress: %d/%d (running) pages=%d", len(completed), total_leaves, _pages_written_count())
     limit = max(1, min(int(updater.opts.extra.get("moduleConcurrency", 1)), 8))
@@ -232,6 +251,7 @@ async def run_leaf_order(
             task_record.errors.append(f"leaf {'/'.join(path)}: {type(exc).__name__}: {exc}")
             logger.error("Leaf %s failed: %s", "/".join(path), exc)
         changes = _page_changes(workspace_baseline, workspace)
+        _record_live_pages(task_record.pages_written)
         return task, workspace, task_record, changes, task_tree != new_tree
 
     workspaces = tempfile.mkdtemp(prefix="dsh-codewiki-leaves-", dir=os.path.dirname(updater.docs_dir))
@@ -271,6 +291,7 @@ async def run_leaf_order(
                     except Exception as exc:
                         rec.errors.append(f"leaf {'/'.join(path)}: {type(exc).__name__}: {exc}")
                         logger.error("Leaf %s failed: %s", "/".join(path), exc)
+                    _record_live_pages(rec.pages_written[before['pages_written']:]) if 'pages_written' in _RECORD_LISTS else None
                     serial = {name: copy.deepcopy(getattr(rec, name)[before[name]:]) for name in _RECORD_LISTS}
                     serial["write_sets"] = {report.page: copy.deepcopy(rec.write_sets[report.page])}
                     for name in _RECORD_LISTS:

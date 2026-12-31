@@ -113,10 +113,12 @@ entry.attach_detail_tap()
 lg = logging.getLogger('codewiki.src.be')
 lg.info('DSH leaf progress: %d/%d (merged) pages=%d', 9, 31, 23)
 s = entry.detail_suffix()
-assert '9/31' in s and '23' not in s, s
-assert entry._DETAIL['pages_written'] == 23
+assert '9/31' in s and '已完成' in s, s
+lg.info('DSH leaf finished pages=%d leaves=%d/%d', 25, 10, 31)
+assert entry._DETAIL['pages_written'] == 25 and entry._DETAIL['leaf_done'] == 10, entry._DETAIL
+assert entry._DETAIL['pages_written'] == 25
 entry._DETAIL['module'] = 'foo/bar'
-assert entry._DETAIL['pages_written'] == 23
+assert entry._DETAIL['pages_written'] == 25
 entry._reset_detail()
 assert entry._DETAIL['leaf_active'] is False and entry._DETAIL['pages_written'] == 0
 
