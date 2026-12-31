@@ -199,6 +199,9 @@ class AutoCompactionTests(unittest.TestCase):
         out, dropped = compact_messages(messages, keep_recent=2)
         self.assertEqual(dropped, 1)
         self.assertIn("Old environment output for str_replace_editor", out[2].parts[0].content)
+        # 编辑工具的大返回不能用「再调用一次」的提示，否则模型可能重复执行编辑
+        self.assertIn("command=view and view_range", out[2].parts[0].content)
+        self.assertNotIn("Call str_replace_editor again", out[2].parts[0].content)
         self.assertEqual(out[3].parts[0].content, big)
 
     def test_small_tool_return_not_compacted(self):

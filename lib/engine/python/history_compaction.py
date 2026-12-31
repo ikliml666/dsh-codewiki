@@ -89,7 +89,7 @@ def _placeholder(part: ToolReturnPart) -> str:
     return (
         f"Old environment output for {page}: ({lines} lines omitted). "
         f"Use str_replace_editor with command=view and view_range to re-read "
-        f"the specific lines you need; do not view the whole file again."
+        f"the specific lines you need; avoid re-reading the whole file unless needed."
     )
 
 
@@ -104,6 +104,14 @@ def _component_placeholder(part: ToolReturnPart) -> str:
 def _generic_placeholder(part: ToolReturnPart) -> str:
     content = str(part.content)
     lines = content.count("\n") + 1
+    if part.tool_name == "str_replace_editor":
+        m = _FULL_READ.search(content)
+        where = f" for {m.group(1).strip()}" if m else ""
+        return (
+            f"Old environment output for str_replace_editor{where}: ({lines} lines, {len(content)} chars omitted). "
+            f"Use str_replace_editor with command=view and view_range to re-read the file if you need this content; "
+            f"do not repeat the edit."
+        )
     return (
         f"Old environment output for {part.tool_name}: ({lines} lines, {len(content)} chars omitted). "
         f"Call {part.tool_name} again if you need this content."
