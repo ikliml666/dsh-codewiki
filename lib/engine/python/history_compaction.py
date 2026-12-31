@@ -48,6 +48,11 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, ToolReturnPart
 _FULL_READ = re.compile(r"Here's the result of running `cat -n` on ([^:\n]+):")
 _LINE_NO = re.compile(r"^\s*(\d+)\t", re.MULTILINE)
 
+# read_code_components 的返回形态：`# Component <id>:\n<source>` 块由空行拼接。
+# 旧结果同样占着每轮重发的历史（一个组件源码几百行，一次读多个 id 就上万 token），
+# 模型随时可以按 id 重读，所以和整篇读一样按 keep_recent 压缩。
+_COMPONENT_READ = re.compile(r"^# Component (.+):$", re.MULTILINE)
+
 # 判据是**行数**而不是字符数。真机上整篇读的页面 100–800 行，而字符数受语言影响极大：
 # 中文行很短，200 行只有约 2900 字符；英文行能到 12000+。按字符数卡阈值会漏掉中文页面
 # （实测教训：用 4000 字符做阈值，200 行的中文测试数据判成「不是整篇读」）。
@@ -75,6 +80,15 @@ def _is_full_read(part: object) -> bool:
     return _line_count(content) >= _MIN_LINES
 
 
+def _is_component_read(part: object) -> bool:
+    if not isinstance(part, ToolReturnPart):
+        return False
+    if getattr(part, "tool_name", "") != "read_code_components":
+        return False
+    content = part.content
+    return isinstance(content, str) and bool(_COMPONENT_READ.search(content))
+
+
 def _placeholder(part: ToolReturnPart) -> str:
     content = str(part.content)
     m = _FULL_READ.search(content)
@@ -84,6 +98,14 @@ def _placeholder(part: ToolReturnPart) -> str:
         f"Old environment output for {page}: ({lines} lines omitted). "
         f"Use str_replace_editor with command=view and view_range to re-read "
         f"the specific lines you need; do not view the whole file again."
+    )
+
+
+def _component_placeholder(part: ToolReturnPart) -> str:
+    ids = _COMPONENT_READ.findall(str(part.content))
+    return (
+        f"Old environment output for read_code_components({', '.join(ids)}): omitted to save context. "
+        f"Call read_code_components again with the ids you need."
     )
 
 
@@ -108,7 +130,7 @@ def compact_messages(
         if not isinstance(msg, ModelRequest):
             continue
         for j, part in enumerate(msg.parts):
-            if _is_full_read(part):
+            if _is_full_read(part) or _is_component_read(part):
                 positions.append((i, j))
 
     if not positions:
@@ -128,7 +150,10 @@ def compact_messages(
         for j, part in enumerate(msg.parts):
             if (i, j) in drop:
                 # ToolReturnPart 是 dataclass，用 dataclasses.replace 保持其余字段
-                new_parts.append(_replace_content(part, _placeholder(part)))
+                replacement = (
+                    _placeholder(part) if _is_full_read(part) else _component_placeholder(part)
+                )
+                new_parts.append(_replace_content(part, replacement))
             else:
                 new_parts.append(part)
         out.append(ModelRequest(parts=new_parts, timestamp=msg.timestamp,

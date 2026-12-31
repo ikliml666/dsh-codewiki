@@ -7,6 +7,29 @@ from codewiki.src.be.mermaid_support import MERMAID_GUIDELINES
 from codewiki.src.config import LAYOUT_FLAT
 from codewiki.src.utils import file_manager
 
+# 工具调用效率：一次响应只发一个工具调用时，每个小步骤都要付一次完整的模型往返
+# （真机 job-myayixu5-1：单轮平均只有 ~120 输出 token，一次编译烧掉 600+ 次请求）。
+# 引擎侧 pydantic-ai 会把同一响应里的多个工具调用并行执行，批量/并行只需要在提示词与
+# 工具描述里明确写出来；工具返回里已经有的内容也不该再花一轮重新读。
+TOOL_EFFICIENCY_GUIDE = """
+<TOOL_EFFICIENCY>
+You have a limited number of model turns. Work in batches and avoid redundant tool calls.
+- Independent tool calls belong in ONE response: emit several tool calls in the same
+  assistant message (parallel tool calls) instead of one call per turn. Use this for
+  reads, views and edits that do not depend on each other's results.
+- `read_code_components` takes a list: pass every component id you need in one call.
+  Never read ids one by one.
+- Do not re-read content that is already in this conversation or prompt: components
+  already shown in <CORE_COMPONENT_CODES> / <LEAF_COMPONENTS>, the page already shown
+  in <CURRENT_LEAF_PAGE>, or code returned by an earlier tool call.
+- Write a new page with ONE `str_replace_editor` `create` call carrying the complete
+  `file_text`. Make each further edit complete; do not probe with tiny edits. After a
+  successful edit you do not need to view the file again — trust the tool result.
+- If a tool result says old content was omitted, call the tool again only for the
+  specific id/range you need.
+</TOOL_EFFICIENCY>
+""".strip()
+
 SYSTEM_PROMPT = """
 <ROLE>
 You are an AI documentation assistant. Your task is to generate comprehensive system documentation based on a given module name and its core code components.
@@ -744,7 +767,7 @@ def format_system_prompt(
         module_name=module_name,
         custom_instructions=custom_section,
         **_layout_fields(module_name, module_path, layout),
-    ).strip()
+    ).strip() + "\n\n" + TOOL_EFFICIENCY_GUIDE
 
 
 def format_leaf_system_prompt(
@@ -773,7 +796,7 @@ def format_leaf_system_prompt(
         module_name=module_name,
         custom_instructions=custom_section,
         doc_file=module_doc_file(module_name, module_path, layout),
-    ).strip()
+    ).strip() + "\n\n" + TOOL_EFFICIENCY_GUIDE
 
 
 def format_overview_system_prompt(custom_instructions: str | None = None) -> str | None:

@@ -180,6 +180,18 @@ _PYTHONMONKEY_BROKEN = sys.version_info >= (3, 12)
 _MERMAID_PY_BROKEN = os.environ.get("MERMAID_VALIDATE", "1") == "0"
 _MERMAID_PY_PROBED = True  # Skip probing — rely on env var
 
+# PythonMonkey 只支持 3.8–3.11；在 3.12+ 上本地解析器不可用，只剩 mermaid-py 的远程渲染
+# 校验。它在本机不可达时会让每次进程的首个 Mermaid 校验挂满 15s 才熔断，而校验挂在
+# str_replace_editor 的每次写文档之后（工具返回前），等于白白拖住整条 agent 循环。
+# 因此 3.12+ 默认跳过远程校验（返回 unavailable，调用方只打警告）；需要时设
+# MERMAID_VALIDATE=1 显式打开。
+if _PYTHONMONKEY_BROKEN and os.environ.get("MERMAID_VALIDATE") != "1":
+    _MERMAID_PY_BROKEN = True
+
+# 同一张 Mermaid 图在每次写文件后被整页重校验（每次 str_replace 都触发一次全文件校验）；
+# 按图内容缓存结果，重复图不再发远程请求。
+_DIAGRAM_VALIDATION_CACHE: dict[str, DiagramResult] = {}
+
 
 async def _try_pythonmonkey_parse(diagram_content: str) -> str | None:
     """Attempt to parse via PythonMonkey/mermaid-parser-py.
@@ -298,6 +310,16 @@ def _run_in_daemon_thread(fn, *args) -> "asyncio.Future":
 
 
 async def _validate_diagram(diagram_content: str) -> DiagramResult:
+    global _MERMAID_PY_BROKEN
+    cached = _DIAGRAM_VALIDATION_CACHE.get(diagram_content)
+    if cached is not None:
+        return cached
+    result = await _validate_diagram_uncached(diagram_content)
+    _DIAGRAM_VALIDATION_CACHE[diagram_content] = result
+    return result
+
+
+async def _validate_diagram_uncached(diagram_content: str) -> DiagramResult:
     global _MERMAID_PY_BROKEN
     core_error = await _try_pythonmonkey_parse(diagram_content)
     if core_error is not None:
