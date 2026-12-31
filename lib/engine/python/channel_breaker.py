@@ -49,6 +49,39 @@ import threading
 # SDK 重试，又被 pydantic 归成 ModelUnavailableError 命中 fallback_on —— 三重放大。
 BRIDGE_TRIP_CODE = "empty_response_breaker"
 
+# 429 限流类失败：桥收到后立即判本次请求失败（不等待冷却、不重试），这里也要把整轮
+# 判停——否则引擎里每个叶子会各自再撞一次 429。上层 Node 侧会自动重提任务接力。
+# ACCOUNT_QUOTA/QUOTA（额度耗尽）不算：它也映射为 HTTP 429，但重提只会白撞上游。
+_QUOTA_CODES = frozenset({"ACCOUNT_QUOTA", "QUOTA"})
+_RATE_LIMIT_CODES = frozenset({"RATE_LIMIT", "429"})
+
+
+def _is_rate_limit_error(status_code, code) -> bool:
+    code = str(code or "")
+    if code in _QUOTA_CODES:
+        return False
+    return status_code == 429 or code in _RATE_LIMIT_CODES
+
+
+def _disable_openai_sdk_retries():
+    """openai SDK 默认 max_retries=2，收到 429 会自行 sleep 退避重试——与「无需等待 429」
+    相悖。包一层构造默认值把它关掉；重试由桥内（非 429 的可恢复错误）负责，429 由上层
+    重新提交接力负责。调用方显式传了 max_retries 就不动。
+    """
+    import openai
+
+    for cls in (openai.OpenAI, openai.AsyncOpenAI):
+        orig = cls.__init__
+        if getattr(orig, "_codewiki_no_sdk_retry", False):
+            continue
+
+        def init(self, *args, _orig=orig, **kwargs):
+            kwargs.setdefault("max_retries", 0)
+            _orig(self, *args, **kwargs)
+
+        init._codewiki_no_sdk_retry = True
+        cls.__init__ = init
+
 # 产出型 part 的 part_kind。用字符串而不是 isinstance：part 类在 pydantic-ai 各版本间
 # 会改名/搬家（``NativeToolCallPart`` 就换过层），part_kind 是跨版本稳定的协议字段。
 _PRODUCING_KINDS = frozenset({"text", "tool-call", "builtin-tool-call"})
@@ -147,6 +180,8 @@ def install(empty_streak_limit, compaction_keep=3) -> ChannelBreaker:
     ``PydanticAIBackend.__init__`` 里就由 ``create_fallback_models`` 建好
     （pydantic_ai_backend.py:67），晚于此刻的 patch 对已建对象无效。
     """
+    # 429 不等待：连 SDK 自带的退避重试一并关掉（桥内对非 429 错误仍会重试）。
+    _disable_openai_sdk_retries()
     from pydantic_ai.exceptions import ModelHTTPError
     from pydantic_ai.models.wrapper import WrapperModel
 
@@ -195,6 +230,9 @@ def install(empty_streak_limit, compaction_keep=3) -> ChannelBreaker:
                 # 升级成本进程的熔断，否则引擎会把它当普通 APIError 逐叶子继续撞。
                 if exc.provider_error_code == BRIDGE_TRIP_CODE:
                     breaker.trip(f"模型通道已熔断（桥侧判定）：{exc.message}")
+                # 429 限流：桥已不再退避重试，立即整轮判停，别让每个叶子各自再撞 429。
+                if _is_rate_limit_error(getattr(exc, "status_code", None), exc.provider_error_code):
+                    breaker.trip(f"模型通道限流（HTTP {getattr(exc, 'status_code', '?')}），本轮不再重试：{exc.message}")
                 raise
             breaker.note(_produced(response))
             return response
@@ -269,6 +307,8 @@ def install(empty_streak_limit, compaction_keep=3) -> ChannelBreaker:
                 code is None and BRIDGE_TRIP_CODE in str(exc)
             ):
                 breaker.trip(f"模型通道已熔断（桥侧判定，聚类/直连通道）：{str(exc)[:300]}")
+            if _is_rate_limit_error(getattr(exc, "status_code", None), code):
+                breaker.trip(f"模型通道限流（聚类/直连通道），本轮不再重试：{str(exc)[:300]}")
             raise
         if limit > 0:
             breaker.note(bool(text and str(text).strip()))
