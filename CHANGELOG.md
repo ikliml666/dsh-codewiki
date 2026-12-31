@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- 两轴审核后续修复（增量已写篇数与全量/校验进度）：① 增量并行期 `fsoft_runtime` 在叶子进度日志附带累计去重已写页数 `pages=N`，`entry.py` 作为独立字段 `pagesWritten`（及独立 `detail` 字段）经 `contract.js`、`index.js` 透传到 `job.nativePagesWritten` / `job.nativeDetail`，面板「已写 N 篇」优先取该值，不再因按批合并而长期停在「已写 0 篇」，也不再靠解析中文逗号切 `nativeMessage`；② 全量首轮空 `docsDir` 时 `expected_total` 改用 `module_tree.json` 节点数+总览兜底，修复首篇落盘就把百分比推满到 81% 并钉死的问题；增量转全量阶段时复位 `leaf_active`；③ `ENGINE_PCT` 区间对齐 `stage_map.py` 与 Node 收尾帧（`validate/proofread` 63–92、`index` 92–95），`stageFraction` 的 validate/index 同步走 `withinRange`；④ `isWritingArticles` 限定原生通道避免旧任务显示「文章 0 篇」；⑤ 清理 `_reset_detail` 重复字段清单与测试死代码，测试补充篇数来源、validate 归一化与 Python `bridge_progress` 真实闭包断言。
+
 - 任务面板写文章阶段读数由百分比改为已写篇数：图例当前段显示「文章 N 篇」、右上头部显示「已写 N 篇」、meta 行显示「引擎阶段 写文章中（已写 N 篇）· 当前正在写的模块」并复用 `job.nativeMessage` 详情（去掉重复的独立「已写 N 篇」项）；进度条宽度与整体百分比仍按原阶段进度计算不变。
 - 任务面板卡片顺序跳动与写文章进度钉死修复：① 进行中任务卡片改为按创建时间 `createdAt` 稳定排序（原按 `updatedAt` 排，多任务心跳交替刷新导致上下换位）；② `client.js` 按引擎真实整体百分比区间归一化各阶段完成度（`articles` 段在引擎 54–81 区间、`validate` 81–90、准备段 `env/graph/cluster` 各自归一化），修复刚进写文章段总进度直接跳到 49% 且长时间不动的问题；③ `fsoft_runtime.py` 增量叶子循环通过 `codewiki.src.be` logger 输出 `Updating leaf` 与 `DSH leaf progress: done/total (running|merged)`（此前 `fsoft_runtime` logger 不在探针挂载的命名空间下，`Updating leaf` 从未被收到），`entry.py` 据此显示「已合并 X/Y 个模块，正在写 …」并按 `done/total` 计算写文章进度（原按整批落盘后的 mtime 变化计数，批内长时间为 0）。新增 `tests/verify-panel-order-progress.mjs`。
 

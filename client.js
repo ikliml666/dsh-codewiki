@@ -47,24 +47,24 @@ window.__ModuleLoader__.load({
     // 界值来自 lib/engine/python/stage_map.py 的
     // FSOFT_STAGE_WEIGHTS={1:0.40, 2:0.20} × FSOFT_PROGRESS_CEILING=90。
     // 不归一化的话，graph 跑完只显示 36%，看上去永远没跑完。
-    const ENGINE_PCT = { env: [0, 100], graph: [0, 36], cluster: [36, 54], articles: [54, 81], validate: [81, 90] }
+    // 区间与 stage_map.py 的 percent_of × CEILING(90) 及 native-run.js 的 Node 收尾帧对齐：
+    // graph 0..36、cluster 36..54、articles 54..81、validate 63..92（含 Node 质量门 proofread 88 / validate 92）、index 92..95。
+    const ENGINE_PCT = { env: [0, 100], graph: [0, 36], cluster: [36, 54], articles: [54, 81], proofread: [63, 92], validate: [63, 92], index: [92, 95] }
     const withinRange = (stage, pct) => {
       const r = ENGINE_PCT[stage]
       if (!r || !Number.isFinite(pct)) return 0
       const span = r[1] - r[0] || 1
       return Math.max(0, Math.min(1, (pct - r[0]) / span))
     }
-    // 当前 nativeStage 自己的完成百分比（0..100）：引擎报的是整轮百分比，
-    // articles 段落在 54..81、validate 落在 81..90，直接显示会把「刚进写文章」显示成 54%。
     const nativeSelfPct = (job) => {
       const ns = job.nativeStage
       if (!Number.isFinite(job.nativePercent)) return null
       if (ENGINE_PCT[ns]) return Math.round(withinRange(ns, job.nativePercent) * 100)
       return Math.max(0, Math.min(100, Math.round(job.nativePercent)))
     }
-    // 写文章阶段用已写篇数代替百分比（刚进段时 nativePercent 停在起点，0% 长时间不动）。
-    const articlesCountText = (job) => `${t('writtenLabel')} ${Number(job.writtenCount) || 0} ${t('unitArticle')}`
-    const isWritingArticles = (job) => job.nativeStage === 'articles' || (!job.nativeStage && job.stage === 'articles')
+    const articlesWrittenNum = (job) => Number(job.nativePagesWritten ?? job.writtenCount) || 0
+    const articlesCountText = (job) => `${t('writtenLabel')} ${articlesWrittenNum(job)} ${t('unitArticle')}`
+    const isWritingArticles = (job) => job.channel === 'native' && (job.nativeStage === 'articles' || job.stage === 'articles')
     // 每个阶段一个固定色相，用来在同一条进度条里区分「时间花在哪一步」。
     // 色相挑的是彼此相距 40° 上下、且在中低饱和下仍能分辨的几支：青→蓝→紫→琥珀→绿。
     // 明度与饱和度写在 CSS（58% / 52%），两套主题下都不用改。
@@ -1767,6 +1767,8 @@ window.__ModuleLoader__.load({
             // 整体百分比的 54..81。不归一化的话刚进写文章就会直接显示 54%（总进度 49%）。
             if (stage === 'prepare') return withinRange(job.nativeStage, job.nativePercent)
             if (stage === 'articles') return withinRange('articles', job.nativePercent)
+            if (stage === 'validate') return withinRange('validate', job.nativePercent)
+            if (stage === 'index') return withinRange('index', job.nativePercent)
             return Math.max(0, Math.min(100, job.nativePercent)) / 100
           }
           const tl = Array.isArray(job.taskList) ? job.taskList : []
@@ -1953,7 +1955,7 @@ window.__ModuleLoader__.load({
                   : `${r.expanded ? r.label : stageLabel(r.stage)} · ${fmtMs(dur ?? 0)}`,
               },
                 el('i', { 'data-swatch': '' }),
-                `${name} ${running ? (r.stage === 'articles' && isWritingArticles(job) ? `${Number(job.writtenCount) || 0} ${t('unitArticle')}` : `${pct}%`) : fmtMs(dur ?? 0)}`)
+                `${name} ${running ? (r.stage === 'articles' && isWritingArticles(job) ? `${articlesWrittenNum(job)} ${t('unitArticle')}` : `${pct}%`) : fmtMs(dur ?? 0)}`)
             }))
         }
         const overallPct = (job) => {
@@ -2432,7 +2434,7 @@ window.__ModuleLoader__.load({
             const total = taskList.length || arts.length
             const meta = []
             if (total) meta.push(`${t('writtenLabel')} ${okCount}/${total} ${t('unitArticle')}`)
-            else if (typeof job.writtenCount === 'number' && !(active && job.channel === 'native' && isWritingArticles(job))) meta.push(`${t('writtenLabel')} ${job.writtenCount} ${t('unitArticle')}`)
+            else if (typeof job.writtenCount === 'number' && !(active && isWritingArticles(job))) meta.push(`${t('writtenLabel')} ${job.writtenCount} ${t('unitArticle')}`)
             if (job.failedCount) meta.push(`${t('failedLabel')} ${job.failedCount}`)
             // 原生通道（阶段 4）：步骤条是粗粒度六步，引擎自报的是八段契约——粒度不同，
             // 所以真实引擎阶段另起一项显示，不能拿它去改步骤条的序号（那会让旧任务错位）。
@@ -2440,7 +2442,7 @@ window.__ModuleLoader__.load({
               const ns = nativeStageName(job.nativeStage)
               const selfPct = nativeSelfPct(job)
               if (active && ns) meta.push(isWritingArticles(job)
-                ? `${t('nativeStageLabel')} ${ns}（${articlesCountText(job)}）${job.nativeMessage && /，/.test(job.nativeMessage) ? ` · ${String(job.nativeMessage).split('，').slice(1).join('，')}` : ''}`
+                ? `${t('nativeStageLabel')} ${ns}（${articlesCountText(job)}）${job.nativeDetail ? ` · ${job.nativeDetail}` : ''}`
                 : `${t('nativeStageLabel')} ${ns}${selfPct != null ? ` ${selfPct}%` : ''}`)
               const nr = job.nativeResult
               if (!active && nr?.gate?.outcome) meta.push(`${t('gateLabel')} ${nr.gate.outcome}`)

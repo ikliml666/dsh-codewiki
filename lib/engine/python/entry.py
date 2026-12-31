@@ -192,7 +192,7 @@ def emit_hello():
     emit({"type": "hello", "protocolVersion": PROTOCOL_VERSION, "engine": "fsoft-native"})
 
 
-def emit_progress(request_id, stage, percent, message="", written=0, failed=0, total=0):
+def emit_progress(request_id, stage, percent, message="", written=0, failed=0, total=0, pages_written=None, detail=""):
     emit(
         {
             "type": "progress",
@@ -204,6 +204,8 @@ def emit_progress(request_id, stage, percent, message="", written=0, failed=0, t
             "writtenCount": written,
             "failedCount": failed,
             "totalCount": total,
+            "pagesWritten": written if pages_written is None else pages_written,
+            "detail": detail,
         }
     )
 
@@ -220,7 +222,15 @@ def emit_progress(request_id, stage, percent, message="", written=0, failed=0, t
 # 做法刻意保持旁路：不改 FSoft 源码（vendor 锁版本），只在自己进程里把那个
 # logger 临时降到 INFO 并挂一个只读 handler，从日志文本里抽当前模块名。
 # handler 里任何异常都被吞掉——观测失败绝不能弄崩编译。
-_DETAIL = {"module": "", "phase": "", "at": 0.0, "parsed": 0, "parsed_total": 0, "leaf_done": 0, "leaf_total": 0, "leaf_active": False}
+_DETAIL_DEFAULTS = {
+    "module": "", "phase": "", "at": 0.0, "parsed": 0, "parsed_total": 0,
+    "leaf_done": 0, "leaf_total": 0, "leaf_active": False, "pages_written": 0,
+}
+_DETAIL = dict(_DETAIL_DEFAULTS)
+
+
+def _reset_detail():
+    _DETAIL.update(_DETAIL_DEFAULTS)
 
 # 逐模块日志的文本形态。emoji 前缀不参与匹配：cp936 控制台下非 ASCII 文本
 # 直接 print 会抛 UnicodeEncodeError，所以正则只吃 ASCII 部分。
@@ -233,7 +243,7 @@ _DETAIL = {"module": "", "phase": "", "at": 0.0, "parsed": 0, "parsed_total": 0,
 #   阶段 2 在真机上能跑十几分钟，只报「阶段 2，已写 0 篇」等于没有信息。
 _DETAIL_PATTERNS = (
     # 增量并行（fsoft_runtime.run_leaf_order）：批次开始输出 (running)，每批合并后输出 (merged)。
-    (re.compile(r"DSH leaf progress:\s*(\d+)/(\d+)\s*\((merged|running)\)"), "leaf-progress"),
+    (re.compile(r"DSH leaf progress:\s*(\d+)/(\d+)\s*\((?:merged|running)\)(?:\s+pages=(\d+))?"), "leaf-progress"),
     # 增量模式的叶子日志：「Updating leaf <name> (mode=...)」，不同于全量的 Processing leaf module。
     (re.compile(r"Updating leaf\s+(\S.*?)\s*\(mode="), "leaf"),
     # 阶段 1（call_graph_analyzer.py:118）每解析约十分之一文件打一条
@@ -276,6 +286,8 @@ class _DetailHandler(logging.Handler):
                 if phase == "leaf-progress":
                     _DETAIL["leaf_done"] = int(match.group(1))
                     _DETAIL["leaf_total"] = int(match.group(2))
+                    if match.group(3):
+                        _DETAIL["pages_written"] = max(_DETAIL["pages_written"], int(match.group(3)))
                     _DETAIL["leaf_active"] = True
                     _DETAIL["phase"] = "leaf"
                     _DETAIL["at"] = time.time()
@@ -330,7 +342,7 @@ def attach_detail_tap():
         previous = logger_obj.level
         logger_obj.addHandler(handler)
         logger_obj.setLevel(logging.INFO)
-        _DETAIL.update(module="", phase="", parsed=0, parsed_total=0, leaf_done=0, leaf_total=0, leaf_active=False)
+        _reset_detail()
         return {
             "logger": logger_obj,
             "handler": handler,
@@ -353,7 +365,7 @@ def release_detail_tap(tap):
     except Exception:  # noqa: BLE001
         return
     finally:
-        _DETAIL.update(module="", phase="", parsed=0, parsed_total=0, leaf_done=0, leaf_total=0, leaf_active=False)
+        _reset_detail()
 
 
 def detail_suffix():
@@ -366,7 +378,7 @@ def detail_suffix():
         module = _DETAIL["module"]
         phase = _DETAIL["phase"]
         if _DETAIL.get("leaf_active") and _DETAIL.get("leaf_total", 0) > 0 and phase != "parse" and phase != "parse-start":
-            suffix = f"，已合并 {min(_DETAIL['leaf_done'], _DETAIL['leaf_total'])}/{_DETAIL['leaf_total']} 个模块"
+            suffix = f"，已合并 {_DETAIL['leaf_done']}/{_DETAIL['leaf_total']} 个模块"
             if module and phase == "leaf":
                 m = module if len(module) <= _DETAIL_MAX_LEN else module[: _DETAIL_MAX_LEN] + "…"
                 return f"{suffix}，正在写 {m}"
@@ -632,16 +644,34 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
         if on_stage:
             on_stage(engine_stage(stage))
 
-    def expected_total(written):
-        """本轮百分比的分母：本轮开始时 docs 里已有的 .md 篇数。
+    def _module_tree_pages():
+        try:
+            tree_path = Path(docs_dir) / "module_tree.json"
+            if not tree_path.is_file():
+                return 0
+            tree = json.loads(tree_path.read_text(encoding="utf-8"))
+            if not isinstance(tree, dict):
+                return 0
+            stack, count = list(tree.values()), 0
+            while stack:
+                node = stack.pop()
+                if not isinstance(node, dict):
+                    continue
+                count += 1
+                children = node.get("children")
+                if isinstance(children, dict):
+                    stack.extend(children.values())
+            return count + 1  # +1 是仓库总览 overview
+        except Exception:
+            return 0
 
-        为什么不数 module_tree.json：它只有叶子模块名（本仓库 16 项），而一轮
-        真实改动覆盖 modules/ 与 crosscut/ 下的全部页（真机 28 篇），分子分母
-        不同口径会让进度瞬间冲顶再卡住。baseline 快照与 written 同源（都是
-        docs 目录里的 .md），量级一致。written 超过基线篇数（新建页）时以
-        written 为准，保证百分比单调不倒退。
-        """
-        base = sum(1 for rel in baseline if rel.lower().endswith(".md"))
+    def expected_total(written):
+        # 全量首轮 docs 目录原本为空时，baseline 为 0，若只取 max(base, written)
+        # 分母会恒等于分子，第一篇落盘就把百分比推满。此时用模块树节点数+总览兜底。
+        base = max(
+            sum(1 for rel in baseline if rel.lower().endswith(".md")),
+            _module_tree_pages(),
+        )
         return max(base, written)
 
     def frame_percent(stage, stage_progress, written):
@@ -688,6 +718,9 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
         counted["at"] = now
         return changed
 
+    def display_written(written):
+        return _DETAIL["pages_written"] if (mode["incremental"] and _DETAIL["pages_written"] > 0) else written
+
     def emit(stage, stage_progress, message, force=False):
         written = written_now(force)
         emit_progress(
@@ -697,6 +730,8 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
             message,
             written=written,
             total=expected_total(written),
+            pages_written=display_written(written),
+            detail=detail_suffix().lstrip("，"),
         )
 
     def with_detail(message):
@@ -718,6 +753,7 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
             mode["incremental"] = True
         elif int(stage or 0) == 3:
             mode["incremental"] = False
+            _DETAIL["leaf_active"] = False
         emit(stage, 0.0, with_detail(description or ""), force=True)
         note(stage)
 
@@ -783,7 +819,7 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
                 emit(
                     stage,
                     tracker.stage_progress,
-                    f"引擎仍在运行（已写 {written} 篇）{detail_suffix()}",
+                    f"引擎仍在运行（已写 {display_written(written)} 篇）{detail_suffix()}",
                     force=True,
                 )
                 note(stage)
