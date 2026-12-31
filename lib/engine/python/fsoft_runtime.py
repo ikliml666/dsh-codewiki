@@ -301,39 +301,56 @@ async def run_leaf_order(
                     claimed.update(completed[key].get("pages_removed", []))
                     continue
                 _, workspace, task_record, changes, tree_changed = by_index[index]
-                conflict = bool(changes & claimed) or tree_changed
-                if conflict:
-                    # 丢弃隔离分支的页面结果；模型调用仍计入本轮账本。
-                    discarded = {name: [] for name in _RECORD_LISTS}
-                    discarded["calls"] = copy.deepcopy(task_record.calls)
-                    discarded["detector_notes"] = copy.deepcopy(task_record.detector_notes) + [
-                        f"[{report.page}] isolated attempt discarded: page conflict or module-tree mutation; rerunning serially"
-                    ]
-                    discarded["write_sets"] = {}
-                    _merge_delta(rec, discarded)
+                # 只串行重跑真正撞车的页面：未冲突页面直接合入正式目录保留，
+                # 不再因 1 篇撞车把整片 20+ 篇隔离成果全部作废重跑（真机一次重跑烧上百次请求）。
+                clash = set() if tree_changed else (set(changes) & claimed)
+                safe = set(changes) - clash
+                for stem in sorted(safe):
+                    _apply_page(updater.docs_dir, workspace, stem)
+                kept = _delta(task_record)
+                kept["pages_written"] = [st for st in task_record.pages_written if st in safe]
+                kept["pages_removed"] = [st for st in task_record.pages_removed if st in safe]
+                kept["verdicts"] = [
+                    v for v in task_record.verdicts
+                    if (getattr(v, 'page', None) or (v.get('page') if isinstance(v, dict) else None)) in safe
+                ]
+                if tree_changed or clash:
                     before = {name: len(getattr(rec, name)) for name in _RECORD_LISTS}
+                    prev_ws = copy.deepcopy(rec.write_sets.get(report.page))
                     runner = LeafAgentRunner(
                         updater.config, updater.backend, updater.docs_dir, new_graph, new_tree,
                         getattr(updater, "_dsh_graph_diff", None), updater.opts, rec,
                     )
                     target = _WholeRepoReport(report, P.OVERVIEW_STEM) if updater.whole_repo else report
+                    rerun_roles = roles if tree_changed else {st: r for st, r in roles.items() if st in clash}
                     try:
-                        await runner.run(target, roles, component_ids)
+                        await runner.run(target, rerun_roles, component_ids)
                     except Exception as exc:
                         rec.errors.append(f"leaf {'/'.join(path)}: {type(exc).__name__}: {exc}")
                         logger.error("Leaf %s failed: %s", "/".join(path), exc)
-                    _record_live_pages(rec.pages_written[before['pages_written']:]) if 'pages_written' in _RECORD_LISTS else None
-                    serial = {name: copy.deepcopy(getattr(rec, name)[before[name]:]) for name in _RECORD_LISTS}
-                    serial["write_sets"] = {report.page: copy.deepcopy(rec.write_sets[report.page])}
+                    _record_live_pages(rec.pages_written[before['pages_written']:])
+                    serial_rec = UpdateRecord(options=rec.options, revision=rec.revision)
                     for name in _RECORD_LISTS:
-                        discarded[name].extend(serial[name])
-                    discarded["write_sets"].update(serial["write_sets"])
-                    completed[key] = discarded
-                else:
-                    for stem in sorted(changes):
-                        _apply_page(updater.docs_dir, workspace, stem)
-                    _merge_delta(rec, _delta(task_record))
-                    completed[key] = _delta(task_record)
+                        setattr(serial_rec, name, copy.deepcopy(getattr(rec, name)[before[name]:]))
+                    serial_rec.write_sets = (
+                        {report.page: copy.deepcopy(rec.write_sets[report.page])}
+                        if report.page in rec.write_sets else {}
+                    )
+                    # 回退串行临时写入 rec 的切片，下面统一一次 _merge_delta 合入，保证 completed 与 rec 不重复
+                    for name in _RECORD_LISTS:
+                        del getattr(rec, name)[before[name]:]
+                    if prev_ws is None:
+                        rec.write_sets.pop(report.page, None)
+                    else:
+                        rec.write_sets[report.page] = prev_ws
+                    kept["detector_notes"].append(
+                        f"[{report.page}] partial isolated merge: kept {len(safe)} pages, reran conflicting pages serially"
+                    )
+                    for name in _RECORD_LISTS:
+                        kept[name].extend(serial_rec.__dict__[name])
+                    kept["write_sets"].update(serial_rec.write_sets)
+                _merge_delta(rec, kept)
+                completed[key] = copy.deepcopy(kept)
                 claimed.update(changes)
                 write_checkpoint(updater.docs_dir, signature, completed)
                 _sync_snapshot(updater.docs_dir, _snapshot_dir(updater.docs_dir))
