@@ -979,6 +979,10 @@ Custom editing tool for viewing, creating and editing files
     * If a `command` generates a long output, it will be truncated and marked with `<response clipped>`
     * The `undo_edit` command will revert the last edit made to the file at `path`
     * Only `view` command is allowed when `working_dir` is `repo`.
+    * Batch independent calls: emit several `str_replace_editor` calls (views, edits for
+      different pages, or a `create` plus independent edits) in ONE response instead of
+      one call per turn. Write a new page in a single `create` call with the full
+      `file_text`, and make each edit complete rather than a trial edit.
 """.strip(),
     takes_ctx=True,
 )

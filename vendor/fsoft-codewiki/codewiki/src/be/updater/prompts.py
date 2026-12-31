@@ -12,7 +12,11 @@ from typing import Any
 
 from codewiki.src.be.dependency_analyzer.models.core import Node
 from codewiki.src.be.mermaid_support import MERMAID_GUIDELINES
-from codewiki.src.be.prompt_template import _fence_language, _format_module_tree_str
+from codewiki.src.be.prompt_template import (
+    TOOL_EFFICIENCY_GUIDE,
+    _fence_language,
+    _format_module_tree_str,
+)
 from codewiki.src.be.updater.change_report import LeafReport
 from codewiki.src.be.updater.graph_diff import GraphDiff, documented_source
 
@@ -44,8 +48,9 @@ bring the affected documentation pages up to date with the smallest correct edit
      longer exists.
    - a REFERRER page: change only where it names a component or page listed under REFCH.
 4. Use `read_code_components` to read the fresh code of any component id when the diff alone is
-   not enough. Use `str_replace_editor` with `working_dir="docs"` and `command="view"` to read a
-   page before editing it.
+   not enough. The leaf page is already included below as CURRENT_LEAF_PAGE — do not view it
+   again. For every other page in the WRITE SET, view it with `str_replace_editor`
+   (`working_dir="docs"`, `command="view"`) before editing it.
 5. Mermaid diagrams must stay valid. Links between pages are relative to the linking page,
    using the page paths shown in the WRITE SET and the MODULE TREE: `[text](page.md)`,
    `[text](../page.md)`, `[text](sub/page.md)`.
@@ -326,17 +331,21 @@ def format_update_system_prompt(leaf_name: str, custom_instructions: str | None)
         if custom_instructions
         else ""
     )
-    return UPDATE_LEAF_SYSTEM_PROMPT.format(leaf_name=leaf_name, custom_instructions=extra)
+    return (
+        UPDATE_LEAF_SYSTEM_PROMPT.format(leaf_name=leaf_name, custom_instructions=extra)
+        + "\n\n"
+        + TOOL_EFFICIENCY_GUIDE
+    )
 
 
 def format_stale_fix_system_prompt(custom_instructions: str | None) -> str:
     # Without the instructions (output language especially), fixes would be
     # written in English into translated pages
     if not custom_instructions:
-        return STALE_FIX_SYSTEM_PROMPT
+        return STALE_FIX_SYSTEM_PROMPT + "\n\n" + TOOL_EFFICIENCY_GUIDE
     return (
         f"{STALE_FIX_SYSTEM_PROMPT}\n<CUSTOM_INSTRUCTIONS>\n{custom_instructions}\n"
-        "</CUSTOM_INSTRUCTIONS>"
+        f"</CUSTOM_INSTRUCTIONS>\n\n{TOOL_EFFICIENCY_GUIDE}"
     )
 
 

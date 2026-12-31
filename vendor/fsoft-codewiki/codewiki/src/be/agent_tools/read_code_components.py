@@ -25,6 +25,11 @@ async def read_code_components(ctx: RunContext[CodeWikiDeps], component_ids: lis
 read_code_components_tool = Tool(
     function=read_code_components,
     name="read_code_components",
-    description="Read the code of a given list of component ids",
+    description=(
+        "Read the code of a list of component ids in ONE call. Pass every id you need "
+        "at once (e.g. [\"pkg/types.py::AgentRunResult\", \"pkg/auth.py::verify_token\"]); "
+        "do not issue one call per id, and do not re-read a component whose code is "
+        "already in the conversation."
+    ),
     takes_ctx=True,
 )
