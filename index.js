@@ -1529,6 +1529,11 @@ export function createJobService(config) {
   function recordNativeLog(job, entry) {
     const at = entry?.at || new Date().toISOString()
     const item = { at, ...entry }
+    // 吞吐采样：桥请求的 output token / 耗时（缺失 usage 的 499 等不计）→ jobSummary.tps
+    // （面板 tok/s 徽标）与 codewiki_progress 的吞吐行；只留最近 200 个样本控体积。
+    if (entry?.phase === 'bridge' && Number(entry.usage?.output) > 0 && Number(entry.ms) > 0) {
+      job.tpsSamples = [...(job.tpsSamples ?? []), { outputTokens: Number(entry.usage.output), durationMs: Number(entry.ms) }].slice(-200)
+    }
     job.nativeLogs = [...(job.nativeLogs ?? []), nativeLogBrief(item)].slice(-NATIVE_LOG_MEMORY)
     if (appendLog(job.id, item)) {
       job.logError = null
@@ -2718,7 +2723,7 @@ function progressToolDefinition(cfg, svc) {
     description: [
       '查询 CodeWiki 编译任务进度（只读，立即返回，不等待编译完成）。',
       'codewiki_generate 是提交制：调用即返回，编译由宿主后台服务推进——提交后直接继续手头工作，需要进度时再调用本工具（数据与侧边栏 CodeWiki 面板同源）。',
-      '可选按 cwd（仓库路径）或 jobId 过滤；都不传则列出全部任务。输出含 stage（进行中：queued / prepare / articles / crosscut / review / validate / index / commit；终态：done / partial / failed / cancelled）、outcome（done=完整成功、partial=部分完成且有未消化变化、failed=无成果）、blockers（未消化的具体原因）、canAdvanceBaseline（是否已推进编译基线）、完成百分比、已写/失败篇数、任务明细、批量进度、阶段耗时、token 用量、notes 与错误。',
+      '可选按 cwd（仓库路径）或 jobId 过滤；都不传则列出全部任务。输出含 stage（进行中：queued / prepare / articles / crosscut / review / validate / index / commit；终态：done / partial / failed / cancelled）、outcome（done=完整成功、partial=部分完成且有未消化变化、failed=无成果）、blockers（未消化的具体原因）、canAdvanceBaseline（是否已推进编译基线）、完成百分比、已写/失败篇数、任务明细、批量进度、阶段耗时、token 用量、吞吐（tps）、notes 与错误。',
     ].join('\n'),
     parameters: {
       type: 'object',
@@ -2791,6 +2796,8 @@ function progressToolDefinition(cfg, svc) {
           const pct = j.progress === null ? '' : ` ${j.progress}%`
           const head = `${j.id} ${j.cwd}｜${j.kind}/${j.scope}｜stage=${j.stage}${pct}｜写 ${j.writtenCount} 篇/失败 ${j.failedCount}${j.cancelRequested ? '｜取消中' : ''}`
           lines.push(head)
+          if (typeof j.tps === 'number' && j.tps > 0) lines.push(`  吞吐：${j.tps} tok/s（输出 token / 桥请求耗时合计，最近 200 次请求）`)
+          if (j.usage && (j.usage.inputTok || j.usage.outputTok)) lines.push(`  用量：输入 ${j.usage.inputTok} / 输出 ${j.usage.outputTok} tok${j.usage.requests ? `，${j.usage.requests} 次请求` : ''}`)
           for (const t of (j.taskList ?? [])) {
             const mark = t.state === 'done' ? '✓' : t.state === 'failed' ? '✗' : '·'
             lines.push(`  ${mark} ${t.name}`)

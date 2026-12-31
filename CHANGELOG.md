@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- 吞吐统计：原生任务把每次桥请求的 output token / 耗时记入 `job.tpsSamples`（最近 200 个），`jobSummary.tps` 给出加权 tok/s（面板活跃任务徽标显示 tok/s + 趋势线），`codewiki_progress` 增加「吞吐」「用量」行。新增 `tests/verify-tps-stats.mjs`（2 项）。
 - 429 限流不再等待冷却：模型桥遇到 `RATE_LIMIT`（HTTP 429）立即判本次请求失败，不再按 `providerRetryAfterMs` 退避重试；引擎侧 `channel_breaker` 把 429 补成整轮判停（已写文章仍按 partial 交付），并关掉 openai SDK 自带重试（默认 max_retries=2 会在 429 后自行退避）。任务收尾后由 `index.js` 自动重新提交同仓库的新编译任务接力（job 记 `relayOf` / `relayCount`，stale 任务保留 `prebuiltTasks`）。连续 3 个任务都 429（视为所有节点都被判定限流）才按冷却时间（`rateLimitRetryAfterMs`、错误里的「最早可于 … 再试」或默认 60s）等待后再重提，冷却后继续接力不放弃。`ACCOUNT_QUOTA` / `QUOTA` 额度耗尽不算限流、不触发接力。新增 `tests/verify-rate-limit-relay.mjs`（6 项）。
 
 **原生引擎「经常性部分完成（partial）」三类根因治理与上游 `bfa95b6` 同步。**
