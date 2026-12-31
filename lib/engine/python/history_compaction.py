@@ -1,44 +1,18 @@
-"""历史压缩：把 agentic 循环里早期的整篇文件读替换成占位符。
+"""历史压缩：把 agentic 循环里早期的工具返回替换成占位符。
 
-## 为什么需要它
-
-真机实测（job-mw8s9um1-4，单次增量编译）：110 次模型请求共 1,039 万输入 token，
-其中 65.7% 是工具返回的整篇文件内容。模型在 #2–#7 把 16 篇文档整篇读进历史，
-之后每一条请求都把全部 16 篇重发一遍，一直背到第 110 次。
-
-这不是故障，是上游设计与框架默认行为的叠加：
-  · 上游 prompt 的 WRITE_SET 只给页面路径、不给内容 → 模型必须自己读
-  · pydantic-ai 的 agentic 循环默认保留完整历史 → 读过的一直在
-
-## 为什么这样裁（三个成熟项目的实证）
-
-- **SWE-agent** 的 `LastNObservations`（论文默认 n=5）：保留最近 n 个 observation，
-  其余替换成 `Old environment output: (n lines omitted)`。与本模块最贴近——同样是
-  「读文件→改→再读」的循环。它的源码注释明确警告会破坏 prompt cache。
-- **Claude Code** 的第一级压缩：清掉旧工具结果、只留最近 5 个，占位符带行数。
-- **OpenHands** 的 `keep_first`：保护开头的 system 与任务定义，永不压缩。
-
-取 SWE-agent 的策略 + Claude Code 的「占位符带行数」+ OpenHands 的「保护开头」。
-
-## 缓存顾虑在本项目不成立
-
-SWE-agent 警告裁剪会破坏 prompt cache（历史每轮都变 → 缓存全失效）。
-本项目实测不适用：上游给消息加的 `cache_control` 标记在桥的 `contentToBlocks`
-（lib/engine/openai-bridge.js:35-48）里只取 `type === 'text'`，标记被丢弃；
-110 次请求零缓存命中（会话记录 `cachedTokens` 全为空）。裁剪没有缓存代价。
-
-## 裁什么、不裁什么
-
-只裁**整篇读**（`str_replace_editor` 的 `view` 不带 `view_range`，返回整篇 `cat -n`）。
-行段读（带 `view_range`）是模型的精准定位手段，裁掉会让它失去工作依据——真机
-46 次行段读 vs 24 次整篇读，前者才是它实际依赖的。
-
-实测依据：16 篇被整篇读入的文档里，**10 篇读入后再未被任何 view_range 访问**，
-它们纯粹占着历史；只有 6 篇后续被精查过。
+对齐 dsh-live-compact / Penro Loop 的自动压缩控制：
+  · 扩大范围：不再只裁「整篇 view 读」与 read_code_components，任何超过阈值的工具返回
+    （含 view_range、str_replace 回显等）在超出保留窗口后都可被替换成占位符；
+  · 自动触发：``budget_tokens > 0`` 时估算整份请求的 token，超过预算就把更早的候选
+    按时间顺序继续压缩，直到降到 0.8× 预算（留出停滞带，避免每轮都改前缀）；0 = 关闭。
+  · 保留策略：最近 keep_recent 个候选的原样保留（预算触发时才会动到它们），开头两轮
+    任务定义永不压缩；只改本次外发副本，不修改 agent 持有的 message_history。
 """
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import re
 
 from pydantic_ai.messages import ModelRequest, ModelResponse, ToolReturnPart
@@ -59,13 +33,20 @@ _COMPONENT_READ = re.compile(r"^# Component (.+):$", re.MULTILINE)
 # 行段读（带 view_range）通常在 100 行以内，按行数能干净分开。
 _MIN_LINES = 80
 
+# 其它工具返回进入压缩候选的最小字符数：太小（如 "File created successfully"）压了没收益，
+# 不成卡片。
+_GENERIC_MIN_CHARS = 1600
+
+# 预算触发后的目标水位：压到 budget × 0.8，留出增长余量，避免每加一条消息就重压一次导致
+# 前缀缓存反复失效（live-compact 的 minTokens/turnEndGain 停滞带思想的简化版）。
+_BUDGET_TARGET_RATIO = 0.8
+
 # 开头的多少个 ModelRequest 不参与压缩。第 0 个是 system 提示词，第 1 个是任务定义
 # （WRITE_SET / CHANGE_REPORT）——裁掉它们模型就不知道要改哪些页面了。
 _PROTECTED_PREFIX = 2
 
 
 def _line_count(text: str) -> int:
-    """整篇读返回里的总行数，用于占位符里报告「省略了多少行」。"""
     return len(_LINE_NO.findall(text))
 
 
@@ -89,6 +70,17 @@ def _is_component_read(part: object) -> bool:
     return isinstance(content, str) and bool(_COMPONENT_READ.search(content))
 
 
+def _is_large_tool_return(part: object) -> bool:
+    if not isinstance(part, ToolReturnPart):
+        return False
+    content = part.content
+    return isinstance(content, str) and len(content) >= _GENERIC_MIN_CHARS
+
+
+def _is_candidate(part: object) -> bool:
+    return _is_full_read(part) or _is_component_read(part) or _is_large_tool_return(part)
+
+
 def _placeholder(part: ToolReturnPart) -> str:
     content = str(part.content)
     m = _FULL_READ.search(content)
@@ -109,28 +101,74 @@ def _component_placeholder(part: ToolReturnPart) -> str:
     )
 
 
+def _generic_placeholder(part: ToolReturnPart) -> str:
+    content = str(part.content)
+    lines = content.count("\n") + 1
+    return (
+        f"Old environment output for {part.tool_name}: ({lines} lines, {len(content)} chars omitted). "
+        f"Call {part.tool_name} again if you need this content."
+    )
+
+
+def _placeholder_for(part: ToolReturnPart) -> str:
+    if _is_full_read(part):
+        return _placeholder(part)
+    if _is_component_read(part):
+        return _component_placeholder(part)
+    return _generic_placeholder(part)
+
+
+def _part_text(part: object) -> str:
+    args = getattr(part, "args", None)
+    if args is not None and not hasattr(part, "content"):
+        if isinstance(args, str):
+            return args
+        return json.dumps(args, ensure_ascii=False, default=str)
+    content = getattr(part, "content", None)
+    if isinstance(content, str):
+        return content
+    if content is None:
+        return ""
+    return str(content)
+
+
+def _text_tokens(text: str) -> int:
+    """与宿主 Penro Loop 的快速字符启发式一致的 token 估算（避免逐请求 tiktoken）。"""
+    if not text:
+        return 0
+    cjk = sum(1 for ch in text if ord(ch) > 255)
+    return int(cjk * 0.85 + (len(text) - cjk) / 3.6) + 1
+
+
+def estimate_messages_tokens(messages: list[ModelRequest | ModelResponse]) -> int:
+    total = 0
+    for msg in messages:
+        for part in getattr(msg, "parts", ()):
+            total += _text_tokens(_part_text(part))
+    return total
+
+
 def compact_messages(
     messages: list[ModelRequest | ModelResponse],
     keep_recent: int,
+    *,
+    budget_tokens: int = 0,
 ) -> tuple[list[ModelRequest | ModelResponse], int]:
-    """把早期的整篇读替换成占位符，保留最近 ``keep_recent`` 次。
+    """把超出保留窗口的旧工具返回替换成占位符；``budget_tokens > 0`` 时按预算再压。
 
-    返回 (新消息列表, 被替换的块数)。``keep_recent`` 为 0 时全部替换。
+    返回 (新消息列表, 被替换的块数)。``keep_recent`` 为 0 时窗口内全部替换。
     原始消息对象不被修改——pydantic-ai 的 message_history 在本次 run 之后还要
     继续用（下一次 run 会带完整历史），原地改会让「压缩」变成「永久丢失」。
     """
     if keep_recent < 0:
         raise ValueError(f"keep_recent 不能为负：{keep_recent}")
 
-    # 先定位所有整篇读的 (消息索引, part 索引)，再按「从后往前保留」决定裁哪些
     positions: list[tuple[int, int]] = []
     for i, msg in enumerate(messages):
-        if i < _PROTECTED_PREFIX:
-            continue
-        if not isinstance(msg, ModelRequest):
+        if i < _PROTECTED_PREFIX or not isinstance(msg, ModelRequest):
             continue
         for j, part in enumerate(msg.parts):
-            if _is_full_read(part) or _is_component_read(part):
+            if _is_candidate(part):
                 positions.append((i, j))
 
     if not positions:
@@ -138,6 +176,18 @@ def compact_messages(
 
     keep_from = max(0, len(positions) - keep_recent)
     drop = set(positions[:keep_from])
+
+    if budget_tokens > 0:
+        savings = {pos: max(0, _text_tokens(_part_text(messages[pos[0]].parts[pos[1]])) - _text_tokens(_placeholder_for(messages[pos[0]].parts[pos[1]]))) for pos in positions}
+        total = estimate_messages_tokens(messages) - sum(savings[pos] for pos in drop)
+        if total > budget_tokens:
+            target = int(budget_tokens * _BUDGET_TARGET_RATIO)
+            for pos in positions[keep_from:]:
+                if total <= target:
+                    break
+                drop.add(pos)
+                total -= savings[pos]
+
     if not drop:
         return messages, 0
 
@@ -150,10 +200,7 @@ def compact_messages(
         for j, part in enumerate(msg.parts):
             if (i, j) in drop:
                 # ToolReturnPart 是 dataclass，用 dataclasses.replace 保持其余字段
-                replacement = (
-                    _placeholder(part) if _is_full_read(part) else _component_placeholder(part)
-                )
-                new_parts.append(_replace_content(part, replacement))
+                new_parts.append(_replace_content(part, _placeholder_for(part)))
             else:
                 new_parts.append(part)
         out.append(ModelRequest(parts=new_parts, timestamp=msg.timestamp,
@@ -162,6 +209,4 @@ def compact_messages(
 
 
 def _replace_content(part: ToolReturnPart, content: str) -> ToolReturnPart:
-    import dataclasses
-
     return dataclasses.replace(part, content=content)
