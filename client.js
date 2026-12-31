@@ -48,8 +48,8 @@ window.__ModuleLoader__.load({
     // FSOFT_STAGE_WEIGHTS={1:0.40, 2:0.20} × FSOFT_PROGRESS_CEILING=90。
     // 不归一化的话，graph 跑完只显示 36%，看上去永远没跑完。
     // 区间与 stage_map.py 的 percent_of × CEILING(90) 及 native-run.js 的 Node 收尾帧对齐：
-    // graph 0..36、cluster 36..54、articles 54..81、validate 63..92（含 Node 质量门 proofread 88 / validate 92）、index 92..95。
-    const ENGINE_PCT = { env: [0, 100], graph: [0, 36], cluster: [36, 54], articles: [54, 81], proofread: [63, 92], validate: [63, 92], index: [92, 95] }
+    // graph 0..36、cluster 36..54、articles 54..81、validate 81..92（阶段4/5 在 81..90，Node 质量门 proofread 88 / validate 92）、index 92..95。
+    const ENGINE_PCT = { env: [0, 100], graph: [0, 36], cluster: [36, 54], articles: [54, 81], proofread: [81, 92], validate: [81, 92], index: [92, 95] }
     const withinRange = (stage, pct) => {
       const r = ENGINE_PCT[stage]
       if (!r || !Number.isFinite(pct)) return 0
