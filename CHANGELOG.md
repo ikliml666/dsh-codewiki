@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- 修复面板写文章阶段渲染崩溃（`ReferenceError: t is not defined`）：`articlesCountText` 与 `stageLegend` 不在 `jobCard` 局部 `t` 作用域内，改为显式传 `translate` / 使用 `tBound`；补入真实挂载 `CodewikiPanel` 并渲染写文章中原生任务的端到端断言（此前只测非写文章阶段任务，漏掉了该路径）。
+
 - 两轴审核后续修复（增量已写篇数与全量/校验进度）：① 增量并行期 `fsoft_runtime` 在叶子进度日志附带累计去重已写页数 `pages=N`，`entry.py` 作为独立字段 `pagesWritten`（及独立 `detail` 字段）经 `contract.js`、`index.js` 透传到 `job.nativePagesWritten` / `job.nativeDetail`，面板「已写 N 篇」优先取该值，不再因按批合并而长期停在「已写 0 篇」，也不再靠解析中文逗号切 `nativeMessage`；② 全量首轮空 `docsDir` 时 `expected_total` 改用 `module_tree.json` 节点数+总览兜底，修复首篇落盘就把百分比推满到 81% 并钉死的问题；增量转全量阶段时复位 `leaf_active`；③ `ENGINE_PCT` 区间对齐 `stage_map.py` 与 Node 收尾帧（`validate/proofread` 63–92、`index` 92–95），`stageFraction` 的 validate/index 同步走 `withinRange`；④ `isWritingArticles` 限定原生通道避免旧任务显示「文章 0 篇」；⑤ 清理 `_reset_detail` 重复字段清单与测试死代码，测试补充篇数来源、validate 归一化与 Python `bridge_progress` 真实闭包断言。
 
 - 任务面板写文章阶段读数由百分比改为已写篇数：图例当前段显示「文章 N 篇」、右上头部显示「已写 N 篇」、meta 行显示「引擎阶段 写文章中（已写 N 篇）· 当前正在写的模块」并复用 `job.nativeMessage` 详情（去掉重复的独立「已写 N 篇」项）；进度条宽度与整体百分比仍按原阶段进度计算不变。

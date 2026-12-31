@@ -23,7 +23,7 @@ const sortBlock = slice('const byCreated =', 'const rest =')
 // 在真实沙箱上下文里跑 client.js 的真实进度与排序函数
 const ctx = vm.createContext({
   t: (k) => (k === 'unitArticle' ? '篇' : '已写'),
-  tBound: (k) => k,
+  tBound: (k) => (k === 'unitArticle' ? '篇' : k),
   stageOf: (j) => j.stage,
   lastTimedStage: (j) => j.stage,
   timingsOf: () => ({}),
@@ -63,7 +63,7 @@ assert.equal(Math.round(api.stageFraction({ stage: 'prepare', nativeStage: 'grap
 // 篇数来源：优先 nativePagesWritten，回退 writtenCount；非 native 任务不启用篇数标签
 assert.equal(api.articlesWrittenNum({ nativePagesWritten: 9, writtenCount: 0 }), 9)
 assert.equal(api.articlesWrittenNum({ writtenCount: 21 }), 21)
-assert.equal(api.articlesCountText({ nativePagesWritten: 9, writtenCount: 0 }), '已写 9 篇')
+assert.equal(api.articlesCountText({ nativePagesWritten: 9, writtenCount: 0 }, ctx.t), '已写 9 篇')
 assert.equal(api.isWritingArticles({ channel: 'native', nativeStage: 'articles' }), true)
 assert.equal(api.isWritingArticles({ channel: 'legacy', stage: 'articles' }), false)
 assert.equal(api.isWritingArticles({ channel: 'native', nativeStage: 'validate', stage: 'validate' }), false)
@@ -74,7 +74,7 @@ const fakeRows = [
   { stage: 'articles', frac: 0, done: false, running: true, failedStep: false },
 ]
 const renderLegend = vm.runInContext(`(deps) => {
-  const { stageRows, prepareRows, stageWeight, stageLabel, stepName, el, fmtMs, STAGE_HUE, PREPARE_HUE, legendHintOf, timingsOf } = deps
+  const { stageRows, prepareRows, stageWeight, stageLabel, stepName, el, fmtMs, STAGE_HUE, PREPARE_HUE, legendHintOf, timingsOf, tBound } = deps
   ${slice('const expandPrepareRows =', 'const overallPct = (job) => {')}
   return stageLegend
 }`, ctx)
@@ -90,6 +90,7 @@ const legendOut = renderLegend({
   PREPARE_HUE: {},
   legendHintOf: () => '',
   timingsOf: () => ({}),
+  tBound: ctx.tBound,
 })({ channel: 'native', nativeStage: 'articles', nativePagesWritten: 9, writtenCount: 0 }, true)
 const labels = legendOut.kids.map((node) => node.kids[1]).filter(Boolean)
 assert.ok(labels.includes('文章 9 篇'), `写文章图例应显示篇数，实得 ${JSON.stringify(labels)}`)
