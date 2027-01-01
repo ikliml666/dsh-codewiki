@@ -152,3 +152,30 @@ test('流式请求：主模型首分片前失败切备选，SSE 正常返回备�
     await bridge2.close()
   }
 })
+
+test('流已写出正文后主模型才断流：不切备选重发，直接发流内错误避免正文重复拼接', async () => {
+  const llm = {
+    async *stream(opts) {
+      if (opts.model === 'm') {
+        yield { type: 'text-delta', text: 'HALF-' }
+        throw new Error('connection reset mid-stream')
+      }
+      yield { type: 'text-delta', text: 'FALLBACK-FULL' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  }
+  const bridge = await startLlmBridge({
+    llm, provider: 'p', model: 'm', upstreamRetries: 0,
+    fallbackProvider: 'p2', fallbackModel: 'm2',
+  })
+  try {
+    const r = await send(bridge, { stream: true })
+    const text = await r.text()
+    assert.ok(text.includes('HALF-'))
+    assert.ok(!text.includes('FALLBACK-FULL'), text)
+    assert.ok(text.includes('"error"'), '已开流后失败应发流内 error')
+    assert.equal(bridge.stats().usedFallback, false)
+  } finally {
+    await bridge.close()
+  }
+})
