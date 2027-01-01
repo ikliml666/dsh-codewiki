@@ -975,7 +975,7 @@ def action_generate(request_id, payload, is_update=False):
         request_limit = int(payload.get("requestLimit") or 0)
     except (TypeError, ValueError):
         request_limit = 0
-    config["request_limit"] = max(1, min(request_limit, 1000)) if request_limit > 0 else 100
+    config["request_limit"] = max(1, min(request_limit, 1000)) if request_limit > 0 else 300
     config["agent_retries"] = 3
     config["use_gitignore"] = True
     config["prompt_caching"] = True
@@ -1053,7 +1053,7 @@ def action_generate(request_id, payload, is_update=False):
         # 断点续跑包装只在 resume=True 时挂载，全新一轮绝不读取或跳过旧断点。
         if is_update:
             from fsoft_runtime import install_incremental_adapters
-            install_incremental_adapters(resume=payload.get("resume") is True)
+            install_incremental_adapters(resume=True, repo_path=str(repo_path))
 
         # TechDocs 导出（上游 a1b9f4a 的 PR #155）：把刚写好的 docs 树转成 mkdocs 站点。
         # 目标目录放在**仓库外**的临时位置，由 Node 侧读成写集的一部分再落进

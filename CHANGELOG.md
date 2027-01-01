@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- 根治「增量编译每轮都在重复写同一批文章、一直 partial 永不推进基线」的死循环（三处根因一起修）：
+  1. **断点跨任务持久化**：原先把冻结计划 `dsh_leaf_plan.json` 与进度放在按 `job.id` 命名的临时目录 `%TEMP%/dsh-codewiki-native-<jobId>`，下一轮新任务换了 `jobId` 根本读不到；且 `wrapped_run` 在 partial 返回末尾也调 `clear_checkpoint` 把断点删掉。现改为固定仓库 `<repo>/.codewiki/temp/dsh-leaf-checkpoint/`（已加入插件根 `.gitignore`（`.codewiki/temp/dsh-leaf-checkpoint/` 及 `.lock`）与 `git add` 显式排除 pathspec 双保险，`isStateDocPath` 同步排除保证不入受管状态），每完成一片叶子立即把账本 delta 追加到 `progress.jsonl` 并把改写的页面同步进 `pages/`，基线快照存 `base/`；仅当全部 active 叶子都完成才清理断点。下一轮（即使是新 jobId）先标准基线水合，只要 `graph_hash` 与 `_meta.yaml` 的 `last_compiled_commit` 一致（不用 git HEAD，避免 partial 提交 wiki 让 HEAD 前移误判），就从断点仓库精确叠加已完成页面/删页并跳过已完成叶子、不重算 Step 0–4。
+  2. **撞 request_limit 叶子自动扩容补全**：默认 `requestLimit` 由 100 提高到 300（同步 schema、`DEFAULT_REQUEST_LIMIT`、`entry.py` 回退与设置页默认显示）；`_run_leaf_with_budget_retry` 检测叶子增量 `CallCost.error` 中的 `UsageLimitExceeded`/`request_limit`，自动把 `backend._config.request_limit` ×2/×4（封顶 1000）重试最多 2 次。每次失败尝试在重试前/最终失败时回滚 `record` 的 calls/verdicts 等账本列表（token 用量在 `usage_ledger` 独立保留），避免 `entry.py` 的 `_failed_calls_of` 因残留首次失败 call 把补全成功的整轮误判为 partial；最终仍失败的叶子不记入断点进度、半成品页面回滚到基线/前序已完成状态，同时把失败 `CallCost` 与 `errors` 写回 `record` 使 `_failed_calls_of` 如实报 partial，下次续跑只重试失败叶子。自动更新防死循环守卫按「最近一次 partial 的基线 commit / 配置指纹」比对当前值，放行后若再次连续 3 轮 partial 且基线未推进会重新自动暂停。
+  3. **自动更新防顽固 partial 死循环**：新增 `lib/auto-update-guard.js`——同一仓库最近连续 3 轮 `partial` 且仓库 HEAD 与模型/预算配置（`configFingerprint`）都没变时，`autoScan` 自动跳过该仓库并每小时在日志提示一次；一旦提交了新代码（HEAD 前进）、改了编译模型/请求上限，或用户手动点编译，立即自动恢复。
+
+### Fixed
+
 - 修复重设计后的设置页输入框出现「双层边框 / 框中框」的样式叠加问题：宿主 `Input` 组件自带外框与圆角，与自定义的 `input` 边框叠在一起；现将设置卡片内的输入框统一改为带 `data-dscw-input` 标记的原生 `<input>`，并把边框/聚焦光晕 CSS 限定为 `[data-dscw-input]`、`[data-dscw-select]`、`[data-dscw-p-textarea]` 专属选择器（1px 描边、统一 34px 高度），不再污染内部嵌套控件。
 
 ### Changed

@@ -35,3 +35,7 @@ err.txt
 .dbg-*.py
 .exp-*.mjs
 .exp-*.py
+
+# 跨任务叶子断点续跑缓存（本机运行态，绝不入库）
+.codewiki/temp/dsh-leaf-checkpoint/
+.codewiki/temp/dsh-leaf-checkpoint.lock

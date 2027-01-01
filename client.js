@@ -868,7 +868,7 @@ window.__ModuleLoader__.load({
     ].join('\n')
     // HMR/重复加载时避免堆叠重复样式表
     const prevStyle = document.head.querySelector('style[data-plugin="@ikliml666/dsh-codewiki"]')
-    if (prevStyle) prevStyle.remove()
+    if (prevStyle) (prevStyle.remove ? prevStyle.remove() : prevStyle.parentNode?.removeChild(prevStyle))
     document.head.appendChild(style)
 
     function el(tag, props, ...children) {
@@ -1522,7 +1522,7 @@ window.__ModuleLoader__.load({
 
               row(t('requestLimit'), t('requestLimitHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 1, max: 1000, step: 50,
-                value: String(draft.requestLimit ?? 100),
+                value: String(draft.requestLimit ?? 300),
                 onChange: (e) => setPath('requestLimit', e.target.value === '' ? 0 : Number(e.target.value)),
               })),
               row(t('emptyStreakLimit'), t('emptyStreakLimitHint'), el('input', { 'data-dscw-input': '',
