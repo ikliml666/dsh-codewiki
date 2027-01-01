@@ -1678,10 +1678,6 @@ def _release_docs_dir_lock(docs_dir):
         fh.close()
     except OSError:
         pass
-    try:
-        _pid_path_for(lp).unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 def handle_request(msg):
