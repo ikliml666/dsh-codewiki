@@ -12,8 +12,6 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
-import os
 import sys
 import tempfile
 import unittest
@@ -101,17 +99,44 @@ class GuardStateTests(unittest.TestCase):
                 self.assertEqual(st.on_write("str_replace", str(page)), "")
             self.assertIsNone(guard.begin_leaf([str(page)], 0))
 
+    def test_unchanged_write_does_not_count(self):
+        """写命令没改变文件状态（失败/old_str 不匹配/并发同结果）不得计入熔断。"""
+        with tempfile.TemporaryDirectory(prefix="cw-lpg-") as tmp:
+            page = Path(tmp) / "A.md"
+            page.write_text("v1\n", encoding="utf-8")
+            st = guard.LeafProgressState([str(page)], no_progress_limit=3)
+            st.note_initial()
+            # 文件状态始终 v1：连续 10 次「写」都没改动文件 → 不得触发
+            for _ in range(10):
+                self.assertEqual(st.on_write("str_replace", str(page), "A.md"), "")
+            self.assertEqual(st.no_progress_streak, 0)
+            self.assertEqual(st.undo_counts, {})
+            # 产生真实变化后再振荡仍能触发
+            page.write_text("v2\n", encoding="utf-8")
+            self.assertEqual(st.on_write("str_replace", str(page), "A.md"), "")
+            for i in range(3):
+                page.write_text("v1\n" if i % 2 == 0 else "v2\n", encoding="utf-8")
+                msg = st.on_write("str_replace", str(page), "A.md")
+            self.assertIn("旧状态", msg)
+
+    def test_create_limit_is_gated_by_zero_limit(self):
+        """0 = 关闭：即使直接构造 state(0) 反复 create 也不得触发。"""
+        with tempfile.TemporaryDirectory(prefix="cw-lpg-") as tmp:
+            page = Path(tmp) / "A.md"
+            st = guard.LeafProgressState([str(page)], no_progress_limit=0)
+            st.note_initial()
+            for i in range(5):
+                page.write_text(f"new {i}\n", encoding="utf-8")
+                self.assertEqual(st.on_write("create", str(page), "A.md"), "")
+
 
 class RealAgentTripsTests(unittest.TestCase):
     """真实 pydantic-ai agent + 真实 str_replace_editor 工具：振荡编辑必须被中断。"""
 
     def test_update_agent_scope_is_armed_around_real_handler(self):
         """install_runtime 后 run_update_agent 内 guard 上下文必须已建立，退出后清空。"""
-        import importlib
-
         from codewiki.src.be import pydantic_ai_backend as pab
 
-        importlib.reload(guard)  # 清掉本进程残留的包装状态，从干净现场安装
         orig = pab.PydanticAIBackend.run_update_agent
 
         async def probe(self, sp, up, deps):
@@ -134,16 +159,13 @@ class RealAgentTripsTests(unittest.TestCase):
             self.assertEqual(state.paths, [page])
             self.assertIsNone(guard.current_state(), "退出后上下文必须清空")
         finally:
-            importlib.reload(guard)
             pab.PydanticAIBackend.run_update_agent = orig
 
     def test_handler_records_tripped_leaf_as_failed_and_rolls_back(self):
         """_run_leaf_once 捕获 LeafProgressTripped：该叶按失败落账 + 半成品回滚 + 不产生进度。"""
         import fsoft_runtime as fr
-        from codewiki.src.be.updater.leaf_agent import LeafAgentRunner
         from codewiki.src.be.updater.record import UpdateRecord
         from codewiki.src.be.updater.record import CallCost
-        from dataclasses import asdict
 
         with tempfile.TemporaryDirectory(prefix="cw-lpg-once-") as tmp:
             docs = Path(tmp) / "docs"
@@ -151,15 +173,6 @@ class RealAgentTripsTests(unittest.TestCase):
             (docs / "A.md").write_text("baseline A\n", encoding="utf-8")
             repo = Path(tmp) / "repo"
             (repo / ".codewiki" / "temp").mkdir(parents=True)
-            rec = UpdateRecord()
-
-            class _Config:
-                repo_path = str(repo)
-
-            class _Runner:
-                config = _Config()
-                docs_dir = str(docs)
-                record = UpdateRecord()
 
             state = SimpleNamespace(docs_dir=str(docs), record=UpdateRecord())
 
@@ -249,6 +262,66 @@ class RealAgentTripsTests(unittest.TestCase):
             self.assertIn("旧状态", str(ctx.exception))
             # 远未到 100 次上限就被拦下（3 次写操作阈值）
             self.assertLessEqual(calls["n"], 8)
+
+    def test_stale_scan_fix_is_suppressed_and_cannot_escape(self):
+        """Step 6.2 StaleScanner._fix 带着写集调 run_update_agent，但守卫必须被抑制：
+        当前叶状态为 None，即使它在旧状态间振荡也不会抛 LeafProgressTripped 穿出。"""
+        from codewiki.src.be.backend import AgentReply
+        from codewiki.src.be.updater.record import UpdateRecord
+        from codewiki.src.be.updater.stale_scan import StaleScanner
+
+        seen = []
+
+        class FakeBackend:
+            async def run_update_agent(self, sp, up, deps):
+                seen.append((guard.is_suppressed(), guard.current_state()))
+                return AgentReply(text="", usage=None, seconds=0.0)
+
+        with tempfile.TemporaryDirectory(prefix="cw-lpg-stale-") as tmp:
+            docs = Path(tmp) / "docs"
+            docs.mkdir()
+            (docs / "module_tree.json").write_text('{"A": {"components": [], "children": {}}}', encoding="utf-8")
+            (docs / "A.md").write_text("# A\n", encoding="utf-8")
+            cfg = SimpleNamespace(
+                repo_path=tmp, max_depth=1, get_prompt_addition=lambda: "",
+                agent_retries=1, request_limit=10,
+            )
+            sc = object.__new__(StaleScanner)
+            sc.config = cfg
+            sc.backend = FakeBackend()
+            sc.docs_dir = str(docs)
+            sc.graph = {}
+            sc.tree = {"A": {"components": [], "children": {}}}
+            sc.record = UpdateRecord()
+            guard.install_runtime(3)
+            asyncio.run(StaleScanner._fix(sc, "A", [{"kind": "deleted", "old": "x"}]))
+        self.assertTrue(seen, "占位 backend 应被调用")
+        self.assertTrue(all(sup for sup, _ in seen), f"_fix 期间必须处于抑制状态：{seen}")
+        self.assertTrue(all(st is None for _, st in seen), f"抑制期间不得建立叶子守卫作用域：{seen}")
+
+    def test_action_generate_without_limit_key_fails_loudly(self):
+        """协议不一致必须当场暴露：payload 缺 leafNoProgressLimit 时 action_generate
+        不得用默认值静默继续，而是以 failed 终态点名该字段（与 emptyStreakLimit 同纪律）。"""
+        import os
+        import entry
+
+        env = {"CODEWIKI_BASE_URL": "http://127.0.0.1:9/v1", "CODEWIKI_API_KEY": "k", "CODEWIKI_MAIN_MODEL": "m"}
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            with tempfile.TemporaryDirectory(prefix="cw-lpg-entry-") as tmp:
+                res = entry.action_generate(
+                    "req-lpg", {"repoPath": tmp, "docsDir": str(Path(tmp) / ".codewiki"), "emptyStreakLimit": 3},
+                    is_update=False,
+                )
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.assertEqual(res.get("outcome"), "failed")
+        self.assertIn("leafNoProgressLimit", str(res.get("error")))
 
 
 if __name__ == "__main__":

@@ -41,11 +41,13 @@ import os
 import shutil
 import subprocess
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from codewiki.src.be.dependency_analyzer.models.core import Node
 from codewiki.src.be.updater.orchestrator import IncrementalUpdater
+from codewiki.src.be.updater.record import CallCost
 from codewiki.src.config import MODULE_TREE_FILENAME
 
 import leaf_progress_guard as _leaf_guard
@@ -539,6 +541,17 @@ import contextvars
 _CURRENT_STORE: contextvars.ContextVar[str] = contextvars.ContextVar("dsh_leaf_store", default="")
 
 
+def _guard_trip_call(self: Any, report: Any, reason: str) -> CallCost:
+    """守卫中断时叶子没跑完、上游不会记任何 call：补一条带 error 的失败 CallCost。"""
+    return CallCost(
+        "leaf_agent",
+        str(getattr(report, "page", "") or ""),
+        0.0,
+        getattr(getattr(self, "backend", None), "last_usage", None),
+        f"LeafProgressTripped: {reason}",
+    )
+
+
 async def _run_leaf_once(self: Any, report: Any, write_roles: dict[str, list[str]], component_ids: list[str], orig_leaf_run) -> tuple[dict[str, Any], dict[str, str], dict[str, str]] | None:
     # 撞 request_limit 只跑一次、绝不扩容预算整叶重跑（×2/×4 重跑会把上下文重复烧 3-7 遍）。
     # 失败的叶子不写断点、半成品回滚到基线并保留失败 CallCost（如实报 partial），
@@ -570,15 +583,7 @@ async def _run_leaf_once(self: Any, report: Any, write_roles: dict[str, list[str
         if tripped is not None:
             # 守卫中断时叶子没跑完、上游不会记任何 call/verdict：补一条带 error 的失败 CallCost，
             # 让记录与 _delta_has_error 同形（entry 的 _failed_blockers 把它翻成 partial）。
-            from codewiki.src.be.updater.record import CallCost
-            from dataclasses import asdict
-            failed_calls = list(failed_calls) + [asdict(CallCost(
-                "leaf_agent",
-                str(getattr(report, "page", "") or ""),
-                0.0,
-                getattr(getattr(self, "backend", None), "last_usage", None),
-                f"LeafProgressTripped: {tripped}",
-            ))]
+            failed_calls = list(failed_calls) + [asdict(_guard_trip_call(self, report, tripped))]
         for name in _RECORD_LISTS:
             setattr(self.record, name, list(snap_lists[name]))
         self.record.write_sets = copy.deepcopy(snap_ws)
@@ -628,13 +633,8 @@ def _install_progress_tap() -> None:
             except _leaf_guard.LeafProgressTripped as exc:
                 # 没有断点仓库时（非增量轮）仍要收口：不能让守卫异常穿到 entry 之外
                 # 撕掉协议流。记一条失败 CallCost 与 error，按该叶失败处理。
-                from codewiki.src.be.updater.record import CallCost
                 page = str(getattr(report, "page", "") or "")
-                self.record.add_call(CallCost(
-                    "leaf_agent", page, 0.0,
-                    getattr(getattr(self, "backend", None), "last_usage", None),
-                    f"LeafProgressTripped: {exc}",
-                ))
+                self.record.add_call(_guard_trip_call(self, report, str(exc)))
                 self.record.errors.append(f"leaf {page} failed: no-progress guard tripped ({exc})")
                 return
         store = Path(store_str)

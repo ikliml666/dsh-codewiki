@@ -21,20 +21,30 @@ orchestrator 叶子循环），落到 ``fsoft_runtime._run_leaf_once`` 的显式
 1. 连续 ``leafNoProgressLimit`` 次写操作后，叶子写集的整体状态签名仍是旧签名
    （此前见过）：A→B→A→B 两个状态来回振荡，从第二次回到旧状态起开始累计；
 2. 同一文件累计 ``undo_edit`` 次数 ≥ ``leafNoProgressLimit``（每次撤销都把文件带回
-   已见状态，属于判据 1 的强信号；提前停，省掉后面那几次）；
+   旧状态，属于判据 1 的强信号；提前停，省掉后面那几次）；
 3. 同一文件累计 ``create`` 次数 ≥ 3（反复删了重建说明撤销过度把文件撤没了）。
+
+2、3 只在对应命令确实改变了文件状态时才累计（计的是「这次写把文件改成了什么」，
+不是「命令被调用了几次」）。**文件状态没有变化（写命令失败、被写集拒绝、old_str
+不匹配等）不计入任何判据**：``str_replace_editor`` 对这类失败只返回提示字符串而
+不抛异常，若把它们也计入，正常叶子几次改错就会被误熔断。同一响应内并发执行的
+多个工具调用也靠这一条对齐：后完成的调用读到同一状态时不计数。
 
 只在**增量编辑代理**里激活：``ctx.deps.allowed_write_paths`` 非空（= 写集），且当前
 叶子上下文由 ``_wrap_update_agent`` 在 ``PydanticAIBackend.run_update_agent`` 外层
 建立。全量生成 / 模块重写（``run_module_agent`` 的 deps 没有写集，也不走该方法）
 不经过该上下文，守卫不计数。
+
+Step 6.2 的 ``StaleScanner._fix`` 同样带着写集调 ``run_update_agent``，但它不是叶子
+编辑：它只 ``except Exception``，``LeafProgressTripped``（BaseException）会一路穿出
+``orchestrator`` 与 ``action_generate`` 撕掉协议流。因此在 ``_wrap_stale_scan`` 里
+于 ``_fix`` 期间抑制守卫作用域——stale_scan 页面修复不受本守卫管辖。
 """
 
 from __future__ import annotations
 
 import contextvars
 import hashlib
-import sys
 from pathlib import Path
 
 DEFAULT_CREATE_LIMIT = 3
@@ -50,10 +60,6 @@ def set_limit(limit: int) -> int:
     return _LIMIT
 
 
-def get_limit() -> int:
-    return _LIMIT
-
-
 # 工具抛出的中断信号。继承 BaseException 的理由与 channel_breaker.ChannelBreakerTripped
 # 相同：pydantic-ai 只捕获 Exception 类的工具错误转成重试提示，引擎里到处是
 # except Exception 把叶子失败吞成 no-op；只有非 Exception 才能穿透它们到达捕获点。
@@ -62,20 +68,24 @@ class LeafProgressTripped(BaseException):
 
 
 def _file_state(path: Path) -> str:
-    """单个文件的当前状态：内容 sha1，或 'absent'（被删掉也是一种状态）。"""
+    """单个文件的当前状态：内容 sha1，或 'absent'（被删掉也是一种状态）。
+
+    只把 FileNotFoundError 当 'absent'：权限不足等 IO 错误是真实故障，不能被
+    记成一个「状态」参与振荡判定（会掩盖故障并误熔断），交给调用方上抛。
+    """
     try:
         return hashlib.sha1(path.read_bytes()).hexdigest()
-    except OSError:
+    except FileNotFoundError:
         return "absent"
 
 
 class LeafProgressState:
     """一片叶子编辑过程中的无净进展状态（按写集文件分别记状态签名）。"""
 
-    def __init__(self, paths: list[str], no_progress_limit: int, create_limit: int = DEFAULT_CREATE_LIMIT):
+    def __init__(self, paths: list[str], no_progress_limit: int):
         self.paths = [Path(p) for p in paths]
         self.no_progress_limit = max(0, int(no_progress_limit))
-        self.create_limit = max(1, int(create_limit))
+        self.create_limit = DEFAULT_CREATE_LIMIT
         # 签名 = 按路径排序的 (路径, 状态) 元组；整体相同才算「回到旧状态」。
         self.seen_signatures: set[tuple[tuple[str, str], ...]] = set()
         self.last_signature: tuple[tuple[str, str], ...] | None = None
@@ -95,18 +105,23 @@ class LeafProgressState:
     def on_write(self, command: str, target_path: str | None, label: str | None = None) -> str:
         """写命令完成后检查。返回触发原因文本；未触发返回空串。"""
         self.write_calls += 1
+        if self.no_progress_limit <= 0:
+            return ""
         sig = self.signature()
-        changed = sig != self.last_signature
+        if sig == self.last_signature:
+            # 文件状态没变（写命令失败、被写集拒绝、old_str 不匹配，或同一响应里
+            # 并发调用中的另一笔已写入同一结果）：不是「回到旧状态」，不计数。
+            return ""
         key = str(target_path or "")
-        if changed and command == "undo_edit" and key:
+        if command == "undo_edit" and key:
             n = self.undo_counts.get(key, 0) + 1
             self.undo_counts[key] = n
-            if self.no_progress_limit > 0 and n >= self.no_progress_limit:
+            if n >= self.no_progress_limit:
                 return (
                     f"同一文件累计 undo_edit {n} 次（阈值 {self.no_progress_limit}），"
                     f"编辑在来回撤销：{label or Path(key).name}"
                 )
-        if changed and command == "create" and key:
+        if command == "create" and key:
             n = self.create_counts.get(key, 0) + 1
             self.create_counts[key] = n
             if n >= self.create_limit:
@@ -116,7 +131,7 @@ class LeafProgressState:
                 )
         if sig in self.seen_signatures:
             self.no_progress_streak += 1
-            if self.no_progress_limit > 0 and self.no_progress_streak >= self.no_progress_limit:
+            if self.no_progress_streak >= self.no_progress_limit:
                 return (
                     f"连续 {self.no_progress_streak} 次写操作后文件状态仍是已出现过的旧状态"
                     f"（阈值 {self.no_progress_limit}），编辑在振荡；写操作共 {self.write_calls} 次"
@@ -127,25 +142,26 @@ class LeafProgressState:
         self.last_signature = sig
         return ""
 
-    def snapshot(self) -> dict[str, object]:
-        return {
-            "writeCalls": self.write_calls,
-            "noProgressStreak": self.no_progress_streak,
-            "undoEdits": sum(self.undo_counts.values()),
-            "creates": sum(self.create_counts.values()),
-        }
-
 
 _CURRENT_LEAF: contextvars.ContextVar[LeafProgressState | None] = contextvars.ContextVar(
     "dsh_leaf_progress_state", default=None
 )
+
+# 抑制标志：为 True 期间不改建叶子守卫作用域（用于 Step 6.2 stale_scan 的 _fix）。
+_SUPPRESSED: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "dsh_leaf_progress_suppressed", default=False
+)
+
+
+def is_suppressed() -> bool:
+    return _SUPPRESSED.get()
 
 
 def current_state() -> LeafProgressState | None:
     return _CURRENT_LEAF.get()
 
 
-def begin_leaf(paths: list[str], limit: int) -> object | None:
+def begin_leaf(paths: list[str], limit: int) -> contextvars.Token | None:
     """为一次叶子执行建立守卫状态并设为当前。limit<=0 或 paths 为空时不激活（返回 None）。"""
     if int(limit) <= 0 or not paths:
         return None
@@ -154,9 +170,9 @@ def begin_leaf(paths: list[str], limit: int) -> object | None:
     return _CURRENT_LEAF.set(state)
 
 
-def end_leaf(token: object | None) -> None:
+def end_leaf(token: contextvars.Token | None) -> None:
     if token is not None:
-        _CURRENT_LEAF.reset(token)  # type: ignore[arg-type]
+        _CURRENT_LEAF.reset(token)
 
 
 def _wrap_tool() -> None:
@@ -232,6 +248,8 @@ def _wrap_update_agent() -> None:
         return
 
     async def guarded(self, system_prompt, user_prompt, deps):
+        if _SUPPRESSED.get():
+            return await orig(self, system_prompt, user_prompt, deps)
         limit = _LIMIT
         token = None
         if limit > 0:
@@ -248,10 +266,36 @@ def _wrap_update_agent() -> None:
     cls.run_update_agent = guarded
 
 
+def _wrap_stale_scan() -> None:
+    """抑制 Step 6.2 ``StaleScanner._fix`` 期间的叶子守卫作用域。
+
+    该路径同样以写集调 ``run_update_agent``，但 stale_scan 只 ``except Exception``，
+    ``LeafProgressTripped`` 会穿出 ``orchestrator`` 与 ``action_generate`` 撕掉协议流。
+    它不是叶子编辑，守卫本就不该在此激活；在 ``_fix`` 期间置抑制标志，
+    ``_wrap_update_agent`` 见到后不建作用域（工具层因当前叶状态为 None 也不计数）。
+    """
+    from codewiki.src.be.updater.stale_scan import StaleScanner
+
+    orig = StaleScanner._fix
+    if getattr(orig, "_dsh_progress_guard_skip", False):
+        return
+
+    async def skipped(self, stem, items):
+        token = _SUPPRESSED.set(True)
+        try:
+            return await orig(self, stem, items)
+        finally:
+            _SUPPRESSED.reset(token)
+
+    skipped._dsh_progress_guard_skip = True  # type: ignore[attr-defined]
+    StaleScanner._fix = skipped
+
+
 def install_runtime(no_progress_limit: int) -> int:
     """entry.py 在 action_generate 里调用：装工具守卫 + run_update_agent 作用域。"""
     limit = install(no_progress_limit)
     if limit > 0:
         _wrap_update_agent()
+        _wrap_stale_scan()
     return limit
 
