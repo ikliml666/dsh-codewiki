@@ -107,6 +107,7 @@ export const Config = z.object({
   effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：默认 300；写不完时先续发补写提醒，超预算叶子按失败跳过、不自动扩容重跑（避免烧额度死循环），留待后续增量补写'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
+  leafNoProgressLimit: z.number().default(6).volatile().description('叶子无净进展熔断（0–30，0 = 关闭）：同一片叶子的编辑连续这么多次写操作后文件状态仍是已出现过的旧状态（来回 str_replace/undo_edit 振荡，或同一文件反复撤销、删了重建）就中止该叶并记部分完成，不再把额度烧到单模块请求上限。默认 6：正常一次编辑几乎不会回到旧状态'),
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
   articleLanguage: z.string().default('中文').volatile().description('wiki 文章书写语言'),
@@ -235,6 +236,11 @@ export function liveConfig(config) {
     emptyStreakLimit: (() => {
       const raw = Number(val(c.emptyStreakLimit))
       return Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : 3
+    })(),
+    // 叶子无净进展熔断阈值：0 = 关闭，负值/非数字退回默认 6。
+    leafNoProgressLimit: (() => {
+      const raw = Number(val(c.leafNoProgressLimit))
+      return Number.isFinite(raw) && raw >= 0 ? Math.min(Math.round(raw), 30) : 6
     })(),
     serialProjects: val(c.serialProjects) !== false,
     parallelLimit: (() => {
@@ -1664,6 +1670,8 @@ export function createJobService(config) {
         requestLimit: c.requestLimit,
         // 连续空产出熔断：0 = 关闭。默认 3，见 Config 里的实测依据。
         emptyStreakLimit: c.emptyStreakLimit,
+        // 叶子无净进展熔断：0 = 关闭。默认 6。
+        leafNoProgressLimit: c.leafNoProgressLimit,
         // 原始树留档根（仓库外）：引擎产物在被映射/改写/裁剪之前先拷一份，
         // 失败只记 note 不影响终态——它是事实来源，不是交付物。
         rawTreeRoot: nativeRawTreeDir(),

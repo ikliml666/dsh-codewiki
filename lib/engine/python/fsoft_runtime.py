@@ -41,12 +41,16 @@ import os
 import shutil
 import subprocess
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from codewiki.src.be.dependency_analyzer.models.core import Node
 from codewiki.src.be.updater.orchestrator import IncrementalUpdater
+from codewiki.src.be.updater.record import CallCost
 from codewiki.src.config import MODULE_TREE_FILENAME
+
+import leaf_progress_guard as _leaf_guard
 from tree_coverage import adopt_unowned_files
 
 logger = logging.getLogger("codewiki.src.be")
@@ -537,6 +541,17 @@ import contextvars
 _CURRENT_STORE: contextvars.ContextVar[str] = contextvars.ContextVar("dsh_leaf_store", default="")
 
 
+def _guard_trip_call(self: Any, report: Any, reason: str) -> CallCost:
+    """守卫中断时叶子没跑完、上游不会记任何 call：补一条带 error 的失败 CallCost。"""
+    return CallCost(
+        "leaf_agent",
+        str(getattr(report, "page", "") or ""),
+        0.0,
+        getattr(getattr(self, "backend", None), "last_usage", None),
+        f"LeafProgressTripped: {reason}",
+    )
+
+
 async def _run_leaf_once(self: Any, report: Any, write_roles: dict[str, list[str]], component_ids: list[str], orig_leaf_run) -> tuple[dict[str, Any], dict[str, str], dict[str, str]] | None:
     # 撞 request_limit 只跑一次、绝不扩容预算整叶重跑（×2/×4 重跑会把上下文重复烧 3-7 遍）。
     # 失败的叶子不写断点、半成品回滚到基线并保留失败 CallCost（如实报 partial），
@@ -546,18 +561,29 @@ async def _run_leaf_once(self: Any, report: Any, write_roles: dict[str, list[str
     snap_lists = {name: list(getattr(self.record, name)) for name in _RECORD_LISTS}
     snap_ws = copy.deepcopy(self.record.write_sets)
 
-    await orig_leaf_run(self, report, write_roles, component_ids)
+    # 叶子级无净进展守卫的**作用域**由 leaf_progress_guard._wrap_update_agent 在
+    # run_update_agent 外层建立（那里能拿到带写集的 deps）；这里只负责捕获它抛出的
+    # LeafProgressTripped，把该叶按失败处理。
+    tripped = None
+    try:
+        await orig_leaf_run(self, report, write_roles, component_ids)
+    except _leaf_guard.LeafProgressTripped as exc:
+        tripped = str(exc)
 
     delta = {name: copy.deepcopy(getattr(self.record, name)[len(snap_lists[name]):]) for name in _RECORD_LISTS}
     after_md = _md_hashes(root)
     changed_rel = {rel: h for rel, h in after_md.items() if leaf_start_md.get(rel) != h}
     removed_rel = sorted(rel for rel in leaf_start_md if rel not in after_md)
 
-    if _delta_has_error(delta):
+    if tripped is not None or _delta_has_error(delta):
         failed_calls = [
             c for c in delta["calls"]
             if (c.get("error") if isinstance(c, dict) else getattr(c, "error", None))
         ]
+        if tripped is not None:
+            # 守卫中断时叶子没跑完、上游不会记任何 call/verdict：补一条带 error 的失败 CallCost，
+            # 让记录与 _delta_has_error 同形（entry 的 _failed_blockers 把它翻成 partial）。
+            failed_calls = list(failed_calls) + [asdict(_guard_trip_call(self, report, tripped))]
         for name in _RECORD_LISTS:
             setattr(self.record, name, list(snap_lists[name]))
         self.record.write_sets = copy.deepcopy(snap_ws)
@@ -579,7 +605,10 @@ async def _run_leaf_once(self: Any, report: Any, write_roles: dict[str, list[str
                 shutil.copyfile(prev_src, dst)
             else:
                 dst.unlink(missing_ok=True)
-        self.record.errors = list(snap_lists["errors"]) + [f"leaf {report.page} failed within request_limit"]
+        reason = f"leaf {report.page} failed within request_limit"
+        if tripped is not None:
+            reason = f"leaf {report.page} failed: no-progress guard tripped ({tripped})"
+        self.record.errors = list(snap_lists["errors"]) + [reason]
         return None
 
     delta["write_sets"] = {
@@ -599,7 +628,15 @@ def _install_progress_tap() -> None:
     async def tapped_run(self: Any, report: Any, write_roles: dict[str, list[str]], component_ids: list[str]) -> None:
         store_str = _CURRENT_STORE.get("")
         if not store_str:
-            return await orig_leaf_run(self, report, write_roles, component_ids)
+            try:
+                return await orig_leaf_run(self, report, write_roles, component_ids)
+            except _leaf_guard.LeafProgressTripped as exc:
+                # 没有断点仓库时（非增量轮）仍要收口：不能让守卫异常穿到 entry 之外
+                # 撕掉协议流。记一条失败 CallCost 与 error，按该叶失败处理。
+                page = str(getattr(report, "page", "") or "")
+                self.record.add_call(_guard_trip_call(self, report, str(exc)))
+                self.record.errors.append(f"leaf {page} failed: no-progress guard tripped ({exc})")
+                return
         store = Path(store_str)
 
         outcome = await _run_leaf_once(

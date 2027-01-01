@@ -50,6 +50,10 @@ from pathlib import Path
 # 延迟导入，只能顶层引入。channel_breaker 顶层只 import sys，不会把 pydantic-ai 拉进来
 # （那会让 doctor 在 pydantic 装坏时自己崩掉），见该模块 docstring。
 from channel_breaker import ChannelBreakerTripped
+# 叶子无净进展守卫的中断信号（BaseException 子类，同样不能被 except Exception 捕获）。
+# 顶层导入的条件与上面同理：leaf_progress_guard 顶层只 import contextvars/hashlib/pathlib，
+# 不拉 pydantic-ai，doctor 不受影响。
+from leaf_progress_guard import LeafProgressTripped as _LeafProgressTripped
 
 # ── 协议流守卫：必须在 import codewiki 之前装好 ──────────────────────────────
 
@@ -1059,6 +1063,13 @@ def action_generate(request_id, payload, is_update=False):
         #
         install_channel_breaker(payload["emptyStreakLimit"])
 
+        # 叶子级无净进展守卫（0.19+）：同一叶子的编辑在旧文件状态间振荡（A→B→A→B，
+        # 或同一文件反复 undo_edit / 删了重建）达阈值就抛 LeafProgressTripped，由
+        # fsoft_runtime._run_leaf_once 捕获成「该叶失败 + partial」，而不是烧到
+        # request_limit。阈值从 payload 下标取（协议两侧同源，缺了当场 KeyError）。
+        from leaf_progress_guard import install_runtime as install_leaf_progress_guard
+        install_leaf_progress_guard(payload["leafNoProgressLimit"])
+
         # graph 段的重计算修复**不再在运行期打补丁**：它已经落进仓库内 vendor 的
         # FSoft 源码（vendor/fsoft-codewiki，见该目录的 FORK.md），editable 安装直接
         # 用那份源码。此前这里调 graph_runtime.install()，把同样的记忆化当成补丁
@@ -1109,6 +1120,15 @@ def action_generate(request_id, payload, is_update=False):
             request_id, docs_dir, repo_path, started, reached["stage"],
             "engine-model", str(exc), usage=_usage_of_ledger(adapter),
             adapter=adapter, kind="model-channel-tripped",
+        )
+    except _LeafProgressTripped as exc:
+        # 叶子无净进展守卫的正常出口是 fsoft_runtime（逐叶转 partial）；这里只是
+        # 进程边界的安全网——任何遗漏的路径（未来新增工具代理等）抛到这里时，
+        # 仍必须翻成契约终态，而不是撕掉协议流让宿主只看到非零退出。
+        return _salvage(
+            request_id, docs_dir, repo_path, started, reached["stage"],
+            "engine-model", f"leaf no-progress guard tripped: {exc}",
+            usage=_usage_of_ledger(adapter), adapter=adapter, kind="article-failed",
         )
     except SystemExit as exc:
         # FSoft 在「无变更」等路径会 sys.exit(0)（generate.py:640 附近）。
