@@ -5,7 +5,7 @@
 ### Added
 
 - **仅编译主分支（`mainBranchOnly`，默认开启）**：只在仓库主分支（优先按 `origin/HEAD` 识别，回退本地 `main` / `master`）编译 CodeWiki；在非主分支（含 detached HEAD）手动触发工具或面板编译时给出明确报错提示，自动更新扫描与 429 接力静默跳过（不空跑引擎）。可在设置页「调度与排除」关闭。
-- **脏工作区定时任务自动清理（`dirtyWorkspaceTask` 默认开启）**：自动编译检测到源码区有未提交改动时立即跳过本轮并暂停自动更新；插件通过宿主原生 `ScheduleService` 为每个脏 git 仓库建立周期定时任务（默认每 30 分钟，可配 `dirtyWorkspaceIntervalMin`），每次触发在**该仓库工作区新建独立会话**处理并提交源码改动（prompt 明确禁止触碰 `.codewiki/` 与 `CodeWiki.md`、禁止 push/切分支/reset）。清理会话的模型自动切换为 `dirtyWorkspaceModel`（默认 `workbuddy/hy4.1-flash`，通过 `agent.model.select` 仅改该会话模型，不动用户全局默认模型）。仓库变干净后任务自动暂停，再次变脏自动恢复；可在设置中关闭整个机制。
+- **脏工作区定时任务自动清理（`dirtyWorkspaceTask` 默认开启）**：自动编译检测到源码区有未提交改动时立即跳过本轮并暂停自动更新；插件通过宿主原生 `ScheduleService` 为每个脏 git 仓库建立周期定时任务（默认每 30 分钟，可配 `dirtyWorkspaceIntervalMin`），每次触发在**该仓库工作区新建独立会话**处理并提交已完成、自洽的源码改动（prompt 禁止触碰 `.codewiki/` 与 `CodeWiki.md`，禁止 push/切分支/reset/stash，改到一半或强耦合的残缺改动宁可跳过不强交）。清理会话的模型自动切换为 `dirtyWorkspaceModel`（默认 `workbuddy/hy4.1-flash`，通过 `agent.model.select` 仅改该会话模型，不动用户全局默认模型）。仓库变干净后任务自动暂停，再次变脏自动恢复；关闭 `dirtyWorkspaceTask` 时会立即暂停全部已建的清理定时任务。
 
 ### Fixed
 

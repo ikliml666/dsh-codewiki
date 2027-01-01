@@ -114,6 +114,16 @@ test('assessBaseline allowLateChanges：编译期间 HEAD 前进与快照 commit
       repoRoot: dir, artifactCommit: sideCommit, consumedInputCommit: sideCommit, inputCommit: input, requireCommittedInput: true, allowLateChanges: true,
     })
     assert.ok(wrongBranch.defects.some((d) => d.kind === 'commit-mismatch'))
+
+    // 回归（Standards #3）：inputCommit=null、art===consumed 且 art 为 HEAD 祖先时不抛 TypeError
+    const noInput = assessBaseline({
+      repoRoot: dir, artifactCommit: input, consumedInputCommit: input, inputCommit: null, requireCommittedInput: true, allowLateChanges: true,
+    })
+    assert.ok(noInput && Array.isArray(noInput.defects))
+    const noInput2 = assessBaseline({
+      repoRoot: dir, artifactCommit: input, consumedInputCommit: input, inputCommit: null, requireCommittedInput: true, allowLateChanges: false,
+    })
+    assert.equal(noInput2.defects.length, 0)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

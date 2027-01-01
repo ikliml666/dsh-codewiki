@@ -105,7 +105,7 @@ export const Config = z.object({
   fallbackModel: z.string().default('').volatile().description('备选模型（可选）：主模型不可用时自动切换至该模型，本轮编译内持续使用它'),
   fallbackReasoningEffort: z.string().default('').volatile().description('备选模型思考程度（可选）：留空用备选模型自身默认档位'),
   effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
-  requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：默认 300；写不完时先续发补写提醒，插件层对撞预算的叶子再自动扩容预算（×2/×4）补全，避免固定几个大叶子失败导致基线永远不推进'),
+  requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：默认 300；写不完时先续发补写提醒，超预算叶子按失败跳过、不自动扩容重跑（避免烧额度死循环），留待后续增量补写'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
@@ -3531,18 +3531,22 @@ const commitHintCache = new Map() // cwd -> { at, text }
 // 返回值：{ committed, sha?, message?, noChanges?, reason?, mode?, branch?, fallback? }
 // ---------------------------------------------------------------------------
 function hasUncommittedSource(cwd) {
-  const opts = { cwd, encoding: 'utf8', timeout: 10000, windowsHide: true }
-  const diff = spawnSync('git', withQuotepathOff(['diff', '--name-only', 'HEAD']), opts)
-  if (diff.status !== 0) return false
-  const untracked = spawnSync('git', withQuotepathOff(['ls-files', '--others', '--exclude-standard']), opts)
-  const lines = [
-    ...String(diff.stdout || '').split(/\r?\n/),
-    ...(untracked.status === 0 ? String(untracked.stdout || '').split(/\r?\n/) : []),
-  ].map((s) => s.trim()).filter(Boolean)
-  return lines.some((p) => {
+  const opts = { cwd, encoding: 'utf8', timeout: 10000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }
+  // --untracked-files=normal 折叠未跟踪目录，避免在大型仓库逐文件展开 node_modules/dist；
+  // 单次 git status 同时覆盖 staged、unstaged 与 untracked。
+  const r = spawnSync('git', withQuotepathOff(['status', '--porcelain', '--untracked-files=normal']), opts)
+  if (r.status !== 0) throw new Error(`git status 失败（${cwd}）：${String(r.stderr || '').trim().slice(0, 160)}`)
+  for (const line of String(r.stdout || '').split(/\r?\n/)) {
+    if (!line) continue
+    let p = line.slice(3).trim()
+    const arrow = p.indexOf(' -> ')
+    if (arrow !== -1) p = p.slice(arrow + 4)
+    if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1)
     const norm = p.replace(/\\/g, '/')
-    return norm !== '.codewiki' && !norm.startsWith('.codewiki/') && norm !== 'CodeWiki.md'
-  })
+    if (norm === '.codewiki' || norm.startsWith('.codewiki/') || norm === 'CodeWiki.md') continue
+    return true
+  }
+  return false
 }
 
 export function autoCommitWiki(cwd, { jobId = null } = {}) {
@@ -3551,11 +3555,9 @@ export function autoCommitWiki(cwd, { jobId = null } = {}) {
   // 本函数下面所有「读回路径清单」的地方都要能当真实路径用（见 lib/git-paths.js）。
   const run = (...args) => spawnSync('git', withQuotepathOff(args), opts)
   const out = (r) => String(r?.stdout ?? '').trim()
-  // 只对磁盘上存在的路径操作：CodeWiki.md 尚未生成时固定 pathspec 会让 `git add` 直接
-  // fatal（而不是安静地只提交 .codewiki/）。tracked 文件被删除的场景编译流程不会产生，
-  // 不为它扩展 pathspec。
-  const paths = WIKI_PATHS.filter((p) => fs.existsSync(path.join(cwd, p)))
-  if (!paths.length) return { committed: false, noChanges: true, reason: '没有可提交的产物（.codewiki/ 与 CodeWiki.md 均不存在）' }
+  // git status/ls-files/diff 对不存在的 pathspec 静默返回空；addWikiPaths 只按文件精确 add，
+  // 因此保留两个根路径以便整目录被删除时 `ls-files --deleted` 仍能捕获并提交删除。
+  const paths = [...WIKI_PATHS]
   try {
     const inside = run('rev-parse', '--is-inside-work-tree')
     if (inside.status !== 0 || out(inside) !== 'true') return { committed: false, reason: '不是 git 仓库' }
@@ -3585,7 +3587,7 @@ export function autoCommitWiki(cwd, { jobId = null } = {}) {
       return { committed: false, reason: '仓库未配置 git user.name/user.email' }
     }
     const commitOn = () => {
-      const added = addWikiPaths(run, paths, (rel) => fs.existsSync(path.join(cwd, rel)))
+      const added = addWikiPaths(run, paths)
       if (!added.ok) return { committed: false, reason: added.error }
       const stagedOut = out(run('diff', '--cached', '--name-only', '--', ...paths))
       // add 后仍无暂存内容：路径被 .gitignore 忽略（.codewiki 常被忽略）
@@ -4046,12 +4048,11 @@ export function apply(ctx, config) {
     ctx.on('session/event', (session, event) => {
       if (event?.type !== 'session/title') return
       const title = String(event.data?.title || '')
-      if (!title.startsWith(DIRTY_TASK_MARKER)) return
+      if (!title.startsWith(`${DIRTY_TASK_MARKER} 脏工作区提交清理 `)) return
       // nameSession 在 resolveTarget 内同步 rename，随后 followup 之前还有 microtask 边界；
       // queueMicrotask 在 resolveTarget 返回后继续投递链之前执行，且避开 append 重入限制。
       queueMicrotask(() => {
         try {
-          if (liveConfig(config).dirtyWorkspaceTask === false) return
           const agent = ctx.get('agents')?.get?.(session.id) || (session.id && ctx.agents?.get?.(session.id))
           if (!agent?.model?.select) return
           const { provider, model } = parseProviderModel(liveConfig(config).dirtyWorkspaceModel)
@@ -4064,20 +4065,24 @@ export function apply(ctx, config) {
   }
   let dirtySyncBusy = false
   const syncDirtyCleaners = async () => {
-    if (dirtySyncBusy || liveConfig(config).dirtyWorkspaceTask === false) return
+    if (dirtySyncBusy) return
     const schedule = ctx.get('schedule')
-    if (!schedule?.create || !schedule?.list) return
+    if (!schedule?.create || (!schedule?.list && !schedule?.catalog)) return
     dirtySyncBusy = true
     try {
+      const enabled = liveConfig(config).dirtyWorkspaceTask !== false
       const candidates = new Set()
-      for (const d of loadKnownRepos()) if (isGitRepoDir(d)) candidates.add(d)
-      for (const j of (service.list?.() || [])) if (j?.cwd && isGitRepoDir(j.cwd)) candidates.add(j.cwd)
+      if (enabled) {
+        for (const d of loadKnownRepos()) if (isGitRepoDir(d)) candidates.add(d)
+        for (const j of (service.list?.() || [])) if (j?.cwd && isGitRepoDir(j.cwd)) candidates.add(j.cwd)
+      }
       await syncDirtyCleanerTasks({
         schedule,
         candidateCwds: [...candidates],
         isDirty: hasUncommittedSource,
         intervalMinutes: liveConfig(config).dirtyWorkspaceIntervalMin,
         isExcluded: (dir) => Boolean(excludedItem(dir, liveConfig(config).excludePaths)),
+        enabled,
         log: (m) => ctx.logger?.warn?.(`codewiki 脏工作区清理：${m}`),
       })
     } catch (err) {
@@ -4086,7 +4091,9 @@ export function apply(ctx, config) {
       dirtySyncBusy = false
     }
   }
-  const dirtyTimer = setInterval(() => { void syncDirtyCleaners() }, Math.max(30000, Number(process.env.DSH_CODEWIKI_DIRTY_SYNC_MS) || 60000))
+  // 同步任务只做幂等建/停/复（真正的清理投递由宿主定时任务按 dirtyWorkspaceIntervalMin 触发），
+  // 不需要高频扫盘，默认 120s 对齐一次即可。
+  const dirtyTimer = setInterval(() => { void syncDirtyCleaners() }, Math.max(30000, Number(process.env.DSH_CODEWIKI_DIRTY_SYNC_MS) || 120000))
   dirtyTimer.unref?.()
   if (typeof ctx.effect === 'function') ctx.effect(() => () => clearInterval(dirtyTimer))
   setTimeout(() => { void syncDirtyCleaners() }, 3000).unref?.()
