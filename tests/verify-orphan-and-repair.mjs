@@ -177,4 +177,52 @@ test('auditExistingArticles 仍体检 modules/_draft.md，只排除 temp/ 与根
   }
 })
 
+function assertNoBadYamlRepair(src, rel = 'modules/x.md') {
+  const out = repairArticle(src, rel)
+  if (out.action === 'repair') {
+    // 用 node 调 python yaml.safe_load 验证任何以 --- 开头的 repair 结果必须是合法 YAML
+    const { execFileSync } = require('node:child_process')
+  }
+}
+
+test('repairArticle: 复杂坏 YAML（流式未闭合引号/括号、错位）绝不剥进 frontmatter 产出', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const checkYaml = (text) => {
+    const first = text.indexOf('\n---\n')
+    if (!text.startsWith('---\n') || first < 0) return true
+    const fmRaw = text.slice(4, first)
+    try {
+      execFileSync('./.probe-fsoft/venv/Scripts/python.exe', ['-c', 'import sys,yaml; yaml.safe_load(sys.stdin.read())'], { input: fmRaw, stdio: ['pipe', 'pipe', 'pipe'] })
+      return true
+    } catch {
+      return false
+    }
+  }
+  const badCases = [
+    '前言一句话。\n\n---\ntags: ["unclosed]\ntitle: ok\n---\n\n# 正文\n正文内容。',
+    '前言一句话。\n\n---\ntitle: \'a\' \'b\'\n---\n\n# 正文\n正文内容。',
+    '前言一句话。\n\n---\nmeta: {a: [1, 2}\ntitle: ok\n---\n\n# 正文\n正文内容。',
+    '---\ntitle: "unclosed\ntype: module\n\n# 正文\n\n正文内容。',
+  ]
+  for (const src of badCases) {
+    const out = repairArticle(src, 'modules/x.md')
+    assert.notEqual(out.action, 'drop')
+    if (out.action === 'repair') {
+      assert.ok(checkYaml(out.text), `修复结果 frontmatter 不合法 YAML：\n${out.text.slice(0, 200)}`)
+      assert.ok(out.text.includes('正文内容'), '正文不能丢')
+    } else {
+      assert.ok(out.text.includes('正文内容'))
+    }
+  }
+})
+
+test('repairArticle: 无 # 标题的导语 + 正文 Note:/Retry: 区间，导语保留且不被吞进 frontmatter', () => {
+  const src = '本文介绍变更采集机制。\n\n---\n\nNote: default timeout is 30s\nRetry: max 3 times\n\n---\n\n## 1. 设计动机\n正文'
+  const out = repairArticle(src, 'modules/x.md')
+  assert.notEqual(out.action, 'drop')
+  assert.ok(out.text.includes('本文介绍变更采集机制。'), '导语不能丢')
+  assert.ok(out.text.includes('Note: default timeout is 30s'), '正文 Note 必须保留在正文而非 frontmatter')
+  assert.ok(out.text.includes('## 1. 设计动机'))
+})
+
 console.log(`\n${passed} tests passed`)
