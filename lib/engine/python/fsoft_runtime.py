@@ -55,7 +55,7 @@ from tree_coverage import adopt_unowned_files
 
 logger = logging.getLogger("codewiki.src.be")
 
-ADAPTER_VERSION = 6
+ADAPTER_VERSION = 7
 CHECKPOINT_DIRNAME = "dsh-leaf-checkpoint"
 _RECORD_LISTS = (
     "calls",
@@ -304,7 +304,7 @@ def _snapshot_base(docs_dir: Path, base_dst: Path) -> list[str]:
     if base_dst.is_dir():
         shutil.rmtree(base_dst, ignore_errors=True)
     hashes = _md_hashes(docs_dir)
-    extra = ["module_tree.json", "metadata.json", "temp/reference_index.json", "temp/artifact_index.json"]
+    extra = ["module_tree.json", "metadata.json", "first_module_tree.json", "temp/reference_index.json", "temp/artifact_index.json"]
     gdir = docs_dir / "temp" / "dependency_graphs"
     if gdir.is_dir():
         extra.extend(f"temp/dependency_graphs/{p.name}" for p in sorted(gdir.glob("*.json")) if p.is_file())
@@ -361,14 +361,18 @@ def _apply_done_overlay(docs_dir: Path, store: Path, base_pages: list[str]) -> N
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(_base_dir(store) / rel, dst)
 
-    # 3. 把 pages/ 里已完成叶子写出的页面覆盖回 docsDir
+    # 3. 只把「账本里已完成叶子改过」的页从 pages/ 铺回 docsDir；
+    #    未记账的残留孤儿页既不铺回，也从 pages/ 顺手清掉，避免反复触发 unmapped-page。
+    for rel in sorted(done_changed - done_removed):
+        src = pages_store / rel
+        if src.is_file():
+            dst = root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
     if pages_store.is_dir():
-        for src in pages_store.rglob("*.md"):
-            if src.is_file():
-                rel = src.relative_to(pages_store).as_posix()
-                dst = root / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, dst)
+        for src in list(pages_store.rglob("*.md")):
+            if src.is_file() and src.relative_to(pages_store).as_posix() not in done_changed:
+                src.unlink(missing_ok=True)
 
     # 4. 恢复基线的 module_tree / 旧依赖图：未完成叶子的树改动不带入，防止上层 snapshot_old_graph 污染
     for meta_rel in ["module_tree.json", "metadata.json"]:
