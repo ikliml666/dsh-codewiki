@@ -8,10 +8,6 @@
 - 渠道级拒绝（`access_rejected [U002]` / 4011）不再触发密集自动重提：这类错误上游常映射成 HTTP 429，桥现在通过 `isChannelRejectionFailure` 识别并透传 `rateLimitChannelRejection`，`index.js` 遇到后停止自动接力并写明换模型/手动续跑提示；普通 429 若上游给了明确冷却时间（`retryAfterMs > 15s` 或「最早可于 … 再试」）则直接等冷却再接力，不再无冷却空撞 3 次。
 - 引擎日志与面板补充工具调用摘要：`llm-bridge.js` 在 200 完成请求的日志中输出本轮工具调用名与关键参数（如 `str_replace_editor(command=create path=...)`），`index.js` `nativeLogBrief` 与 `client.js` 引擎日志块同步展示，排查「只读不写 / 反复读什么」不再需要猜。
   - 测试：更新 `tests/test_loop_guard.py`（4 用例，含 GuardedModel 入口拦截验证）与 `tests/verify-rate-limit-relay.mjs`（8 用例，含 `access_rejected` 与工具摘要日志验证），全量 Python 33 项、Node 30 项通过。
-
-### Fixed
-
-
 - 重构增量续跑中间层，消除「续跑即清空重跑 / 误判无变化 / 已完成删页或新页被预检误判 / 源码 exec 脆弱耦合」根因：① `hydrateDocsDir` 在续跑（`resume=true`，`keepPages` 恒为非 null 数组）时把 `module_tree.json`、依赖图、索引等元数据一律覆盖还原为受管基线（含断点为空的首轮中断场景），只保留断点已完成叶子写入的新页（含 hierarchical 子目录页），并保持已完成 DELETE 叶子删掉的页不复活、清理其余非基线孤儿 .md；由此上游 `IncrementalUpdater._run` 算出的 `diff`、`order` 与首轮完全一致。② `native-run.js` 的陈页清退 / 缺页 / overview 陈链转全量预检只在非续跑（`!resume`）执行，续跑直接交给上游原生 `repair_tree` + fallback 比值检查 + Step 6.1 处理，避免已完成删页触发 `missing` 误转全量、已完成新建页被 `staleDocPages` 误删。③ `fsoft_runtime.py` 移除 exec 改写上游源码，仅通过包装上游方法实现：包装 `LeafAgentRunner.__init__` 补齐未归属文件（上游 Step 6.1 `generate_module_documentation` 末尾有 `validate_module_file_coverage`，需防止历史未归属文件触发失败）；仅在 `resume=true` 时额外包装 `LeafAgentRunner.run` 按页跳过并回放账本，且对含 `CallCost.error` 失败调用或抛异常的叶子不写断点，保证续跑重试失败页。
 
 ### Added
