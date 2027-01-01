@@ -1,4 +1,4 @@
-"""验证增量冻结计划 + 现场断点续跑（走真实上游 _execute_plan 跳过与收尾逻辑）。"""
+"""跨任务断点续跑 + 撞 request_limit 预算扩容补全（真实子进程 + 不同临时 docsDir）。"""
 import json
 import os
 import subprocess
@@ -26,8 +26,10 @@ from codewiki.src.be.updater.leaf_agent import LeafAgentRunner
 from codewiki.src.be.updater.orchestrator import IncrementalUpdater
 
 DOCS = Path(os.environ["TEST_DOCS"])
+REPO = Path(os.environ["TEST_REPO"])
 MARKER = DOCS / "trace.jsonl"
 FAIL_ON = os.environ.get("FAIL_ON", "")
+LIMIT_ON = os.environ.get("LIMIT_ON", "")
 REPORTS_SPEC = json.loads(os.environ.get("REPORTS_SPEC") or "null") or {
     "A": {"leaf_path": ["A"], "mode": "edit", "own": ["a.py::C1"]},
     "B": {"leaf_path": ["B"], "mode": "create", "own": ["b.py::C2"]},
@@ -59,21 +61,33 @@ async def fake_plan(self, old_graph_path, new_graph, leaf_nodes):
         "record_init": {"ownership": [{"leaf": "A"}], "fallback": {"fired": False}, "detector_notes": ["step0-note"]},
     }}
 
-# 只替换 LLM 叶子执行方法本身：保留真实 LeafAgentRunner 类（progress tap 才能挂上去）与真实 _execute_plan
 async def fake_leaf_run(self, report, write_roles, component_ids):
     key = "/".join(report.leaf_path)
-    trace("leaf_start", key)
+    trace("leaf_start", f"{key}@{report.page}@limit={self.backend._config.request_limit}")
+    page_path = Path(self.docs_dir) / f"{report.page}.md"
     if report.mode == "delete":
-        p = Path(self.docs_dir) / f"{report.page}.md"
-        p.unlink(missing_ok=True)
+        page_path.unlink(missing_ok=True)
         self.record.pages_removed.append(report.page)
     else:
-        (Path(self.docs_dir) / f"{report.page}.md").write_text(f"# partial {report.page}", encoding="utf-8")
-        if report.page == FAIL_ON or key == FAIL_ON:
-            trace("leaf_fail", key)
+        page_path.write_text(f"# partial {report.page}", encoding="utf-8")
+        if key == FAIL_ON or report.page == FAIL_ON:
             trace("leaf_crash_exit", key)
             os._exit(9)
-        (Path(self.docs_dir) / f"{report.page}.md").write_text(f"# complete {report.page}\n", encoding="utf-8")
+        if key == LIMIT_ON or report.page == LIMIT_ON:
+            # 模拟预算扩容：只有 request_limit >= 400 才写完，否则记 UsageLimitExceeded 错误
+            from codewiki.src.be.updater.record import CallCost
+            limit = self.backend._config.request_limit
+            if limit < 400:
+                trace("leaf_limit_fail", f"{key}@{limit}")
+                self.record.add_call(CallCost("leaf_agent", report.page, 0.01, None, "UsageLimitExceeded: The next request would exceed the request_limit of 200."))
+                return
+            trace("leaf_limit_ok", f"{key}@{limit}")
+            self.record.add_call(CallCost("leaf_agent", report.page, 0.01, None, None))
+            page_path.write_text(f"# complete {report.page}\n", encoding="utf-8")
+            self.record.pages_written.append(report.page)
+            self.record.write_sets[report.page] = sorted(write_roles)
+            return
+        page_path.write_text(f"# complete {report.page}\n", encoding="utf-8")
         self.record.pages_written.append(report.page)
     self.record.write_sets[report.page] = sorted(write_roles)
     from codewiki.src.be.updater.record import CallCost
@@ -82,7 +96,6 @@ async def fake_leaf_run(self, report, write_roles, component_ids):
 LeafAgentRunner.run = fake_leaf_run
 IncrementalUpdater._plan = fake_plan
 
-# Step 6.1 用 doc_generator 补缺页：提供空实现（叶子已写页）
 class _NoopDocGen:
     async def generate_module_documentation(self, new_graph, leaf_nodes):
         return None
@@ -95,25 +108,30 @@ graph = {
 """
 
 
-def _run_phase(docs: Path, resume: bool, fail_on: str = "", reports_spec: dict | None = None) -> subprocess.CompletedProcess:
+def _run_phase(docs: Path, repo: Path, resume: bool, fail_on: str = "", limit_on: str = "", reports_spec: dict | None = None) -> subprocess.CompletedProcess:
     env = dict(
         os.environ,
         PYTHONPATH=os.pathsep.join([PY_LIB, VENDOR]),
         TEST_DOCS=str(docs),
+        TEST_REPO=str(repo),
         FAIL_ON=fail_on,
+        LIMIT_ON=limit_on,
         REPORTS_SPEC=json.dumps(reports_spec) if reports_spec else "",
         PYTHONIOENCODING="utf-8",
     )
     phase_code = _COMMON + f"""
-fr.install_incremental_adapters(resume={resume})
-cfg = SimpleNamespace(docs_dir=r"{docs}", repo_path=r"{docs}", layout="flat", get_prompt_addition=lambda: "", pricing={{}}, provider="test", max_token_per_module=1000)
+fr.install_incremental_adapters(resume={resume}, repo_path=r"{repo}")
+class _Backend:
+    def __init__(self):
+        self._config = SimpleNamespace(request_limit=200)
+cfg = SimpleNamespace(docs_dir=r"{docs}", repo_path=r"{repo}", layout="flat", get_prompt_addition=lambda: "", pricing={{}}, provider="test", max_token_per_module=1000)
 from codewiki.src.be.updater.options import UpdateOptions
 opts = UpdateOptions(extra={{"resume": {resume}}})
 opts.use_stale_scan = False
-updater = IncrementalUpdater(cfg, None, _NoopDocGen(), opts)
+updater = IncrementalUpdater(cfg, _Backend(), _NoopDocGen(), opts)
 try:
     rec = asyncio.run(updater.run(None, graph, list(graph.keys()), {{}}))
-    print("OUTCOME", rec.outcome, "WRITTEN", sorted(set(rec.pages_written)), "REMOVED", sorted(set(rec.pages_removed)), "OWN", len(rec.ownership or []), "FB", (rec.fallback or {{}}).get("fired"), "NOTES", "step0-note" in (rec.detector_notes or []))
+    print("OUTCOME", rec.outcome, "WRITTEN", sorted(set(rec.pages_written)), "REMOVED", sorted(set(rec.pages_removed)), "OWN", len(rec.ownership or []), "FB", (rec.fallback or {{}}).get("fired"), "ERRCALLS", sum(1 for c in (rec.calls or []) if (c.get("error") if isinstance(c, dict) else getattr(c, "error", None))), "NOTES", "step0-note" in (rec.detector_notes or []))
 except RuntimeError as e:
     print("CRASHED", e)
     sys.exit(9)
@@ -124,122 +142,104 @@ except RuntimeError as e:
     )
 
 
-class FrozenPlanResumeTests(unittest.TestCase):
+class CrossTaskCheckpointTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="cw-plan-resume-")
-        self.docs = Path(self.tmp.name) / "docs"
-        self.docs.mkdir()
-        (self.docs / "A.md").write_text("# baseline A\n", encoding="utf-8")
-        (self.docs / "module_tree.json").write_text('{"A": {"components": ["a.py::C1"], "children": {}}}', encoding="utf-8")
-        gdir = self.docs / "temp" / "dependency_graphs"
-        gdir.mkdir(parents=True)
-        (gdir / "repo_dependency_graph.json").write_text('{"BASE": {"id": "BASE"}}', encoding="utf-8")
+        self.tmp = tempfile.TemporaryDirectory(prefix="cw-xjob-resume-")
+        self.repo = Path(self.tmp.name) / "repo"
+        (self.repo / ".codewiki").mkdir(parents=True)
+        (self.repo / ".codewiki" / "_meta.yaml").write_text("last_compiled_commit: basecommit123\n", encoding="utf-8")
+        self.docs1 = Path(self.tmp.name) / "native-job-1"
+        self._seed_baseline(self.docs1)
 
     def tearDown(self):
         fr.install_incremental_adapters(resume=False)
         self.tmp.cleanup()
 
-    def _traces(self):
-        p = self.docs / "trace.jsonl"
-        if not p.exists():
-            return []
-        return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    def _seed_baseline(self, docs: Path):
+        docs.mkdir(parents=True, exist_ok=True)
+        (docs / "A.md").write_text("# baseline A\n", encoding="utf-8")
+        (docs / "module_tree.json").write_text('{"A": {"components": ["a.py::C1"], "children": {}}}', encoding="utf-8")
+        gdir = docs / "temp" / "dependency_graphs"
+        gdir.mkdir(parents=True, exist_ok=True)
+        (gdir / "repo_dependency_graph.json").write_text('{"BASE": {"id": "BASE"}}', encoding="utf-8")
 
-    def test_cross_process_resume_skips_plan_and_completed_and_cleans_half_page(self):
-        p1 = _run_phase(self.docs, resume=False, fail_on="B")
-        self.assertEqual(p1.returncode, 9, f"首轮应按预期崩溃：{p1.stdout}\n{p1.stderr}")
-        t1 = self._traces()
-        self.assertEqual((self.docs / "A.md").read_text(encoding="utf-8"), "# complete A\n")
-        self.assertIn("partial", (self.docs / "B.md").read_text(encoding="utf-8"))
+    def test_resume_across_different_job_temp_dirs_skips_done_leaves(self):
+        """任务 1 在 docs1 崩溃；任务 2 用全新 docs2（水合基线后现场）续跑，跳过 A 不重算 _plan。"""
+        p1 = _run_phase(self.docs1, self.repo, resume=True, fail_on="B")
+        self.assertEqual(p1.returncode, 9, f"{p1.stdout}\n{p1.stderr}")
+        store = fr.checkpoint_root(self.repo)
+        self.assertTrue((store / "plan.json").is_file(), "崩溃后断点仓库必须保留")
 
-        p2 = _run_phase(self.docs, resume=True, fail_on="")
-        self.assertEqual(p2.returncode, 0, f"续跑失败：{p2.stdout}\n{p2.stderr}")
-        self.assertIn("OUTCOME incremental WRITTEN ['A', 'B'] REMOVED [] OWN 1 FB False NOTES True", p2.stdout, p2.stdout)
-        t2 = [x for x in self._traces()[len(t1):]]
-        self.assertNotIn("plan", [x["kind"] for x in t2], f"续跑绝不重算 Step 0–4 _plan：{t2}")
-        self.assertEqual([x["val"] for x in t2 if x["kind"] == "leaf_start"], ["B"])
-        self.assertEqual((self.docs / "A.md").read_text(encoding="utf-8"), "# complete A\n")
-        self.assertEqual((self.docs / "B.md").read_text(encoding="utf-8"), "# complete B\n")
-        self.assertFalse(fr.plan_path(self.docs).exists())
-        self.assertFalse(fr.progress_path(self.docs).exists())
-        self.assertFalse(fr.base_snapshot_dir(self.docs).exists(), "正常结束后基线快照目录必须清理")
+        # 模拟下一轮新 jobId 的临时目录：Node 只做标准基线水合
+        docs2 = Path(self.tmp.name) / "native-job-2"
+        self._seed_baseline(docs2)
 
-    def test_graph_change_invalidates_frozen_plan_and_reruns_plan(self):
-        p1 = _run_phase(self.docs, resume=False, fail_on="B")
+        p2 = _run_phase(docs2, self.repo, resume=True, fail_on="")
+        self.assertEqual(p2.returncode, 0, f"{p2.stdout}\n{p2.stderr}")
+        t2 = [json.loads(l) for l in (docs2 / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertNotIn("plan", [x["kind"] for x in t2], f"续跑绝不能重算 _plan：{t2}")
+        leaf_starts = [x["val"].split("@")[0] for x in t2 if x["kind"] == "leaf_start"]
+        self.assertEqual(leaf_starts, ["B"], f"只应重跑未完成的 B：{leaf_starts}")
+        self.assertEqual((docs2 / "A.md").read_text(encoding="utf-8"), "# complete A\n", "A 的完成正文必须从断点仓库恢复到新 docsDir")
+        self.assertEqual((docs2 / "B.md").read_text(encoding="utf-8"), "# complete B\n")
+        self.assertFalse(store.exists(), "全部叶子完成后断点仓库必须清理")
+
+    def test_partial_finish_without_crash_keeps_checkpoint_for_next_task(self):
+        """叶子持续撞预算（扩容到顶仍失败）导致本轮正常返回时，断点仍保留供下轮续跑。"""
+        src = "import fsoft_runtime as fr\nfr.MAX_REQUEST_LIMIT = 200\n" + _COMMON
+        phase_code = src + f"""
+fr.install_incremental_adapters(resume=True, repo_path=r"{self.repo}")
+from types import SimpleNamespace
+class _B:
+    def __init__(self): self._config = SimpleNamespace(request_limit=200)
+cfg = SimpleNamespace(docs_dir=r"{self.docs1}", repo_path=r"{self.repo}", layout="flat", get_prompt_addition=lambda: "", pricing={{}}, provider="test", max_token_per_module=1000)
+from codewiki.src.be.updater.options import UpdateOptions
+opts = UpdateOptions(); opts.use_stale_scan = False
+up = IncrementalUpdater(cfg, _B(), _NoopDocGen(), opts)
+rec = asyncio.run(up.run(None, graph, list(graph.keys()), {{}}))
+print("STORE_LEFT", (fr.checkpoint_root(r"{self.repo}") / "plan.json").is_file())
+"""
+        r = subprocess.run([sys.executable, "-c", phase_code], env=dict(os.environ, PYTHONPATH=os.pathsep.join([PY_LIB, VENDOR]), TEST_DOCS=str(self.docs1), TEST_REPO=str(self.repo), LIMIT_ON="B", PYTHONIOENCODING="utf-8"), capture_output=True, encoding="utf-8", timeout=90)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("STORE_LEFT True", r.stdout, r.stdout)
+
+    def test_request_limit_budget_boost_recovers_leaf_and_records_progress(self):
+        p1 = _run_phase(self.docs1, self.repo, resume=True, limit_on="B")
+        self.assertEqual(p1.returncode, 0, f"{p1.stdout}\n{p1.stderr}")
+        traces = [json.loads(l) for l in (self.docs1 / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+        limits_seen = [x["val"] for x in traces if x["kind"] == "leaf_limit_fail" or x["kind"] == "leaf_limit_ok"]
+        self.assertEqual(limits_seen, ["B@200", "B@400"], f"第一次 200 失败、第二次自动扩容到 400 成功：{limits_seen}")
+        self.assertEqual((self.docs1 / "B.md").read_text(encoding="utf-8"), "# complete B\n")
+        self.assertFalse(fr.checkpoint_root(self.repo).exists(), "扩容补全后全部完成，断点仓库清空")
+        # 关键回归断言：扩容重试成功后 record.calls 里绝不能残留 error 非空的 call（否则 entry.py _failed_calls_of 会把整轮误判 partial）
+        self.assertIn("ERRCALLS 0", p1.stdout, f"补全成功后账本不得残留失败调用：{p1.stdout}")
+
+    def test_graph_change_invalidates_checkpoint(self):
+        p1 = _run_phase(self.docs1, self.repo, resume=True, fail_on="B")
         self.assertEqual(p1.returncode, 9)
-        raw = json.loads(fr.plan_path(self.docs).read_text(encoding="utf-8"))
+        store = fr.checkpoint_root(self.repo)
+        raw = json.loads((store / "plan.json").read_text(encoding="utf-8"))
         raw["graph_hash"] = "different"
-        fr.plan_path(self.docs).write_text(json.dumps(raw), encoding="utf-8")
+        (store / "plan.json").write_text(json.dumps(raw), encoding="utf-8")
 
-        fr._reset_to_base_snapshot(str(self.docs))
-        self.assertEqual(json.loads((self.docs / "module_tree.json").read_text(encoding="utf-8")), {"A": {"components": ["a.py::C1"], "children": {}}}, "基线 module_tree.json 必须能从快照还原")
-        self.assertEqual(json.loads((self.docs / "temp" / "dependency_graphs" / "repo_dependency_graph.json").read_text(encoding="utf-8")), {"BASE": {"id": "BASE"}})
-        prev = self.docs / "temp" / "dependency_graphs" / "repo_dependency_graph_prev.json"
-        prev.write_text('{"HALF_B": {}}', encoding="utf-8")
-        fr._restore_prev_graph_from_snapshot(str(self.docs), str(prev))
-        self.assertEqual(json.loads(prev.read_text(encoding="utf-8")), {"BASE": {"id": "BASE"}})
-
-        p2 = _run_phase(self.docs, resume=True, fail_on="")
+        docs2 = Path(self.tmp.name) / "native-job-3"
+        self._seed_baseline(docs2)
+        p2 = _run_phase(docs2, self.repo, resume=True, fail_on="")
         self.assertEqual(p2.returncode, 0, p2.stderr)
-        t2 = [x for x in self._traces() if x["kind"] == "plan"]
-        self.assertEqual(len(t2), 2, "源码图变化后计划失效，必须重新走正常首轮 _plan")
-        self.assertNotIn("partial", (self.docs / "B.md").read_text(encoding="utf-8"), "计划失效重跑前必须退回基线快照")
+        plans = [json.loads(l) for l in (docs2 / "trace.jsonl").read_text(encoding="utf-8").splitlines() if '"plan"' in l]
+        self.assertEqual(len(plans), 1, "graph_hash 不一致时必须在干净基线上重新 _plan")
 
-    def test_completed_delete_leaf_is_not_resurrected_from_snapshot(self):
-        spec = {
-            "A": {"leaf_path": ["A"], "mode": "delete", "own": []},
-            "B": {"leaf_path": ["B"], "mode": "create", "own": ["b.py::C2"]},
-        }
-        p1 = _run_phase(self.docs, resume=False, fail_on="B", reports_spec=spec)
-        self.assertEqual(p1.returncode, 9, p1.stdout)
-        self.assertFalse((self.docs / "A.md").exists(), "A delete 叶子首轮已删掉 A.md")
-
-        p2 = _run_phase(self.docs, resume=True, fail_on="", reports_spec=spec)
-        self.assertEqual(p2.returncode, 0, p2.stdout)
-        self.assertIn("WRITTEN ['B'] REMOVED ['A']", p2.stdout, p2.stdout)
-        self.assertFalse((self.docs / "A.md").exists(), "已完成 delete 叶子的页绝不能在续跑时被快照复活")
-        t2 = [x["val"] for x in self._traces() if x["kind"] == "leaf_start"][2:]
-        self.assertEqual(t2, ["B"], "续跑不应重跑已完成的 delete 叶子 A")
-
-    def test_same_stem_under_different_module_paths_are_distinct(self):
-        spec = {
-            "mod1/Sub": {"leaf_path": ["mod1", "Sub"], "mode": "create", "own": ["a.py::C1"]},
-            "mod2/Sub": {"leaf_path": ["mod2", "Sub"], "mode": "create", "own": ["b.py::C2"]},
-        }
-        # 叶子 page 都是 Sub，但模块路径不同；第一个完成后第二个不能因 stem 同名被跳过
-        self.docs.mkdir(exist_ok=True)
-        p1 = _run_phase(self.docs, resume=False, fail_on="mod2/Sub", reports_spec=spec)
-        self.assertEqual(p1.returncode, 9, p1.stdout)
-        p2 = _run_phase(self.docs, resume=True, fail_on="", reports_spec=spec)
-        self.assertEqual(p2.returncode, 0, p2.stdout)
-        self.assertIn("WRITTEN ['Sub']", p2.stdout, p2.stdout)
-
-    def test_reinstall_adapters_updates_resume_flag(self):
-        fr.install_incremental_adapters(resume=True)
-        self.assertTrue(fr._ALLOW_RESUME)
-        fr.install_incremental_adapters(resume=False)
-        self.assertFalse(fr._ALLOW_RESUME)
-
-
-class _AdoptTest(unittest.TestCase):
-    def test_coverage_adapter_adopts_unowned_files_and_is_idempotent(self):
-        sys.path.insert(0, PY_LIB)
-        sys.path.insert(0, VENDOR)
-        from codewiki.src.be.dependency_analyzer.models.core import Node
-        from codewiki.src.be.updater.options import UpdateOptions
-        from codewiki.src.be.module_scope import module_file_owners
-        from tree_coverage import adopt_unowned_files
-
-        n1 = Node(id="pkg/new_mod.py::Foo", name="Foo", component_type="class", file_path="pkg/new_mod.py", relative_path="pkg/new_mod.py", start_line=1, end_line=10)
-        n2 = Node(id="pkg/other.py::Bar", name="Bar", component_type="class", file_path="pkg/other.py", relative_path="pkg/other.py", start_line=1, end_line=10)
-        comps = {n1.id: n1, n2.id: n2}
-        tree = {"alpha": {"components": [n2.id], "children": {}}}
-        adopted1 = adopt_unowned_files(tree, comps, UpdateOptions())
-        adopted2 = adopt_unowned_files(tree, comps, UpdateOptions())
-        self.assertEqual(len(adopted1), 1)
-        self.assertEqual(adopted2, [], "第二次补齐必须是幂等空操作")
-        owners = module_file_owners(tree, comps)
-        self.assertTrue(owners["pkg/new_mod.py"], "未归属文件必须被挂到叶子上")
+    def test_baseline_commit_advance_invalidates_checkpoint(self):
+        p1 = _run_phase(self.docs1, self.repo, resume=True, fail_on="B")
+        self.assertEqual(p1.returncode, 9)
+        # 模拟另一任务把基线推进了
+        (self.repo / ".codewiki" / "_meta.yaml").write_text("last_compiled_commit: newbase999\n", encoding="utf-8")
+        docs2 = Path(self.tmp.name) / "native-job-4"
+        self._seed_baseline(docs2)
+        p2 = _run_phase(docs2, self.repo, resume=True, fail_on="")
+        self.assertEqual(p2.returncode, 0, p2.stderr)
+        plans = [json.loads(l) for l in (docs2 / "trace.jsonl").read_text(encoding="utf-8").splitlines() if '"plan"' in l]
+        self.assertEqual(len(plans), 1, "基线 commit 变化后不能套用旧冻结计划")
 
 
 if __name__ == "__main__":

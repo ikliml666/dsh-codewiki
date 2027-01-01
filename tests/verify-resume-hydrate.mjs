@@ -23,6 +23,7 @@ try {
   }
   assert.equal(isStateDocPath('module_tree.json'), true)
   assert.equal(isStateDocPath('a.md'), true)
+  assert.equal(isStateDocPath('temp/dsh-leaf-checkpoint/plan.json'), false, '跨任务断点目录在 temp/ 下绝不作为 wiki 入库')
 
   fs.writeFileSync(path.join(docsDir, 'dsh_leaf_plan.json'), JSON.stringify({ version: 5, plan: { new_tree: {} }, graph_hash: 'x' }))
   assert.equal(hasFrozenLeafPlan(docsDir), false, '缺基线快照目录时不应跳过水合')
@@ -41,7 +42,7 @@ try {
 
   // 3) native-run 的 resume 判定确实绑在 hasFrozenLeafPlan 且预检只在非现场续跑执行
   const runSrc = fs.readFileSync(new URL('../lib/engine/native-run.js', import.meta.url), 'utf8')
-  assert.ok(runSrc.includes('effectiveResume = nativeState.hasFrozenLeafPlan(docsDir)'))
+  assert.ok(runSrc.includes('hydrateDocsDir('), '跨任务断点由 Python 在标准基线水合后叠加成果，Node 仍保证基线水合')
   assert.ok(runSrc.includes('if (!effectiveResume) {'))
   assert.ok(!runSrc.includes('readCheckpointPages'), 'native-run 不再依赖 keepPages/removedPages 还原链条')
 

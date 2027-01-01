@@ -15,6 +15,7 @@ import { hasCompiledWiki } from './lib/compiled-wiki.js'
 import z from '@deepseek-ai/schemastery'
 import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { collectChangeSet } from './lib/change-set.js'
+import { evaluateAutoUpdatePause, configFingerprintOf, DEFAULT_PARTIAL_PAUSE_STREAK } from './lib/auto-update-guard.js'
 import { withQuotepathOff, decodeGitPaths } from './lib/git-paths.js'
 import {
   buildUpdateRecord, saveUpdateRecord,
@@ -44,7 +45,7 @@ const CW_SUBCOMMANDS = ['init', 'status', 'index', 'meta', 'path', 'projects', '
 // 写作校验会为写不出页面的模块续发最多 2 次补写提醒，每次提醒各自吃一份预算；
 // 真机上 change_set_management 模块撞满 100 次请求后抛错，已写好的 31 篇被记成 partial。
 // 300 是「大模块一轮能写完」的经验上限，同时保留硬顶 1000 防止配置失误拖成一小时。
-const DEFAULT_REQUEST_LIMIT = 100  // 上游写作 agent 的默认单模块请求预算
+const DEFAULT_REQUEST_LIMIT = 300  // 单模块写作默认请求预算：默认 300 减少大模块撞 100 后 partial 循环，预算仍硬顶 1000
 // 429 限流接力：桥遇到 429 立即判本轮失败、不等冷却，任务收尾后自动重新提交同仓库的
 // 编译任务接力。连续 RATE_LIMIT_ALL_NODES_STREAK 个任务都 429 → 视为所有节点都在限流，
 // 先等冷却（retryAfter 或 60s）再重提；等待不放弃任务，冷却后继续接力。
@@ -101,7 +102,7 @@ export const Config = z.object({
   fallbackModel: z.string().default('').volatile().description('备选模型（可选）：主模型不可用时自动切换至该模型，本轮编译内持续使用它'),
   fallbackReasoningEffort: z.string().default('').volatile().description('备选模型思考程度（可选）：留空用备选模型自身默认档位'),
   effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
-  requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：上游写作 agent 用它做单次 run 的预算，写不完会续发补写提醒，每次提醒各自一份预算。默认 100（上游默认值）；调小能压住单模块成本，调大能减少大模块被预算中断的补写次数'),
+  requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：默认 300；写不完时先续发补写提醒，插件层对撞预算的叶子再自动扩容预算（×2/×4）补全，避免固定几个大叶子失败导致基线永远不推进'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
@@ -2029,6 +2030,7 @@ export function createJobService(config) {
       // 429 限流接力链：由哪个任务接力而来、链上第几次自动重提（0 = 原始任务）。
       relayOf: relayOf ?? null,
       relayCount: Number(relayCount) || 0,
+      configFingerprint: configFingerprintOf(liveConfig(config)),
       plan: null,
       batchRef: null,
       tasks: [],
@@ -2144,6 +2146,7 @@ export function createJobService(config) {
 
   const list = (opts) => { mergeFromDisk(); return jobs.map((j) => jobSummary(j, opts)) }
   const listActiveCwds = () => { mergeFromDisk(); return jobs.filter((j) => !JOB_TERMINAL.has(j.stage)).map((j) => String(j.cwd ?? '')) }
+  const listRaw = () => { mergeFromDisk(); return jobs.map((j) => ({ cwd: j.cwd, stage: j.stage, createdAt: j.createdAt, finishedAt: j.finishedAt, changeSet: j.changeSet ?? null, configFingerprint: j.configFingerprint ?? '' })) }
   const findSummary = (id) => { mergeFromDisk(); const j = jobs.find((x) => x.id === id); return j ? jobSummary(j) : null }
   const findActive = (cwd) => {
     mergeFromDisk()
@@ -2166,7 +2169,8 @@ export function createJobService(config) {
     timer = null
   }
 
-  return { submit, cancel, list, listActiveCwds, findSummary, findActive, start, stop, tick }
+  return { submit, cancel, list, listActiveCwds,
+    listRaw, findSummary, findActive, start, stop, tick }
 }
 
 
@@ -3789,6 +3793,21 @@ export function apply(ctx, config) {
   // 只在内存里：重启后重新扫一遍会重新登记，而用户点过确认的仓库已经有任务历史，
   // 不会再被登记——持久化反而会留下「确认过但任务被清理」的悬挂条目。
   let scanning = false
+  const autoScanNotified = new Map()
+  const readHeadCommitSync = (dir) => {
+    try {
+      const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8', timeout: 5000, windowsHide: true })
+      return r.status === 0 ? String(r.stdout || '').trim() : ''
+    } catch { return '' }
+  }
+  const noteAutoScanOnce = (cwd, reason) => {
+    const key = normPathKey(cwd)
+    const prev = autoScanNotified.get(key)
+    const now = Date.now()
+    if (prev && now - prev < 3600 * 1000) return
+    autoScanNotified.set(key, now)
+    console.info(`[codewiki] 自动更新暂停 ${cwd}：${reason}`)
+  }
   const autoScan = async () => {
     const c = liveConfig(config)
     if (!c.autoUpdate || scanning) return
@@ -3851,6 +3870,21 @@ export function apply(ctx, config) {
             }
             continue
           }        }
+        // 顽固 partial 防死循环：连续 N 轮 partial 且 HEAD/模型配置未变时暂停自动提交
+        const pauseInfo = evaluateAutoUpdatePause({
+          cwd,
+          jobs: typeof service.listRaw === 'function' ? service.listRaw() : jobList,
+          head: readHeadCommitSync(cwd),
+          configFp: configFingerprintOf(c),
+          maxStreak: DEFAULT_PARTIAL_PAUSE_STREAK,
+        })
+        if (pauseInfo.paused) {
+          schedState.lastScanSkipped++
+          schedState.autoPausedRepos = { ...(schedState.autoPausedRepos || {}), [normPathKey(cwd)]: { cwd, reason: pauseInfo.reason, streak: pauseInfo.streak, at: new Date().toISOString() } }
+          noteAutoScanOnce(cwd, pauseInfo.reason)
+          continue
+        }
+        if (schedState.autoPausedRepos) delete schedState.autoPausedRepos[normPathKey(cwd)]
         try {
           // confirmed：走到这里的仓库已经过一次确认——要么有编译历史（用户早就为它建过 wiki），
           // 要么它不在「没历史 + 没 wiki」的交集里。真正需要确认的那批在上面的分支里已被
