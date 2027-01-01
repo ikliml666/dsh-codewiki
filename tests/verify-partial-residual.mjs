@@ -128,3 +128,35 @@ test('assessBaseline allowLateChanges：编译期间 HEAD 前进与快照 commit
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('gateNativeOutput：baseline-uncommitted 在 allowLateChanges 下放行推进（blocking 不绕过 blockingStale）', async () => {
+  const { gateNativeOutput } = await import('../lib/engine/quality-gate.js')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-gate-base-dirty-'))
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim()
+  const docs = path.join(dir, 'docs')
+  try {
+    git('init', '-q')
+    fs.writeFileSync(path.join(dir, 'a.txt'), '1')
+    git('add', 'a.txt')
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'c1')
+    const head = git('rev-parse', 'HEAD')
+
+    fs.mkdirSync(docs, { recursive: true })
+    fs.writeFileSync(path.join(docs, 'overview.md'), '# 总览\n\n本模块提供完整功能说明，覆盖核心流程与边界条件。\n')
+    fs.writeFileSync(path.join(docs, 'module_tree.json'), JSON.stringify({}))
+    fs.writeFileSync(path.join(docs, 'metadata.json'), JSON.stringify({ generation_info: { commit_id: head } }))
+    const dirtyBase = { ok: true, source: 'worktree', commit: head, dirty: true, reason: '基线文件未提交' }
+
+    const strict = gateNativeOutput({ docsDir: docs, repoRoot: dir, baseline: dirtyBase, inputCommit: head, allowLateChanges: false })
+    assert.ok(strict.stale.some((s) => s.kind === 'baseline-uncommitted'))
+    assert.equal(strict.outcome, 'partial')
+    assert.equal(strict.baselineEligible, false)
+
+    const late = gateNativeOutput({ docsDir: docs, repoRoot: dir, baseline: dirtyBase, inputCommit: head, allowLateChanges: true })
+    assert.equal(late.stale.some((s) => s.kind === 'baseline-uncommitted'), true, 'stale 仍如实报告')
+    assert.equal(late.outcome, 'done', JSON.stringify(late.blocking ?? late.defects))
+    assert.equal(late.baselineEligible, true)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
