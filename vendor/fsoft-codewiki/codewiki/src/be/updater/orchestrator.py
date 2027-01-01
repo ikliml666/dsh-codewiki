@@ -59,6 +59,24 @@ from codewiki.src.utils import file_manager
 
 logger = logging.getLogger(__name__)
 
+def _graph_diff_from_dict(d: dict[str, Any]) -> GraphDiff:
+    """Rebuild a ``GraphDiff`` (including change records) from a serialized plan dict."""
+    from codewiki.src.be.updater.graph_diff import ChangeRecord
+
+    return GraphDiff(
+        added=set(d.get("added") or []),
+        deleted=set(d.get("deleted") or []),
+        interface=set(d.get("interface") or []),
+        body=set(d.get("body") or []),
+        edge=set(d.get("edge") or []),
+        renamed=dict(d.get("renamed") or {}),
+        records={
+            k: ChangeRecord(**v)
+            for k, v in (d.get("records") or {}).items()
+            if isinstance(v, dict)
+        },
+    )
+
 
 class IncrementalUpdater:
     """Runs one incremental step over an existing docs directory.
@@ -228,12 +246,14 @@ class IncrementalUpdater:
         new_graph: dict[str, Node],
         leaf_nodes: list[str],
         revision: dict[str, Any],
+        plan: dict[str, Any] | None = None,
+        skip_pages: set[str] | None = None,
     ) -> UpdateRecord:
         rec = self.record
         rec.revision = dict(revision)
         t0 = time.time()
         try:
-            return await self._run(old_graph_path, new_graph, leaf_nodes)
+            return await self._run(old_graph_path, new_graph, leaf_nodes, plan=plan, skip_pages=skip_pages)
         finally:
             rec.wall_seconds = round(time.time() - t0, 2)
             rec.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -243,8 +263,19 @@ class IncrementalUpdater:
                 logger.error("Could not save update record: %s", e)
 
     async def _run(
-        self, old_graph_path: str | None, new_graph: dict[str, Node], leaf_nodes: list[str]
+        self, old_graph_path: str | None, new_graph: dict[str, Node], leaf_nodes: list[str],
+        plan: dict[str, Any] | None = None, skip_pages: set[str] | None = None,
     ) -> UpdateRecord:
+        if plan is not None:
+            return await self._execute_plan(new_graph, leaf_nodes, plan, skip_pages=skip_pages)
+        planned = await self._plan(old_graph_path, new_graph, leaf_nodes)
+        if "early_outcome" in planned:
+            return planned["early_outcome"]
+        return await self._execute_plan(new_graph, leaf_nodes, planned["plan"], skip_pages=skip_pages)
+
+    async def _plan(
+        self, old_graph_path: str | None, new_graph: dict[str, Node], leaf_nodes: list[str]
+    ) -> dict[str, Any]:
         rec = self.record
         # ---- Step 0: load what the previous build left behind
         try:
@@ -255,7 +286,7 @@ class IncrementalUpdater:
             rec.outcome = OUTCOME_DETECTOR_FAILURE
             rec.errors.append(f"load previous state: {type(e).__name__}: {e}")
             logger.warning("Incremental update impossible (%s); falling back to a full build", e)
-            return rec
+            return {"early_outcome": rec}
 
         ref_index = load_reference_index(self.docs_dir)
         if ref_index is None:
@@ -272,7 +303,7 @@ class IncrementalUpdater:
         if diff.is_empty:
             rec.outcome = OUTCOME_NO_CHANGE
             logger.info("No component-level change detected; documentation is up to date")
-            return rec
+            return {"early_outcome": rec}
 
         # ---- Step 2: repair
         tracked_new = set(leaf_nodes) | (T.tracked_ids(old_tree) & set(new_graph))
@@ -380,7 +411,7 @@ class IncrementalUpdater:
                 ratios["r_tree"],
                 self.opts.tau_tree,
             )
-            return rec
+            return {"early_outcome": rec}
 
         # Persist the repaired tree so the normal pipeline and the agents see it.
         if not self.whole_repo:
@@ -399,8 +430,58 @@ class IncrementalUpdater:
             rec.detector_notes.append(
                 f"whole-repository mode: {len(active)} active units collapsed into one overview run"
             )
+        plan = {
+            "new_tree": new_tree,
+            "repair": rec.repair,
+            "reclustered_records": list(rec.reclustered),
+            "reports": {"/".join(p): r.to_dict() for p, r in reports.items()},
+            "active_keys": ["/".join(p) for p in order],
+            "reclustered": [list(p) for p in reclustered],
+            "removed_pages": sorted(removed_pages),
+            "deleted_nodes": [list(p) for p in self._deleted_nodes],
+            "diff": {
+                **diff.to_dict(),
+                "records": {k: v.to_dict() for k, v in diff.records.items()},
+            },
+            "whole_repo": self.whole_repo,
+            "leaf_nodes": list(leaf_nodes),
+        }
+        return {"plan": plan}
+
+    async def _execute_plan(
+        self, new_graph: dict[str, Node], leaf_nodes: list[str], plan: dict[str, Any],
+        skip_pages: set[str] | None = None,
+    ) -> UpdateRecord:
+        rec = self.record
+        if not rec.repair:
+            rec.repair = dict(plan.get("repair") or {})
+        if not rec.reclustered:
+            rec.reclustered = list(plan.get("reclustered_records") or [])
+        new_tree = plan["new_tree"]
+        leaf_nodes = plan.get("leaf_nodes") or leaf_nodes
+        removed_pages = set(plan.get("removed_pages", []))
+        self._deleted_nodes = [tuple(p) for p in plan.get("deleted_nodes", [])]
+        self.whole_repo = bool(plan.get("whole_repo", self.whole_repo))
+
+        diff = _graph_diff_from_dict(plan.get("diff") or {})
+        rec.diff = diff.to_dict()
+        reports = {}
+        for key, data in plan.get("reports", {}).items():
+            d = dict(data)
+            d.pop("page", None)
+            d["leaf_path"] = tuple(d["leaf_path"])
+            reports[tuple(key.split("/"))] = LeafReport(**d)
+        order = [tuple(k.split("/")) for k in plan.get("active_keys", [])]
+
+        if not self.whole_repo:
+            file_manager.save_json(new_tree, os.path.join(self.docs_dir, MODULE_TREE_FILENAME))
+
+        # ---- Step 5: sequential leaf agents
+        if self.whole_repo and len(order) > 1:
+            overview_path = (P.OVERVIEW_STEM,)
+            order = [overview_path if overview_path in reports else order[0]]
         dep = T.leaf_dependents(new_tree, new_graph)
-        inv = inverse(ref_index)
+        inv = inverse(load_reference_index(self.docs_dir) or {})
         rec.active = [
             {"leaf": "/".join(p), "page": reports[p].page, "mode": reports[p].mode, "order": i}
             for i, p in enumerate(order)
@@ -408,8 +489,12 @@ class IncrementalUpdater:
         runner = LeafAgentRunner(
             self.config, self.backend, self.docs_dir, new_graph, new_tree, diff, self.opts, rec
         )
+        skip = skip_pages or set()
         for path in order:
             report = reports[path]
+            if report.page in skip:
+                logger.info("Leaf %s skipped (already completed in checkpoint)", "/".join(path))
+                continue
             roles = self._write_roles(report, new_tree, dep, inv)
             info = T.node_at(new_tree, path) or {}
             component_ids = [c for c in T.components_of(info) if c in new_graph]

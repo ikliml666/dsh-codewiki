@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- 增量断点续跑解耦为「冻结计划 + 现场直跑」：上游 `IncrementalUpdater` 拆出 `_plan`（Step 0–4）与 `_execute_plan`（Step 5–6），首轮计划一次性冻结写入 `dsh_leaf_plan.json`，完成叶子进度以 JSONL 逐行追加（替代每次重写整个断点 JSON 的 O(N²) IO），基线页快照存至 `docsDir` 同级目录；续跑不再由 Node 按 `keepPages` 还原整个目录，也不重跑图 diff、`RoutingAgent` 或重聚类 LLM（消除续跑误报 `no_change`/`full_fallback` 或重复烧 token），只还原未完成的基线页、跳过已完成叶子后直接执行剩余计划；仅当源码图哈希未变且冻结计划存在时现场续跑，否则自动回退标准基线水合走干净首轮。轮内断点/计划文件在 `isStateDocPath` 中显式排除，不入库 git。
 - 移除已失效的「默认档并发上限」（`maxConcurrency`）设置项：原生引擎统一使用 `batchProvider`/`batchModel` 且模块串行执行，`maxConcurrency` 已不再传给任何请求限流器或引擎，保留在设置页只会误导；同步清理 schema、`liveConfig`、设置页表单与校验、中英文文案、`cordis.patch.yml` 与 README 示例。
 - 移除工具调用「死循环卡死」检测（原连续 6 次相同工具调用 / 连续 40 轮只读不写熔断）：单模块工具循环完全交回上游原生 `request_limit` 请求预算和 `except Exception` 逐模块容错处理，不再因读代码轮次多而提前判失败中断该页；`channel_breaker.py` 只保留通道级空产出熔断与桥侧熔断码、真 429 整轮停止。`generate_sub_module_documentations.py` 恢复与上游一致、不再魔改。
 - 渠道级拒绝（`access_rejected [U002]` / 4011）不再触发密集自动重提：这类错误上游常映射成 HTTP 429，桥现在通过 `isChannelRejectionFailure` 识别并透传 `rateLimitChannelRejection`，`index.js` 遇到后停止自动接力并写明换模型/手动续跑提示；普通 429 若上游给了明确冷却时间（`retryAfterMs > 15s` 或「最早可于 … 再试」）则直接等冷却再接力，不再无冷却空撞 3 次。
