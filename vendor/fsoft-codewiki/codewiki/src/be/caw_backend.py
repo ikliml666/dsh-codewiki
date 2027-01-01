@@ -517,7 +517,7 @@ class CawBackend(LLMBackend):
                 traj.total_tool_calls,
                 (usage or {}).get("cost_usd", 0.0),
             )
-            if not doc_written(working_dir, module_name, list(module_path), deps.module_tree):
+            if not doc_written(working_dir, module_name, list(module_path), deps.module_tree, config_layout(config)):
                 doc_file = module_doc_file(module_name, list(module_path), config_layout(config))
                 logger.error(
                     "Agent for %s finished without writing %s (turns=%d, tool_calls=%d). "
