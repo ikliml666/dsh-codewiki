@@ -113,6 +113,7 @@ export const Config = z.object({
   searchIndexWaitMs: z.number().default(5000).volatile().description('首次结构索引等待预算（毫秒）：默认 5000；超时后精确/正则回退原生 grep，结构查询明确报 INDEX_NOT_READY'),
   autoCommit: z.boolean().default(true).volatile().description('编译完成后由插件自己在主题分支上提交产物再合并回原分支（只 add .codewiki/ 与 CodeWiki.md，建议 docs(wiki) 前缀；不动其它改动）：会话模型因此无需等待编译完成、也无需提交；非 git 仓库或提交失败时降级为提醒会话模型提交'),
   excludePaths: z.string().default('').volatile().description('排除清单：这些目录（含子目录）不编译 CodeWiki。换行/分号/逗号分隔绝对路径'),
+  mainBranchOnly: z.boolean().default(true).volatile().description('仅编译主分支（默认开启）：只在主分支（origin/HEAD 指向的分支，或本地 main/master）编译 CodeWiki；其他分支与 detached HEAD 手动提交时报错提示，自动更新与 429 接力静默跳过。关闭后允许任意分支编译'),
   autoUpdate: z.boolean().default(false).volatile().description('自动更新：定时扫描已编译过的工作区，检测到变更自动提交增量编译（scope=auto）'),
   autoUpdateMin: z.number().default(30).volatile().description('自动更新扫描间隔（分钟），最小 5'),
   workspaceOnly: z.boolean().default(true).volatile().description('任务页只显示属于已添加 dsh 工作区（宿主工作区列表）的任务'),
@@ -237,6 +238,7 @@ export function liveConfig(config) {
     })(),
     articleLanguage: String(val(c.articleLanguage) ?? '').trim() || '中文',
     excludePaths: String(val(c.excludePaths) ?? ''),
+    mainBranchOnly: val(c.mainBranchOnly) !== false,
     autoUpdate: val(c.autoUpdate) === true,
     autoUpdateMin: Math.max(5, Number(val(c.autoUpdateMin)) || 30),
     autoCommit: val(c.autoCommit) !== false,
@@ -528,6 +530,52 @@ export function detectLinkedWorktree(cwd) {
   const norm = (p) => path.normalize(p).replace(/[\\/]+$/, '').toLowerCase()
   if (norm(gitDir) === norm(commonDir)) return null
   return { gitDir, commonDir }
+}
+
+// 「仅编译主分支」判定：主分支名优先取 origin/HEAD 指向的分支（支持 develop/trunk 等非标准主干），
+// 没有 origin/HEAD 时依次回退本地 main、master；两者都不存在的仓库退回当前分支名（不误伤自定义主干仓库）。
+// 非 git 目录不拦（allowed: true，交给后续 hasCompilableSources / git 逻辑给出原生报错）。
+const MAIN_BRANCH_CACHE_TTL_MS = 60000
+const mainBranchCache = new Map() // normKey → { res, at }
+
+export function mainBranchGate(cwd, { cached = false } = {}) {
+  if (!cwd) return { allowed: true }
+  if (cached) {
+    const key = normPathKey(cwd)
+    const hit = mainBranchCache.get(key)
+    if (hit && Date.now() - hit.at < MAIN_BRANCH_CACHE_TTL_MS) return hit.res
+  }
+  const runGit = (...args) => {
+    try {
+      const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 5000, windowsHide: true })
+      if (!r || r.status !== 0) return null
+      return String(r.stdout ?? '').trim()
+    } catch { return null }
+  }
+  const inside = runGit('rev-parse', '--is-inside-work-tree')
+  if (inside !== 'true') return { allowed: true }
+  const rawHead = runGit('symbolic-ref', '--short', '-q', 'HEAD')
+  const branch = rawHead || 'detached'
+  let mainBranch = null
+  const originHead = runGit('symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD')
+  if (originHead && originHead.startsWith('origin/')) mainBranch = originHead.slice('origin/'.length)
+  if (!mainBranch) {
+    for (const candidate of ['main', 'master']) {
+      if (runGit('show-ref', '--verify', '--quiet', `refs/heads/${candidate}`) !== null) {
+        mainBranch = candidate
+        break
+      }
+    }
+  }
+  if (!mainBranch) mainBranch = branch
+  const res = branch === mainBranch
+    ? { allowed: true, branch, mainBranch }
+    : {
+        allowed: false, branch, mainBranch,
+        reason: `当前分支为 ${branch}，仅编译主分支（${mainBranch}）：不在非主分支上编译 CodeWiki（分支合并回 ${mainBranch} 后再触发；如需在分支编译，请在设置中关闭「仅编译主分支」）：${cwd}`,
+      }
+  if (cached) mainBranchCache.set(normPathKey(cwd), { res, at: Date.now() })
+  return res
 }
 
 // worktree 判定的带缓存版本：/api/codewiki/jobs 是 2s 轮询端点，逐任务 spawnSync git
@@ -2032,6 +2080,13 @@ export function createJobService(config) {
       if (auto) return { skipped: 'worktree', reason: msg }
       throw new Error(msg)
     }
+    if (c0.mainBranchOnly) {
+      const mb = mainBranchGate(cwd)
+      if (!mb.allowed) {
+        if (auto) return { skipped: 'branch', reason: mb.reason }
+        throw new Error(mb.reason)
+      }
+    }
     // 空仓库闸门（1.2.1）：目录里扫不出任何可编译源文件（空壳、只剩 .codewiki 骨架、
     // 只剩 node_modules 的残留）就不提交——否则本地规划必然以「仓库没有可编译的源码文件」
     // 失败，而自动调度下一轮又把它扫回来，攒出一屏同样的失败任务。
@@ -2380,6 +2435,16 @@ export function generateToolDefinition(cfg, svc, helpers) {
         return {
           cwd, scope: ['auto', 'full', 'stale'].includes(args.scope) ? args.scope : 'auto',
           wikiPath: '', state: 'worktree', submitted: false, notes: [wtMsg], // wikiPath 空串：output schema 要求 string
+        }
+      }
+      if (liveConfig(cfg).mainBranchOnly) {
+        const mb = mainBranchGate(cwd)
+        if (!mb.allowed) {
+          if (!auto0) throw new Error(mb.reason)
+          return {
+            cwd, scope: ['auto', 'full', 'stale'].includes(args.scope) ? args.scope : 'auto',
+            wikiPath: '', state: 'branch', submitted: false, notes: [mb.reason],
+          }
         }
       }
       // 空壳目录闸门（1.2.1）：同样在跑 cw status 之前就拦——残留目录里的 .codewiki/_meta.yaml
@@ -3889,6 +3954,11 @@ export function apply(ctx, config) {
         }
         // worktree 目录静默跳过（1.2.0）：历史任务里可能留着 worktree 路径，不编译也不记错误
         if (isWorktreeCwd(cwd)) continue
+        // 仅编译主分支：非主分支仓库在跑 cw status 之前静默跳过（60s 缓存防 spawnSync 卡顿）
+        if (c.mainBranchOnly && !mainBranchGate(cwd, { cached: true }).allowed) {
+          schedState.lastScanSkipped++
+          continue
+        }
         // 空壳目录静默跳过（1.2.1）：扫不出源码的目录永远编译不出东西，submit 闸门虽也会拦，
         // 但在这里先跳掉更省事——不产生 job、不进 queueAhead 的「在等谁」名单。
         if (!hasCompilableSources(cwd)) continue
