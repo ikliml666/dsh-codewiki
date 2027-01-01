@@ -2099,10 +2099,19 @@ export function createJobService(config) {
     // 自动编译不在脏工作区上白跑：质量门与基线推进都以已提交 HEAD 为准，
     // 编译中途/收尾有未提交源码只会制造 uncommitted-input partial 或空转增量。
     // 手动编译（auto=false）仍允许用户显式触发；自动入口统一在这里拦。
-    if (auto && hasUncommittedSource(cwd)) {
-      const msg = '工作区存在未提交源码改动，已跳过自动编译以免白跑；脏工作区清理任务会在该仓库提交源码后自动恢复'
-      console.info(`[codewiki] 跳过脏工作区自动编译 ${cwd}：${msg}`)
-      return { skipped: 'dirty-source', reason: msg }
+    if (auto) {
+      try {
+        if (hasUncommittedSource(cwd)) {
+          const msg = '工作区存在未提交源码改动，已跳过自动编译以免白跑；脏工作区清理任务会在该仓库提交源码后自动恢复'
+          console.info(`[codewiki] 跳过脏工作区自动编译 ${cwd}：${msg}`)
+          return { skipped: 'dirty-source', reason: msg }
+        }
+      } catch (err) {
+        // git status 超时/失败时不抛给定时器或工具，按「状态未知不白跑」跳过本轮
+        const msg = `无法确认工作区是否干净（git status 失败），已跳过本轮自动编译：${String(err?.message ?? err).slice(0, 160)}`
+        schedState.lastError = `${new Date().toISOString()} ${cwd} ${msg}`
+        return { skipped: 'dirty-source-unknown', reason: msg }
+      }
     }
     // 空仓库闸门（1.2.1）：目录里扫不出任何可编译源文件（空壳、只剩 .codewiki 骨架、
     // 只剩 node_modules 的残留）就不提交——否则本地规划必然以「仓库没有可编译的源码文件」
@@ -4006,13 +4015,21 @@ export function apply(ctx, config) {
             continue
           }        }
         // 顽固 partial 防死循环：连续 N 轮 partial 且 HEAD/模型配置未变时暂停自动提交
+        let sourceDirty = false
+        try {
+          sourceDirty = hasUncommittedSource(cwd)
+        } catch (err) {
+          schedState.lastError = `${new Date().toISOString()} ${cwd} git status 失败：${String(err?.message ?? err).slice(0, 160)}`
+          schedState.lastScanSkipped++
+          continue
+        }
         const pauseInfo = evaluateAutoUpdatePause({
           cwd,
           jobs: typeof service.listRaw === 'function' ? service.listRaw() : jobList,
           curBaseCommit: String(readCompiledBaseline(path.join(cwd, '.codewiki')) || ''),
           configFp: configFingerprintOf(c),
           maxStreak: DEFAULT_PARTIAL_PAUSE_STREAK,
-          sourceDirty: hasUncommittedSource(cwd),
+          sourceDirty,
         })
         if (pauseInfo.paused) {
           schedState.lastScanSkipped++
@@ -4038,7 +4055,7 @@ export function apply(ctx, config) {
       }
     } finally { scanning = false; schedState.scanning = false }
   }
-  const scanTimer = setInterval(() => { void autoScan() }, Math.max(100, Number(process.env.DSH_CODEWIKI_AUTO_SCAN_MS) || 60000))
+  const scanTimer = setInterval(() => { void autoScan().catch((err) => { schedState.lastError = `${new Date().toISOString()} autoScan 异常：${String(err?.message ?? err).slice(0, 200)}` }) }, Math.max(100, Number(process.env.DSH_CODEWIKI_AUTO_SCAN_MS) || 60000))
   scanTimer.unref?.()
   if (typeof ctx.effect === 'function') ctx.effect(() => () => clearInterval(scanTimer))
 
