@@ -39,6 +39,8 @@ inputTokens 恒为 74,817；#159–#185 是 27 次三空响应分散在多个叶
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import sys
 import threading
 
@@ -94,6 +96,49 @@ class ChannelBreakerTripped(BaseException):
     """
 
 
+# 每次 LeafAgentRunner.run 的独立作用域键：增量路径上游不设 api_usage._CONTEXT，
+# 若按字符串名做键会让所有增量叶子共用 __default__ 连坐，或把同名页在后续补写阶段永久封死。
+_RUN_SCOPE: contextvars.ContextVar[object | None] = contextvars.ContextVar("dsh_leaf_run_scope", default=None)
+
+
+@contextlib.contextmanager
+def leaf_run_scope():
+    obj = object()
+    token = _RUN_SCOPE.set(obj)
+    try:
+        yield obj
+    finally:
+        _RUN_SCOPE.reset(token)
+
+
+def _current_target_label() -> str:
+    try:
+        from codewiki.src.be.api_usage import _CONTEXT as _API_CTX
+        ctx = _API_CTX.get()
+        if ctx is not None and getattr(ctx, "target", ""):
+            return str(ctx.target)
+    except Exception:
+        pass
+    return "当前叶子"
+
+
+def _current_scope():
+    scope = _RUN_SCOPE.get()
+    if scope is not None:
+        return scope
+    try:
+        from codewiki.src.be.api_usage import _CONTEXT as _API_CTX
+        ctx = _API_CTX.get()
+        if ctx is not None and getattr(ctx, "target", ""):
+            return ("target", str(ctx.target))
+    except Exception:
+        pass
+    # 非 LeafAgentRunner 且无 track_usage 上下文的单次调用：给当前 ContextVar 槽位绑定独立对象，
+    # 不跨独立协程共享默认字符串键。
+    token = _RUN_SCOPE.set(object())
+    return _RUN_SCOPE.get()
+
+
 class LeafLoopTripped(Exception):
     """单个叶子/模块工具循环卡死信号：只终止当前目标，不连坐其他健康叶子。
 
@@ -134,27 +179,21 @@ class ChannelBreaker:
         self.empty_total = 0
         # 每个 agent run 目标（leaf/page 名）最近一次工具调用签名与连续重复次数。
         self._tool_sigs = {}
-        # 已因工具循环卡死局部中止的目标：target -> 中止原因。不影响全局 tripped。
+        # 已因工具循环卡死局部中止的作用域 -> 中止原因（作用域为 object 或 ("target", name)，不影响全局 tripped）。
         self.stopped_targets = {}
         self.call_total = 0
         # cluster_modules 用 ThreadPoolExecutor 并发跑多批次 call_llm，计数与熔断检查-置位必须原子。
         self._lock = threading.Lock()
 
     def note_tools(self, response) -> None:
-        """检测同一 agent run 内连续重复同一组工具调用的死循环。
+        """检测同一叶子执行内连续重复同一组工具调用的死循环。
 
         真机 job-myb5edss-0：模型 630 次请求 100% 带工具调用、输出恒 ~35 token、
         输入卡在 2.4–3 万 token 反复重读，空产出熔断永远看不到空响应、无法拦截。
-        以 api_usage._CONTEXT 的当前 target（leaf/page 名）隔离并发叶子；同一 target
-        连续 6 次发出完全相同的工具调用（工具名+参数）即判死循环熔断。
+        同一作用域连续 6 次发出完全相同的工具调用（工具名+参数）即局部中止该叶子。
         """
         import json as _json
-        try:
-            from codewiki.src.be.api_usage import _CONTEXT as _API_CTX
-            ctx = _API_CTX.get()
-            target = ctx.target if ctx is not None and ctx.target else "__default__"
-        except Exception:
-            target = "__default__"
+        target = _current_scope()
         calls = []
         for part in getattr(response, "parts", ()):
             if getattr(part, "part_kind", None) in ("tool-call", "builtin-tool-call"):
@@ -194,15 +233,16 @@ class ChannelBreaker:
             cnt = cnt + 1 if last_sig == sig else 1
             ro_streak = 0 if has_write else ro_streak + 1
             self._tool_sigs[target] = (sig, cnt, ro_streak)
+            label = target[1] if isinstance(target, tuple) else _current_target_label()
             if cnt >= 6:
                 names = sorted({n for n, _ in calls})
                 trip_reason = (
-                    f"检测到重复工具调用死循环：{target} 连续 {cnt} 次发出完全相同的工具调用 {names}，"
+                    f"检测到重复工具调用死循环：{label} 连续 {cnt} 次发出完全相同的工具调用 {names}，"
                     f"仅中止该叶子，其余叶子继续"
                 )
             elif ro_streak >= 40:
                 trip_reason = (
-                    f"检测到只读不写空转：{target} 已连续 {ro_streak} 轮模型响应只调读取类工具、没有任何写文件动作，"
+                    f"检测到只读不写空转：{label} 已连续 {ro_streak} 轮模型响应只调读取类工具、没有任何写文件动作，"
                     f"仅中止该叶子，其余叶子继续"
                 )
             if trip_reason is not None:
@@ -282,17 +322,13 @@ def install(empty_streak_limit) -> ChannelBreaker:
             super().__init__(wrapped)
 
         async def request(self, messages, model_settings, model_request_parameters):
-            # 已被局部熔断的叶子目标：入口直接拦截，不再向上游发请求、不消耗预算。
-            try:
-                from codewiki.src.be.api_usage import _CONTEXT as _API_CTX
-                _ctx = _API_CTX.get()
-                _target = _ctx.target if _ctx is not None and _ctx.target else "__default__"
-            except Exception:
-                _target = "__default__"
+            # 当前叶子执行已判局部中止时（仅当调用方内部捕获后继续循环发请求才会走到这里），
+            # 入口直接拦截，不再向上游发请求；leaf_run_scope 退出后自动失效，不误伤后续同名页。
+            _scope = _current_scope()
             with breaker._lock:
-                _stopped_reason = breaker.stopped_targets.get(_target)
+                _stopped_reason = breaker.stopped_targets.get(_scope)
             if _stopped_reason is not None and not breaker.tripped:
-                raise LeafLoopTripped(f"{_target} 已因工具循环卡死中止，本轮不再重试该目标")
+                raise LeafLoopTripped(f"{_current_target_label()} 已因工具循环卡死中止，本次执行不再重试")
             # 熔断后在入口就停：这一次请求一个 token 都不发给上游。
             if breaker.tripped:
                 breaker.note(False)
@@ -399,4 +435,15 @@ def install(empty_streak_limit) -> ChannelBreaker:
         raise RuntimeError(
             "未找到 codewiki.src.be.llm_services.call_llm 的任何绑定；聚类直连熔断未生效，拒绝静默继续"
         )
+
+    from codewiki.src.be.updater.leaf_agent import LeafAgentRunner
+
+    orig_leaf_run = LeafAgentRunner.run
+    if not getattr(LeafAgentRunner, "_dsh_loop_scope_installed", False):
+        async def scoped_leaf_run(self, report, *args, **kwargs):
+            with leaf_run_scope():
+                return await orig_leaf_run(self, report, *args, **kwargs)
+
+        LeafAgentRunner.run = scoped_leaf_run
+        LeafAgentRunner._dsh_loop_scope_installed = True
     return breaker
