@@ -90,4 +90,32 @@ test('auditExistingArticles / healExistingArticles / isArticleProductPath 忽略
   }
 })
 
+test('repairArticle: 前言 + 含块标量(# 缩进行)的合法 frontmatter 正常剥前言，不误删页', () => {
+  const src = [
+    '以下是基于当前源码重写的文章。',
+    '',
+    '---',
+    'title: 引擎核心',
+    'type: module',
+    'description: |',
+    '  # 核心说明',
+    '  这是多行描述。',
+    'source_files:',
+    ...Array.from({ length: 90 }, (_, i) => `  - src/file_${i}.js`),
+    'tags: []',
+    '---',
+    '',
+    '# 引擎核心',
+    '',
+    '正文内容，绝不应当被当成泄漏丢弃。',
+  ].join('\n')
+  const out = repairArticle(src, 'modules/engine.md')
+  assert.equal(out.action, 'repair')
+  const fm = parseFrontmatter(out.text)
+  assert.ok(fm.closed && fm.fields)
+  assert.equal(fm.fields.title, '引擎核心')
+  assert.equal(out.text.includes('以下是基于'), false)
+  assert.equal(out.text.includes('正文内容，绝不应当被当成泄漏丢弃。'), true)
+})
+
 console.log(`\n${passed} tests passed`)
