@@ -94,57 +94,6 @@ class ChannelBreakerTripped(BaseException):
     """
 
 
-def _api_usage_ctx():
-    try:
-        from codewiki.src.be.api_usage import _CONTEXT as _API_CTX
-        return _API_CTX.get()
-    except Exception:
-        return None
-
-
-def _current_target_label() -> str:
-    ctx = _api_usage_ctx()
-    if ctx is not None and getattr(ctx, "target", ""):
-        return str(ctx.target)
-    return "当前叶子"
-
-
-def _current_scope(breaker):
-    """局部熔断作用域键：绑定上游本次执行的 UsageContext 实例身份。
-
-    上游 ``track_usage`` / ``usage_target`` 每次进入都新建 UsageContext、退出 ``_CONTEXT.reset``：
-    1. 同名页在 Step 6.1 补写、下一轮重跑时是新实例，不会被上一轮 ``stopped_targets`` 残留封死；
-    2. 子模块 agent 的 ``usage_target(sub_name)`` 用 ``replace`` 生成独立实例，子 agent 卡死只停子 agent，
-       不连坐父 agent 剩余请求或循环里后续兄弟子模块。
-    无 ``track_usage`` 上下文（非 agent 裸请求）退到当前 asyncio.Task，不跨任务串用。
-    """
-    ctx = _api_usage_ctx()
-    if ctx is not None:
-        key = ("usage", id(ctx))
-        with breaker._lock:
-            breaker._scope_refs[key] = ctx
-        return key
-    import asyncio
-    try:
-        task = asyncio.current_task()
-    except RuntimeError:
-        task = None
-    if task is not None:
-        key = ("task", id(task))
-        with breaker._lock:
-            breaker._scope_refs[key] = task
-        return key
-    return ("none", id(breaker))
-
-
-class LeafLoopTripped(Exception):
-    """单个叶子/模块工具循环卡死信号：只终止当前目标，不连坐其他健康叶子。
-
-    普通 ``Exception`` 子类：上游全量（``documentation_generator.py`` 单模块失败不中止整轮）、
-    增量叶子循环与补写循环的 ``except Exception`` 会接住它、记录该页失败并继续后续叶子。
-    """
-
-
 def _produced(response) -> bool:
     """这一轮模型是否真的产出了东西（正文或工具调用）。
 
@@ -175,80 +124,9 @@ class ChannelBreaker:
         self.max_streak = 0
         self.tripped = False
         self.empty_total = 0
-        # 每个 agent run 目标（leaf/page 名）最近一次工具调用签名与连续重复次数。
-        self._tool_sigs = {}
-        # 已因工具循环卡死局部中止的作用域 -> 中止原因（不影响全局 tripped）。
-        self.stopped_targets = {}
-        # 强引用持有键对应的 UsageContext/Task，保证 id(key) 在 breaker 生命周期内不被 GC 复用。
-        self._scope_refs = {}
         self.call_total = 0
         # cluster_modules 用 ThreadPoolExecutor 并发跑多批次 call_llm，计数与熔断检查-置位必须原子。
         self._lock = threading.Lock()
-
-    def note_tools(self, response) -> None:
-        """检测同一叶子执行内连续重复同一组工具调用的死循环。
-
-        真机 job-myb5edss-0：模型 630 次请求 100% 带工具调用、输出恒 ~35 token、
-        输入卡在 2.4–3 万 token 反复重读，空产出熔断永远看不到空响应、无法拦截。
-        同一作用域连续 6 次发出完全相同的工具调用（工具名+参数）即局部中止该叶子。
-        """
-        import json as _json
-        target = _current_scope(self)
-        calls = []
-        for part in getattr(response, "parts", ()):
-            if getattr(part, "part_kind", None) in ("tool-call", "builtin-tool-call"):
-                args = getattr(part, "args", None)
-                if not isinstance(args, str):
-                    try:
-                        args = _json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
-                    except Exception:
-                        args = str(args)
-                calls.append((str(getattr(part, "tool_name", "")), args or ""))
-        if not calls:
-            # 纯文本回复（收尾）不属于工具重读循环，清掉该 target 的重复计数
-            with self._lock:
-                self._tool_sigs.pop(target, None)
-            return
-        import json as _json2
-        sig = tuple(sorted(calls))
-        # 写入动作：str_replace_editor 的 create/str_replace/insert/undo_edit（view 不算写入）；
-        # generate_sub_module_documentation 会把子模块写入委派给子 agent，同样属于写推进。
-        def _is_write_call(name: str, args_str: str) -> bool:
-            if name == "generate_sub_module_documentation":
-                return True
-            if name != "str_replace_editor":
-                return False
-            try:
-                cmd = (_json2.loads(args_str) or {}).get("command")
-            except Exception:
-                return False
-            return cmd in ("create", "str_replace", "insert", "undo_edit")
-
-        has_write = any(_is_write_call(n, a) for n, a in calls)
-        trip_reason = None
-        with self._lock:
-            if self.tripped or target in self.stopped_targets:
-                return
-            last_sig, cnt, ro_streak = self._tool_sigs.get(target, (None, 0, 0))
-            cnt = cnt + 1 if last_sig == sig else 1
-            ro_streak = 0 if has_write else ro_streak + 1
-            self._tool_sigs[target] = (sig, cnt, ro_streak)
-            label = _current_target_label()
-            if cnt >= 6:
-                names = sorted({n for n, _ in calls})
-                trip_reason = (
-                    f"检测到重复工具调用死循环：{label} 连续 {cnt} 次发出完全相同的工具调用 {names}，"
-                    f"仅中止该叶子，其余叶子继续"
-                )
-            elif ro_streak >= 40:
-                trip_reason = (
-                    f"检测到只读不写空转：{label} 已连续 {ro_streak} 轮模型响应只调读取类工具、没有任何写文件动作，"
-                    f"仅中止该叶子，其余叶子继续"
-                )
-            if trip_reason is not None:
-                self.stopped_targets[target] = trip_reason
-        if trip_reason is not None:
-            raise LeafLoopTripped(trip_reason)
 
     def trip(self, reason: str):
         """置熔断位并抛 :class:`ChannelBreakerTripped`。桥侧先熔断时也走这里。"""
@@ -322,13 +200,6 @@ def install(empty_streak_limit) -> ChannelBreaker:
             super().__init__(wrapped)
 
         async def request(self, messages, model_settings, model_request_parameters):
-            # 当前执行作用域已判局部中止时（调用方内部捕获后继续循环发请求才会走到这里），
-            # 在请求入口直接拦截不再发上游；track_usage 退出后新实例不继承该键。
-            _scope = _current_scope(breaker)
-            with breaker._lock:
-                _stopped_reason = breaker.stopped_targets.get(_scope)
-            if _stopped_reason is not None and not breaker.tripped:
-                raise LeafLoopTripped(f"{_current_target_label()} 已因工具循环卡死中止，本次执行不再重试")
             # 熔断后在入口就停：这一次请求一个 token 都不发给上游。
             if breaker.tripped:
                 breaker.note(False)
@@ -344,7 +215,6 @@ def install(empty_streak_limit) -> ChannelBreaker:
                     breaker.trip(f"模型通道限流（HTTP {getattr(exc, 'status_code', '?')}），本轮不再重试：{exc.message}")
                 raise
             breaker.note(_produced(response))
-            breaker.note_tools(response)
             return response
 
     def factory(config):
