@@ -1440,7 +1440,7 @@ export function createJobService(config) {
     if (action === 'wait') {
       const waitMs = rateLimitRetryWaitMs(res?.rateLimitRetryAfterMs, res?.rateLimitMessage)
       rateLimitRelay.pending.push({ at: Date.now() + waitMs, params, fromJobId: job.id })
-      note(job, `连续 ${depth + 1} 个任务 429（所有节点都被判定限流）：等待 ${Math.round(waitMs / 1000)}s 后自动重新提交接力`)
+      note(job, `遇 429 限流（含明确冷却时间）：等待 ${Math.round(waitMs / 1000)}s 后自动重新提交接力（此前连续 ${depth + 1} 次）`)
       touch(job)
       return
     }

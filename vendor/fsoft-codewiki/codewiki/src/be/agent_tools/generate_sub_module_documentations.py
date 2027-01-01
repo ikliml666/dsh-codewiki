@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 async def generate_sub_module_documentation(
     ctx: RunContext[CodeWikiDeps], sub_module_specs: dict[str, list[str]]
 ) -> str:
+    from channel_breaker import LeafLoopTripped
     """Delegate documentation generation of sub-modules to sub-agents. Each sub-module will be documented separately.
 
     Args:
@@ -182,6 +183,11 @@ async def generate_sub_module_documentation(
                     layout=layout,
                     usage_limits=UsageLimits(request_limit=ctx.deps.config.request_limit),
                 )
+        except LeafLoopTripped as e:
+            # 子 agent 工具循环卡死只停该子模块，继续写其余兄弟子模块；不冒泡进父 agent 的
+            # 工具调用栈，避免一个卡死子模块把父模块自身的写作一并中断。全局空产出/429 熔断
+            # 抛 ChannelBreakerTripped(BaseException)，不在此捕获、照常中止整轮。
+            logger.error("Sub-module %s aborted by local loop breaker: %s", sub_module_name, e)
         finally:
             deps.path_to_current_module.pop()
             deps.current_depth -= 1
