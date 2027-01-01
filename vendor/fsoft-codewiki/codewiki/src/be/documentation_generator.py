@@ -438,9 +438,16 @@ class DocumentationGenerator:
         # path below resolves to overview.md, so a blanket "overview exists →
         # skip" check is not needed here and would mask missing parent docs
         # on resume)
-        existing_docs_path = (
-            resolve_module_doc_path(working_dir, module_name, module_tree) if module_path else None
-        )
+        # force=True（增量父总览刷新）必须按完整 module_path 与布局解析落盘路径，
+        # 不能按裸名 resolve_module_doc_path 命中另一分支同名模块或根目录同名文件。
+        if module_path:
+            existing_docs_path = (
+                os.path.join(working_dir, module_doc_relpath(module_path, config_layout(self.config)))
+                if force
+                else resolve_module_doc_path(working_dir, module_name, module_tree)
+            )
+        else:
+            existing_docs_path = None
         if not force and existing_docs_path is not None and reusable_overview(existing_docs_path):
             logger.info(f"✓ Parent docs already exists at {existing_docs_path}")
             return module_tree

@@ -50,10 +50,9 @@ def _history_capabilities() -> list[Any]:
     """Load dsh-codewiki's context-budget capability (optional outside plugin)."""
     try:
         from context_budget import history_capabilities
-
-        return history_capabilities()
-    except Exception:  # noqa: BLE001
+    except ImportError:
         return []
+    return history_capabilities()
 
 
 def _run_usage(result: Any) -> dict[str, Any] | None:

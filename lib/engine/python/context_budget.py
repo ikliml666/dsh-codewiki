@@ -81,13 +81,25 @@ def _shrink_arg_dict(tool_name: str, data: dict[str, Any]) -> tuple[dict[str, An
     saved = 0
     lowered = tool_name.lower()
     if "str_replace" in lowered or "edit" in lowered or "write" in lowered:
-        for key in ("file_text", "new_str", "old_str", "content"):
+        # 只省略已落盘的新正文（大头）；保留 old_str / path / command 作为定位锚点，
+        # 避免模型因丢失 old_str 上下文而反复重读整页。
+        for key in ("file_text", "new_str", "content"):
             val = out.get(key)
             if isinstance(val, str) and len(val) > 1500:
                 head = val[:400]
-                out[key] = f"{head}\n…（已落盘的 {key} 共 {len(val)} 字符，历史省略；如仍需修改请先用 view 按行段读取当前文件）"
+                out[key] = f"{head}\n…（已落盘的 {key} 共 {len(val)} 字符，历史省略；后续修改请基于下方保留的 old_str 或按行段小范围读取）"
                 saved += len(val) - len(out[key])
     return out, saved
+
+
+def _shrink_view_return(tool_name: str, text: str) -> str:
+    """view / read_code_components 返回瘦身时保留行段/长度线索，降低重读概率。"""
+    lines = text.count("\n") + 1
+    return (
+        f"[早期读取已折叠：{tool_name or 'tool'}，共 {lines} 行 / {len(text)} 字符。开头预览：]\n"
+        f"{text[:800]}\n"
+        f"…（中间已省略；确需具体行段请用带 offset/view_range 的小范围读取，不要整篇重拉）"
+    )
 
 
 def _replace_in_part(part: Any, **changes: Any) -> Any:
@@ -137,10 +149,11 @@ def trim_history(
                 content = getattr(p, "content", None)
                 text = _text_of(content)
                 if len(text) > max_return_chars:
-                    head = text[:600]
+                    tname = str(getattr(p, "tool_name", "") or "")
                     summary = (
-                        f"{head}\n…（旧工具返回已省略，共 {len(text)} 字符；"
-                        "如需文件或组件细节请按行段 / 组件 ID 重新读取，不要整篇重复拉取）"
+                        _shrink_view_return(tname, text)
+                        if ("view" in tname.lower() or "read" in tname.lower())
+                        else f"{text[:600]}\n…（旧工具返回已省略，共 {len(text)} 字符；如需细节请小范围读取）"
                     )
                     new_parts.append(_replace_in_part(p, content=summary))
                     changed = True
@@ -215,8 +228,7 @@ def trim_history(
 def history_capabilities() -> list[Any]:
     try:
         from pydantic_ai.capabilities import ProcessHistory
-
-        return [ProcessHistory(trim_history)]
-    except Exception as exc:  # noqa: BLE001
+    except ImportError as exc:
         logger.warning("ProcessHistory unavailable (%s); context trimming disabled", exc)
         return []
+    return [ProcessHistory(trim_history)]

@@ -108,6 +108,7 @@ class IncrementalUpdater:
         self.repo_name = os.path.basename(os.path.normpath(config.repo_path))
         self.whole_repo = False
         self._deleted_nodes: list[tuple[str, ...]] = []
+        self._old_tree: dict[str, Any] = {}
         self.record = UpdateRecord(options=opts.to_dict())
 
     # ------------------------------------------------------------------ steps
@@ -259,18 +260,15 @@ class IncrementalUpdater:
         dep: dict[tuple[str, ...], set[tuple[str, ...]]],
         inv: dict[str, set[str]],
     ) -> dict[str, list[str]]:
+        # Leaf sessions write only their own page. Cross-page contracts (signature
+        # moves, dependents, renamed/deleted references) are already propagated to
+        # referencing leaves via LeafReport.up / refch (change_report.py) and via
+        # StaleScanner's interface-changed pass; parent overviews are refreshed once
+        # per round by _refresh_changed_overviews.
         stem = report.page
         roles: dict[str, list[str]] = {}
         if report.mode != MODE_DELETE:
             roles[stem] = ["leaf"]
-        for anc in T.ancestors(report.leaf_path):
-            roles.setdefault(anc[-1], []).append("ancestor")
-        if stem != P.OVERVIEW_STEM:
-            roles.setdefault(P.OVERVIEW_STEM, []).append("ancestor")
-        for d in sorted(dep.get(report.leaf_path, ())):
-            roles.setdefault(d[-1], []).append("dependent")
-        for page in sorted(inv.get(stem, ())):
-            roles.setdefault(page, []).append("referrer")
         existing = set(P.list_pages(self.docs_dir))
         doomed = {p[-1] for p in self._deleted_nodes} - {stem}
         return {
@@ -346,6 +344,7 @@ class IncrementalUpdater:
             return {"early_outcome": rec}
 
         # ---- Step 2: repair
+        self._old_tree = old_tree
         tracked_new = set(leaf_nodes) | (T.tracked_ids(old_tree) & set(new_graph))
         router = (
             RoutingAgent(self.backend, self.docs_dir, rec, self.config.cluster_model or None)
@@ -651,13 +650,27 @@ class IncrementalUpdater:
         for p, info in T.iter_nodes(new_tree):
             if isinstance(p, tuple) and p:
                 stem_to_paths.setdefault(p[-1], []).append(p)
+        old_stem_to_paths: dict[str, list[tuple[str, ...]]] = {}
+        for p, info in T.iter_nodes(getattr(self, "_old_tree", {}) or {}):
+            if isinstance(p, tuple) and p:
+                old_stem_to_paths.setdefault(p[-1], []).append(p)
         ancestors: dict[tuple[str, ...], tuple[str, ...]] = {}
         touched = set(self.record.pages_written) | set(removed_all)
         for stem in sorted(touched):
-            for path in stem_to_paths.get(stem, []):
+            paths = stem_to_paths.get(stem) or old_stem_to_paths.get(stem) or []
+            for path in paths:
                 for k in range(1, len(path)):
                     anc = path[:k]
-                    ancestors[anc] = anc
+                    # 只保留在 new_tree 中仍存在的祖先节点，避免向已删除目录写孤儿总览
+                    if T.node_at(new_tree, anc) is not None:
+                        ancestors[anc] = anc
+        # Deleted leaves/parents no longer exist in new_tree; refresh their surviving
+        # ancestors via exact old-tree module paths (deleted_nodes stores full prefixes).
+        for deleted_path in self.record.repair.get("deleted_nodes", []) if getattr(self.record, "repair", None) else []:
+            dp = tuple(deleted_path)
+            for k in range(1, len(dp)):
+                if T.node_at(new_tree, dp[:k]) is not None:
+                    ancestors[dp[:k]] = dp[:k]
         ordered = sorted(ancestors, key=lambda p: (-len(p), p))
         started = time.time()
         refreshed = 0

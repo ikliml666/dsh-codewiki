@@ -110,8 +110,6 @@ class LeafAgentRunner:
         self.record.add_verdict(
             PageVerdict(leaf_name, "rewrite" if existed else "create", why, leaf_name, written)
         )
-        if written:
-            self.record.pages_written.append(leaf_name)
 
     async def _run_editing_agent(
         self,

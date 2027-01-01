@@ -973,9 +973,9 @@ def action_generate(request_id, payload, is_update=False):
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     config = dict(cfg)
     config["update"] = bool(is_update)
-    # 单次输出上限：32768 纵容模型在单次回复里整篇吐出 2.5 万 token 的重写内容（既慢又拉长 TTFT）。
-    # 16384 对聚类 JSON 与单篇文档充足，但迫使超大重写拆成多轮局部 str_replace。
-    config["max_tokens"] = 16384
+    # 单次输出上限保持 32768：聚类 JSON 与仓库总览需要足够输出预算，不能为压叶子输出而截断它们；
+    # 叶子输出量通过 prompts 约束「只写本叶页 + 小步局部替换」来控制。
+    config["max_tokens"] = 32768
     config["max_token_per_module"] = 36369
     config["max_token_per_leaf_module"] = 16000
     # Top-level modules fewer than ~11 rarely benefit from a separate serial LLM

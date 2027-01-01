@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib" / "engine" / "python"))
+sys.path.insert(0, str(ROOT / "vendor" / "fsoft-codewiki"))
 
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 
@@ -63,6 +64,8 @@ class TrimHistoryTests(unittest.TestCase):
         call1 = trimmed[1].parts[0]
         self.assertIsInstance(call1.args, dict)
         self.assertLess(len(call1.args["new_str"]), 1000)
+        # old_str 作为定位锚点保留，避免模型反复重读整页
+        self.assertEqual(call1.args["old_str"], "o" * 20000)
         self.assertEqual(call1.args["path"], "a.md")
         self.assertLess(len(trimmed[2].parts[0].content), 1000)
         self.assertLess(len(trimmed[4].parts[0].content), 1000)
@@ -117,13 +120,18 @@ class TrimHistoryTests(unittest.TestCase):
 
 
 class VendorOrchestratorChangesTests(unittest.TestCase):
-    def test_write_roles_only_leaf_and_recluster_keeps_children_on_empty(self):
+    def test_write_roles_only_leaf(self):
+        import tempfile
         from codewiki.src.be.updater.orchestrator import IncrementalUpdater
 
-        src = Path(sys.modules[IncrementalUpdater.__module__].__file__).read_text(encoding="utf-8")
-        self.assertIn("for p in (stem,)", src)
-        self.assertIn("if not sub:\n                continue", src)
-        self.assertIn("await self._refresh_changed_overviews(new_tree, new_graph, removed_all)", src)
+        up = IncrementalUpdater.__new__(IncrementalUpdater)
+        up.docs_dir = tempfile.mkdtemp()
+        up._deleted_nodes = []
+        Path(up.docs_dir, "leaf_a.md").write_text("hi", encoding="utf-8")
+        Path(up.docs_dir, "parent_x.md").write_text("hi", encoding="utf-8")
+        report = SimpleNamespace(page="leaf_a", mode="edit", leaf_path=("parent_x", "leaf_a"))
+        roles = up._write_roles(report, {}, {}, {})
+        self.assertEqual(roles, {"leaf_a": ["leaf"]})
 
     def test_refresh_overviews_only_touches_ancestor_chains(self):
         import tempfile
@@ -136,6 +144,7 @@ class VendorOrchestratorChangesTests(unittest.TestCase):
         up.record = SimpleNamespace(
             pages_written=["child_a"],
             detector_notes=[],
+            repair={},
             add_call=lambda cost: None,
         )
         new_tree = {
@@ -156,6 +165,40 @@ class VendorOrchestratorChangesTests(unittest.TestCase):
         paths = [c.args[0] for c in calls]
         self.assertEqual(paths, [["parent_x"], []], f"unexpected refreshed overview paths: {paths}")
         self.assertTrue(all(c.kwargs.get("force") is True for c in calls))
+
+    def test_deleted_leaf_ancestors_refreshed_and_stale_scan_covers_interface(self):
+        import tempfile
+        from unittest.mock import AsyncMock
+        from codewiki.src.be.updater.orchestrator import IncrementalUpdater
+        from codewiki.src.be.updater.stale_scan import find_stale_items
+
+        up = IncrementalUpdater.__new__(IncrementalUpdater)
+        up.docs_dir = tempfile.gettempdir()
+        up.doc_generator = SimpleNamespace(generate_parent_module_docs=AsyncMock())
+        up.record = SimpleNamespace(
+            pages_written=[],
+            detector_notes=[],
+            repair={"deleted_nodes": [["gone_top", "gone_leaf"]]},
+            add_call=lambda cost: None,
+        )
+        surviving_tree = {
+            "gone_top": {"children": {"other_leaf": {"components": [], "children": {}}}, "components": []}
+        }
+        asyncio.run(up._refresh_changed_overviews(surviving_tree, {}, {"gone_leaf"}))
+        paths = [c.args[0] for c in up.doc_generator.generate_parent_module_docs.await_args_list]
+        self.assertIn(["gone_top"], paths, f"deleted leaf's surviving parent must be refreshed: {paths}")
+        self.assertIn([], paths)
+
+        diff = SimpleNamespace(
+            interface={"pkg.mod::update_all_packages"},
+            deleted=set(),
+            renamed={},
+        )
+        node = SimpleNamespace(name="update_all_packages")
+        items = find_stale_items(
+            "调用 `update_all_packages` 处理请求", diff, {"pkg.mod::update_all_packages": node}, set(), set(), {}
+        )
+        self.assertTrue(any(it["kind"] == "interface_changed" for it in items), items)
 
 
 if __name__ == "__main__":
