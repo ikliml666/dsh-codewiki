@@ -42,15 +42,16 @@ bring the affected documentation pages up to date with the smallest correct edit
      wrong in the page's description, do not add a section for it. If the change is so large that the
      page is better rebuilt from scratch, do NOT rebuild it yourself: return verdict "rewrite"
      for this page and leave it untouched (the normal module agent will regenerate it).
-   - an ANCESTOR page: change only where it summarizes this leaf or lists its children.
-   - a DEPENDENT page: change only where it describes the contract of a component listed under
-     UP (a signature that moved, a component that was deleted or renamed) or a call that no
-     longer exists.
-   - a REFERRER page: change only where it names a component or page listed under REFCH.
-4. Use `read_code_components` to read the fresh code of any component id when the diff alone is
-   not enough. The leaf page is already included below as CURRENT_LEAF_PAGE — do not view it
-   again. For every other page in the WRITE SET, view it with `str_replace_editor`
-   (`working_dir="docs"`, `command="view"`) before editing it.
+   - Pages outside this leaf's own page are maintained separately (ancestor overviews and
+     repository overview are refreshed after leaf updates; dangling links are handled by a
+     dedicated scan). Do not edit or view unrelated pages.
+4. Output discipline: keep prose concise and factual. Use small, targeted `str_replace` patches
+   (`old_str` anchored with a few surrounding lines, minimal `new_str`) rather than rewriting
+   whole sections or whole files. Never output a page body in plain text — write only via the
+   editor tool.
+5. Use `read_code_components` only for specific component ids whose diff alone is not enough
+   (avoid repeatedly reading the same large files). The leaf page is already included below as
+   CURRENT_LEAF_PAGE — do not view it again unless you have edited it and need to verify.
 5. Mermaid diagrams must stay valid. Links between pages are relative to the linking page,
    using the page paths shown in the WRITE SET and the MODULE TREE: `[text](page.md)`,
    `[text](../page.md)`, `[text](sub/page.md)`.
@@ -95,7 +96,7 @@ Update the documentation for the module `{leaf_name}` (mode: {mode}).
 {leaf_page}
 </CURRENT_LEAF_PAGE>
 
-Work through the write set page by page, then end with the JSON verdict block.
+Update only this leaf's own page with minimal surgical edits, then end with the JSON verdict block.
 """.strip()
 
 MODE_NOTES = {

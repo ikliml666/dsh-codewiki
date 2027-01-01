@@ -413,11 +413,14 @@ class DocumentationGenerator:
         module_path: list[str],
         working_dir: str,
         components: dict[str, Any] | None = None,
+        *,
+        force: bool = False,
     ) -> dict[str, Any]:
         """Generate documentation for a parent module based on its children's documentation.
 
         For the repository overview (``module_path == []``) pass ``components``
         so the artifact index can be appended to the prompt.
+        ``force=True`` refreshes an existing overview instead of skipping it.
         """
         module_name = (
             module_path[-1]
@@ -438,13 +441,13 @@ class DocumentationGenerator:
         existing_docs_path = (
             resolve_module_doc_path(working_dir, module_name, module_tree) if module_path else None
         )
-        if existing_docs_path is not None and reusable_overview(existing_docs_path):
+        if not force and existing_docs_path is not None and reusable_overview(existing_docs_path):
             logger.info(f"✓ Parent docs already exists at {existing_docs_path}")
             return module_tree
         parent_docs_path = existing_docs_path or os.path.join(
             working_dir, module_doc_relpath(module_path, config_layout(self.config))
         )
-        if existing_docs_path is None and reusable_overview(parent_docs_path):
+        if not force and existing_docs_path is None and reusable_overview(parent_docs_path):
             logger.info(f"✓ Parent docs already exists at {parent_docs_path}")
             return module_tree
 

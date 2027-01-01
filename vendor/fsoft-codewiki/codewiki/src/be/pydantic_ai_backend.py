@@ -46,6 +46,16 @@ from codewiki.src.utils import file_manager
 logger = logging.getLogger(__name__)
 
 
+def _history_capabilities() -> list[Any]:
+    """Load dsh-codewiki's context-budget capability (optional outside plugin)."""
+    try:
+        from context_budget import history_capabilities
+
+        return history_capabilities()
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _run_usage(result: Any) -> dict[str, Any] | None:
     """Token usage of a pydantic-ai run; ``usage`` is a property in pydantic-ai
     2.x and a method in earlier releases."""
@@ -104,6 +114,7 @@ class PydanticAIBackend(LLMBackend):
             tools=[read_code_components_tool, str_replace_editor_tool],
             system_prompt=system_prompt,
             retries=self._config.agent_retries,
+            capabilities=_history_capabilities(),
         )
         started = time.time()
         with track_usage(
@@ -166,6 +177,7 @@ class PydanticAIBackend(LLMBackend):
                     module_name, self._custom_instructions, module_path, config_layout(config)
                 ),
                 retries=config.agent_retries,
+                capabilities=_history_capabilities(),
             )
         else:
             agent = Agent(
@@ -177,6 +189,7 @@ class PydanticAIBackend(LLMBackend):
                     module_name, self._custom_instructions, module_path, config_layout(config)
                 ),
                 retries=config.agent_retries,
+                capabilities=_history_capabilities(),
             )
 
         deps = CodeWikiDeps(

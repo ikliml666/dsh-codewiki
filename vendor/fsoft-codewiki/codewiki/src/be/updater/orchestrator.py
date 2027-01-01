@@ -212,8 +212,16 @@ class IncrementalUpdater:
                 if sub:
                     info["children"] = sub
                 else:
-                    info["children"] = {}
-                    info["components"] = comps
+                    # Subtree clustering could not split into two viable children.
+                    # Keep existing child ownership intact instead of flattening
+                    # the subtree into one oversized leaf and deleting its pages.
+                    merged_parent = list(T.components_of(info) or [])
+                    seen_parent = set(merged_parent)
+                    for cid in comps:
+                        if cid not in seen_parent:
+                            seen_parent.add(cid)
+                            merged_parent.append(cid)
+                    info["components"] = merged_parent
             self.record.add_call(
                 CallCost(
                     "recluster",
@@ -226,6 +234,8 @@ class IncrementalUpdater:
             if err:
                 continue
             done.add(parent)
+            if not sub:
+                continue
             for p in old_units:
                 stem = p[-1]
                 if P.remove_page(self.docs_dir, stem):
@@ -264,8 +274,8 @@ class IncrementalUpdater:
         existing = set(P.list_pages(self.docs_dir))
         doomed = {p[-1] for p in self._deleted_nodes} - {stem}
         return {
-            p: r
-            for p, r in roles.items()
+            p: roles[p]
+            for p in (stem,)
             if (p in existing or (p == stem and report.mode != MODE_DELETE)) and p not in doomed
         }
 
@@ -610,6 +620,10 @@ class IncrementalUpdater:
                 diff, old_graph, set(rec.pages_written), removed_all, replacements
             )
 
+        # ---- Step 6.2b: refresh ancestor overviews affected by written/removed pages
+        if not self.whole_repo and (rec.pages_written or removed_all):
+            await self._refresh_changed_overviews(new_tree, new_graph, removed_all)
+
         # ---- Step 6.3: move misplaced pages, fix links, rebuild the reference index
         if not self.whole_repo:
             organize_docs(self.docs_dir, self.layout)
@@ -619,6 +633,59 @@ class IncrementalUpdater:
         save_reference_index(new_index, self.docs_dir)
         rec.outcome = OUTCOME_INCREMENTAL
         return rec
+
+    async def _refresh_changed_overviews(
+        self,
+        new_tree: dict[str, Any],
+        new_graph: dict[str, Node],
+        removed_all: set[str],
+    ) -> None:
+        """Regenerate only ancestor pages and ``overview.md`` touched by this round.
+
+        Leaf editing sessions patch only their own page. Parent overviews and the
+        repository overview are refreshed once here from their immediate children's
+        text (single completion per overview, no tool loop), so they reflect child
+        updates without bloating every leaf session with sibling/ancestor writes.
+        """
+        stem_to_paths: dict[str, list[tuple[str, ...]]] = {}
+        for p, info in T.iter_nodes(new_tree):
+            if isinstance(p, tuple) and p:
+                stem_to_paths.setdefault(p[-1], []).append(p)
+        ancestors: dict[tuple[str, ...], tuple[str, ...]] = {}
+        touched = set(self.record.pages_written) | set(removed_all)
+        for stem in sorted(touched):
+            for path in stem_to_paths.get(stem, []):
+                for k in range(1, len(path)):
+                    anc = path[:k]
+                    ancestors[anc] = anc
+        ordered = sorted(ancestors, key=lambda p: (-len(p), p))
+        started = time.time()
+        refreshed = 0
+        for anc in ordered:
+            try:
+                await self.doc_generator.generate_parent_module_docs(
+                    list(anc), self.docs_dir, force=True
+                )
+                refreshed += 1
+            except Exception as e:  # noqa: BLE001 — keep old overview on failure
+                self.record.detector_notes.append(
+                    f"overview refresh skipped for {'/'.join(anc)}: {type(e).__name__}: {e}"
+                )
+                logger.warning("Overview refresh failed for %s: %s", "/".join(anc), e)
+        try:
+            await self.doc_generator.generate_parent_module_docs(
+                [], self.docs_dir, components=new_graph, force=True
+            )
+            refreshed += 1
+        except Exception as e:  # noqa: BLE001
+            self.record.detector_notes.append(
+                f"overview refresh skipped for overview: {type(e).__name__}: {e}"
+            )
+            logger.warning("Repository overview refresh failed: %s", e)
+        if refreshed:
+            self.record.add_call(
+                CallCost("overview_refresh", f"{refreshed} overviews", time.time() - started, None, None)
+            )
 
     def _nearest_page(self, removed_stem: str, new_tree: dict[str, Any]) -> str | None:
         """Best existing page to redirect a dangling link to: the removed module's

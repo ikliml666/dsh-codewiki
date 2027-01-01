@@ -105,6 +105,8 @@ class LeafAgentRunner:
             )
         )
         written = P.page_exists(self.docs_dir, leaf_name)
+        if written and leaf_name not in self.record.pages_written:
+            self.record.pages_written.append(leaf_name)
         self.record.add_verdict(
             PageVerdict(leaf_name, "rewrite" if existed else "create", why, leaf_name, written)
         )
