@@ -239,6 +239,7 @@ finally:
     llm_services.create_main_model = orig_main
 
 from codewiki.src.be.agent_tools.generate_sub_module_documentations import generate_sub_module_documentation
+assert generate_sub_module_documentation.__doc__ and "Delegate documentation generation" in generate_sub_module_documentation.__doc__, "docstring must remain first statement"
 
 
 with tempfile.TemporaryDirectory() as tmp:

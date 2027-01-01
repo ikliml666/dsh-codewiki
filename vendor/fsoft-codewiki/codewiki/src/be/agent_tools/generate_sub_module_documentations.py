@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 async def generate_sub_module_documentation(
     ctx: RunContext[CodeWikiDeps], sub_module_specs: dict[str, list[str]]
 ) -> str:
-    from channel_breaker import LeafLoopTripped
     """Delegate documentation generation of sub-modules to sub-agents. Each sub-module will be documented separately.
 
     Args:
@@ -42,6 +41,7 @@ async def generate_sub_module_documentation(
             merged into a nearby sibling. Partitions with fewer than two viable children are
             rejected; document the module directly instead.
     """
+    from channel_breaker import LeafLoopTripped
 
     deps = ctx.deps
     previous_module_name = deps.current_module_name
