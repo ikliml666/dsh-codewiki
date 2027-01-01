@@ -345,48 +345,29 @@ class ReviewRegressionTests(unittest.TestCase):
                 entry._acquire_docs_dir_lock(blocker_file / "docs", timeout_s=0.3, poll_s=0.05)
             self.assertLess(time.time() - t0, 2.0)
 
-    def test_budget_retry_deletes_partial_doc_and_none_limit_does_not_retry(self):
-        from unittest.mock import patch
-        from fsoft_runtime import install_module_budget_retry
+    def test_module_budget_limit_does_not_boost_or_rerun_module(self):
+        import fsoft_runtime as fr
         from codewiki.src.be.pydantic_ai_backend import PydanticAIBackend
 
-        install_module_budget_retry()
-        wrapped_marker = PydanticAIBackend.run_module_agent
+        self.assertFalse(hasattr(fr, "install_module_budget_retry"), "预算扩容重跑包装已移除，模块撞 request_limit 不得扩容重跑")
 
         with tempfile.TemporaryDirectory(prefix="cw-budget-") as tmp:
             calls = []
+            orig_run = PydanticAIBackend.run_module_agent
 
             async def flaky(self, module_name, components, core_component_ids, module_path, working_dir):
                 calls.append(self._config.request_limit)
-                Path(working_dir, "Sub.md").write_text("# partial", encoding="utf-8")
-                if len(calls) == 1:
-                    raise RuntimeError("The next request would exceed the request_limit of 200")
-                return {"Sub": {"components": [], "children": {}}}
+                raise RuntimeError("The next request would exceed the request_limit of 200")
 
             cfg = SimpleNamespace(request_limit=200, layout="hierarchical")
             backend = object.__new__(PydanticAIBackend)
             backend._config = cfg
-            with patch.object(PydanticAIBackend, "run_module_agent", flaky):
-                PydanticAIBackend._dsh_module_budget_retry_installed = False
-                install_module_budget_retry()
-                try:
-                    res = asyncio.run(PydanticAIBackend.run_module_agent(backend, "Sub", {}, [], ["Sub"], tmp))
-                finally:
-                    PydanticAIBackend.run_module_agent = wrapped_marker
-            self.assertEqual(calls, [200, 800])
-            self.assertEqual(cfg.request_limit, 200)
-
-            calls.clear()
-            cfg.request_limit = None
-            async def fail_always(self, *a, **kw):
-                calls.append(1)
-                raise RuntimeError("request_limit exceeded")
-            with patch.object(PydanticAIBackend, "run_module_agent", fail_always):
-                PydanticAIBackend._dsh_module_budget_retry_installed = False
-                install_module_budget_retry()
-                try:
+            PydanticAIBackend.run_module_agent = flaky
+            try:
+                for _ in range(2):
                     with self.assertRaises(RuntimeError):
                         asyncio.run(PydanticAIBackend.run_module_agent(backend, "Sub", {}, [], ["Sub"], tmp))
-                finally:
-                    PydanticAIBackend.run_module_agent = wrapped_marker
-            self.assertEqual(len(calls), 1, "orig_limit=None 时不应无意义重跑")
+            finally:
+                PydanticAIBackend.run_module_agent = orig_run
+            self.assertEqual(calls, [200, 200], "模块调用预算不得被放大成 400/800")
+            self.assertEqual(cfg.request_limit, 200)

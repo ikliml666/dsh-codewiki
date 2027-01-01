@@ -61,13 +61,16 @@ const pCleanNow = evaluateAutoUpdatePause({
 })
 assert.equal(pCleanNow.paused, false)
 
-// 基线已推进或配置已变化时，即使工作区还脏也不强压 dirty 暂停
+// 只要工作区源码仍脏（即使基线推进、配置变化、上一轮是 done 而非 partial）一律暂停自动编译
 assert.equal(evaluateAutoUpdatePause({
   cwd, jobs: [mk(1, 'partial', dirtyBlockers)], curBaseCommit: 'b2', sourceDirty: true,
-}).paused, false, '基线已变化应优先放行，不被 dirty 分支强压')
+}).paused, true, '脏工作区必须暂停自动编译，不能被基线变化强压放行')
 assert.equal(evaluateAutoUpdatePause({
-  cwd, jobs: [mk(1, 'partial', dirtyBlockers)], curBaseCommit: 'b1', configFp: 'new-config', sourceDirty: true,
-}).paused, false, 'configFingerprint 变化应优先放行（上次配置为空时仅当传入非空且不等时才认为变化）')
+  cwd, jobs: [mk(1, 'done')], curBaseCommit: 'b2', configFp: 'new-config', sourceDirty: true,
+}).paused, true, '上一轮 done 但当前源码脏时同样暂停自动编译')
+assert.equal(evaluateAutoUpdatePause({
+  cwd, jobs: [], sourceDirty: true,
+}).paused, true, '从未编译过但工作区源码脏时也暂停自动编译')
 
 fs.rmSync(tmpRoot, { recursive: true, force: true })
 console.log('verify-wiki-commit-and-autoguard: OK')

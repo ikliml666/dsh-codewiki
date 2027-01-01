@@ -53,8 +53,6 @@ logger = logging.getLogger("codewiki.src.be")
 
 ADAPTER_VERSION = 6
 CHECKPOINT_DIRNAME = "dsh-leaf-checkpoint"
-MAX_LIMIT_RETRIES = 2
-MAX_REQUEST_LIMIT = 1000
 _RECORD_LISTS = (
     "calls",
     "verdicts",
@@ -539,80 +537,56 @@ import contextvars
 _CURRENT_STORE: contextvars.ContextVar[str] = contextvars.ContextVar("dsh_leaf_store", default="")
 
 
-async def _run_leaf_with_budget_retry(self: Any, report: Any, write_roles: dict[str, list[str]], component_ids: list[str], orig_leaf_run) -> tuple[dict[str, Any], dict[str, str], dict[str, str]]:
+async def _run_leaf_once(self: Any, report: Any, write_roles: dict[str, list[str]], component_ids: list[str], orig_leaf_run) -> tuple[dict[str, Any], dict[str, str], dict[str, str]] | None:
+    # 撞 request_limit 只跑一次、绝不扩容预算整叶重跑（×2/×4 重跑会把上下文重复烧 3-7 遍）。
+    # 失败的叶子不写断点、半成品回滚到基线并保留失败 CallCost（如实报 partial），
+    # 下一轮断点续跑只重试这一个未完成的叶子。
     root = Path(str(self.docs_dir))
-    cfg = getattr(self.backend, "_config", None)
-    orig_limit = getattr(cfg, "request_limit", None) if cfg is not None else None
-
-    # 相对整叶起点的账本与页面哈希：失败尝试在准备重试前回滚账本，避免污染 _failed_calls_of；
-    # 若最终仍失败则把失败 call 写回 record.calls 如实报 partial。token 用量在 usage_ledger 独立保留。
     leaf_start_md = _md_hashes(root)
     snap_lists = {name: list(getattr(self.record, name)) for name in _RECORD_LISTS}
     snap_ws = copy.deepcopy(self.record.write_sets)
 
-    for attempt in range(MAX_LIMIT_RETRIES + 1):
-        if attempt > 0 and orig_limit is not None:
-            boosted = min(MAX_REQUEST_LIMIT, int(orig_limit) * (2 ** attempt))
-            logger.warning(
-                "叶子 %s 撞 request_limit 预算上限，第 %d 次扩容至 %s 重试补全",
-                report.page, attempt, boosted,
-            )
-            cfg.request_limit = boosted
+    await orig_leaf_run(self, report, write_roles, component_ids)
 
-        try:
-            await orig_leaf_run(self, report, write_roles, component_ids)
-        finally:
-            if cfg is not None and orig_limit is not None:
-                cfg.request_limit = orig_limit
+    delta = {name: copy.deepcopy(getattr(self.record, name)[len(snap_lists[name]):]) for name in _RECORD_LISTS}
+    after_md = _md_hashes(root)
+    changed_rel = {rel: h for rel, h in after_md.items() if leaf_start_md.get(rel) != h}
+    removed_rel = sorted(rel for rel in leaf_start_md if rel not in after_md)
 
-        delta = {name: copy.deepcopy(getattr(self.record, name)[len(snap_lists[name]):]) for name in _RECORD_LISTS}
-        after_md = _md_hashes(root)
-        changed_rel = {rel: h for rel, h in after_md.items() if leaf_start_md.get(rel) != h}
-        removed_rel = sorted(rel for rel in leaf_start_md if rel not in after_md)
-
-        if _delta_has_error(delta):
-            if _delta_has_limit_error(delta) and attempt < MAX_LIMIT_RETRIES:
-                for name in _RECORD_LISTS:
-                    setattr(self.record, name, list(snap_lists[name]))
-                self.record.write_sets = copy.deepcopy(snap_ws)
+    if _delta_has_error(delta):
+        failed_calls = [
+            c for c in delta["calls"]
+            if (c.get("error") if isinstance(c, dict) else getattr(c, "error", None))
+        ]
+        for name in _RECORD_LISTS:
+            setattr(self.record, name, list(snap_lists[name]))
+        self.record.write_sets = copy.deepcopy(snap_ws)
+        self.record.calls = list(snap_lists["calls"]) + failed_calls
+        store_str = _CURRENT_STORE.get("")
+        store = Path(store_str) if store_str else None
+        for rel in set(leaf_start_md) | set(after_md):
+            if leaf_start_md.get(rel) == after_md.get(rel):
                 continue
-            failed_calls = [
-                c for c in delta["calls"]
-                if (c.get("error") if isinstance(c, dict) else getattr(c, "error", None))
-            ]
-            for name in _RECORD_LISTS:
-                setattr(self.record, name, list(snap_lists[name]))
-            self.record.write_sets = copy.deepcopy(snap_ws)
-            self.record.calls = list(snap_lists["calls"]) + failed_calls
-            store_str = _CURRENT_STORE.get("")
-            store = Path(store_str) if store_str else None
-            for rel in set(leaf_start_md) | set(after_md):
-                if leaf_start_md.get(rel) == after_md.get(rel):
-                    continue
-                dst = root / rel
-                prev_src = None
-                if store is not None:
-                    for cand in (_pages_dir(store) / rel, _base_dir(store) / rel):
-                        if cand.is_file():
-                            prev_src = cand
-                            break
-                if prev_src is not None:
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(prev_src, dst)
-                else:
-                    dst.unlink(missing_ok=True)
-            self.record.errors = list(snap_lists["errors"]) + [
-                f"leaf {report.page} failed after {MAX_LIMIT_RETRIES + 1} attempts"
-            ]
-            return None
+            dst = root / rel
+            prev_src = None
+            if store is not None:
+                for cand in (_pages_dir(store) / rel, _base_dir(store) / rel):
+                    if cand.is_file():
+                        prev_src = cand
+                        break
+            if prev_src is not None:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(prev_src, dst)
+            else:
+                dst.unlink(missing_ok=True)
+        self.record.errors = list(snap_lists["errors"]) + [f"leaf {report.page} failed within request_limit"]
+        return None
 
-        delta["write_sets"] = {
-            k: copy.deepcopy(v) for k, v in self.record.write_sets.items()
-            if k not in snap_ws or snap_ws[k] != v
-        }
-        return delta, changed_rel, {r: "" for r in removed_rel}
-
-    return None
+    delta["write_sets"] = {
+        k: copy.deepcopy(v) for k, v in self.record.write_sets.items()
+        if k not in snap_ws or snap_ws[k] != v
+    }
+    return delta, changed_rel, {r: "" for r in removed_rel}
 
 
 def _install_progress_tap() -> None:
@@ -628,7 +602,7 @@ def _install_progress_tap() -> None:
             return await orig_leaf_run(self, report, write_roles, component_ids)
         store = Path(store_str)
 
-        outcome = await _run_leaf_with_budget_retry(
+        outcome = await _run_leaf_once(
             self, report, write_roles, component_ids, orig_leaf_run
         )
         leaf_key = "/".join(getattr(report, "leaf_path", ()) or ()) or str(report.page)
@@ -664,52 +638,4 @@ def _install_progress_tap() -> None:
     LeafAgentRunner._dsh_progress_tap_installed = True
 
 
-def install_module_budget_retry() -> None:
-    """对模块写作 agent（全量 Step 6 与增量 Step 6.1 缺页生成共用）包预算扩容重试。
 
-    撞 `UsageLimitExceeded`（request_limit 上限）时把该次调用的 request_limit 放大到
-    2 倍 / 4 倍（封顶 MAX_REQUEST_LIMIT）重跑，避免存量较小 requestLimit 让大模块反复
-    撞死在固定页上造成顽固 partial。
-    """
-    from codewiki.src.be.pydantic_ai_backend import PydanticAIBackend
-    if getattr(PydanticAIBackend, "_dsh_module_budget_retry_installed", False):
-        return
-    orig_run = PydanticAIBackend.run_module_agent
-
-    async def wrapped(self, module_name, components, core_component_ids, module_path, working_dir):
-        cfg = getattr(self, "_config", None)
-        orig_limit = getattr(cfg, "request_limit", None)
-        if cfg is None or orig_limit is None:
-            return await orig_run(self, module_name, components, core_component_ids, module_path, working_dir)
-
-        from codewiki.src.be.doc_layout import config_layout, find_doc, module_doc_file
-
-        tree_path = Path(working_dir) / MODULE_TREE_FILENAME
-        for attempt in range(MAX_LIMIT_RETRIES + 1):
-            try:
-                if attempt > 0:
-                    cfg.request_limit = min(MAX_REQUEST_LIMIT, int(orig_limit) * (2 ** (attempt + 1)))
-                    logger.warning(
-                        "模块 %s 撞 request_limit 预算上限，第 %d 次扩容至 %s 重试",
-                        module_name, attempt, cfg.request_limit,
-                    )
-                return await orig_run(self, module_name, components, core_component_ids, module_path, working_dir)
-            except Exception as exc:  # noqa: BLE001
-                if attempt >= MAX_LIMIT_RETRIES or not _is_limit_error_text(str(exc)):
-                    raise
-                # 删除本次可能写了一半的页面，否则 run_module_agent 的「页已存在直接返回」
-                # 会把预算重试变成早退假成功。重试期间 cfg.request_limit 保持扩容值，
-                # 因此递归子代理读 deps.config.request_limit 同样拿到扩容预算。
-                try:
-                    tree_now = json.loads(tree_path.read_text(encoding="utf-8")) if tree_path.is_file() else {}
-                    doc = find_doc(working_dir, module_name, tree_now) if module_path else None
-                    if doc is None:
-                        doc = str(Path(working_dir) / module_doc_file(module_name, list(module_path), config_layout(cfg)))
-                    Path(doc).unlink(missing_ok=True)
-                except OSError:
-                    pass
-            finally:
-                cfg.request_limit = orig_limit
-
-    PydanticAIBackend.run_module_agent = wrapped
-    PydanticAIBackend._dsh_module_budget_retry_installed = True
