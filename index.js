@@ -35,10 +35,6 @@ const pluginDir = path.dirname(fileURLToPath(import.meta.url))
 const PLUGIN_NAME = 'dsh-codewiki'
 export const name = PLUGIN_NAME
 const CW_SUBCOMMANDS = ['init', 'status', 'index', 'meta', 'path', 'projects', 'setup', 'uninstall']
-// 编译请求（同步 chat/completions）并发上限
-const CONCURRENCY_HARD_CAP = 8
-// 默认并发：2 路并发足够，且不触发上游限流（glm-5.3-flash 实测无压力）
-const DEFAULT_CONCURRENCY = 2
 // 编译模型没有默认值：provider/model 一律由用户在设置页选定。
 // 早先默认 volces-ark/glm-5.3-flash，等于替用户拍板「用这个模型编译」——模型目录、
 // 凭证、上下文窗口都随环境不同，猜错的表现是上游 200 + 空内容静默空跑（见 effortError 注释）。
@@ -102,7 +98,6 @@ export const Config = z.object({
   batchModel: z.string().default('').volatile().description('编译模型（全部模型环节共用）：该 provider 下的模型 id。留空将无法提交任务'),
   batchReasoningEffort: z.string().default('').volatile().description('思考程度（该模型的 reasoning effort 档位 id）：留空=用模型的默认档；可选值由模型目录实时读取（/api/codewiki/model-efforts）'),
   effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
-  maxConcurrency: z.number().default(DEFAULT_CONCURRENCY).volatile().description('默认档并发上限（1–8），硬顶 8；默认 2'),
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：上游写作 agent 用它做单次 run 的预算，写不完会续发补写提醒，每次提醒各自一份预算。默认 100（上游默认值）；调小能压住单模块成本，调大能减少大模块被预算中断的补写次数'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
@@ -197,7 +192,6 @@ export function updateOptionsOf(cfg) {
 // 配置 → 内部运行参数。
 export function liveConfig(config) {
   const c = config ?? {}
-  const concurrency = Number(val(c.maxConcurrency))
   return {
     enabled: val(c.enabled) ?? true,
     binaryPath: String(val(c.binaryPath) ?? '').trim(),
@@ -216,9 +210,6 @@ export function liveConfig(config) {
       }
       return out
     })(),
-    maxConcurrency: Number.isFinite(concurrency) && concurrency >= 1
-      ? Math.min(concurrency, CONCURRENCY_HARD_CAP)
-      : DEFAULT_CONCURRENCY,
     // 单模块请求上限：非正值一律退回默认（0 会让 agent 循环一开就撞上限，整轮断在
     // articles 阶段）；硬顶 1000 防止配置失误把一轮编译拖成几小时。
     requestLimit: (() => {

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- 移除已失效的「默认档并发上限」（`maxConcurrency`）设置项：原生引擎统一使用 `batchProvider`/`batchModel` 且模块串行执行，`maxConcurrency` 已不再传给任何请求限流器或引擎，保留在设置页只会误导；同步清理 schema、`liveConfig`、设置页表单与校验、中英文文案、`cordis.patch.yml` 与 README 示例。
 - 工具死循环熔断改为「当前叶子局部中止」，不再一颗老鼠屎坏一锅粥：原 `channel_breaker.py` 在连续 6 次相同工具调用或连续 40 轮只读不写时抛 `ChannelBreakerTripped(BaseException)` 并置全局 `tripped=True`，导致像 `setup_dns_doh` 这种单个难点模块的探索性阅读（读 40 轮代码再动笔是正常策略）直接掐死整轮剩余所有叶子。现拆出普通 `Exception` 子类 `LeafLoopTripped`：只把该 `target` 记入 `stopped_targets`，后续同一目标请求在模型出口直接拦截不再发上游，由上游各叶子 `except Exception` 接住记录该页失败并继续其余叶子；全局 `ChannelBreakerTripped` 只保留给真正的通道级故障（连续空产出、桥侧熔断码、上游真 429 限流）。同时把上游委派写子模块工具 `generate_sub_module_documentation` 计入写动作，避免父模块正常委派写子模块被误判为只读空转。
 - 渠道级拒绝（`access_rejected [U002]` / 4011）不再触发密集自动重提：这类错误上游常映射成 HTTP 429，桥现在通过 `isChannelRejectionFailure` 识别并透传 `rateLimitChannelRejection`，`index.js` 遇到后停止自动接力并写明换模型/手动续跑提示；普通 429 若上游给了明确冷却时间（`retryAfterMs > 15s` 或「最早可于 … 再试」）则直接等冷却再接力，不再无冷却空撞 3 次。
 - 引擎日志与面板补充工具调用摘要：`llm-bridge.js` 在 200 完成请求的日志中输出本轮工具调用名与关键参数（如 `str_replace_editor(command=create path=...)`），`index.js` `nativeLogBrief` 与 `client.js` 引擎日志块同步展示，排查「只读不写 / 反复读什么」不再需要猜。
