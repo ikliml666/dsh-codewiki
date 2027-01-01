@@ -42,6 +42,7 @@ from codewiki.src.be.module_naming import (
 from codewiki.src.be.module_scope import (
     complete_file_candidates,
     get_module_token_count,
+    reconcile_module_file_ownership,
     validate_module_file_coverage,
 )
 from codewiki.src.be.prompt_template import (
@@ -287,24 +288,62 @@ class DocumentationGenerator:
         failures = []
 
         if len(module_tree) > 0:
-            for module_path, module_name in processing_order:
+            reconcile_module_file_ownership(module_tree, components)
+            file_manager.save_json(module_tree, module_tree_path)
+
+            def _walk_paths(level: dict[str, Any], prefix: list[str]) -> list[list[str]]:
+                out: list[list[str]] = []
+                for name, info in level.items():
+                    if not isinstance(info, dict):
+                        continue
+                    cur = [*prefix, name]
+                    children = info.get("children")
+                    if children:
+                        out.extend(_walk_paths(children, cur))
+                    out.append(cur)
+                return out
+
+            def _lookup(level: dict[str, Any], parts: list[str]) -> dict[str, Any] | None:
+                cur = level
+                for part in parts:
+                    if not isinstance(cur, dict) or part not in cur or not isinstance(cur[part], dict):
+                        return None
+                    cur = cur[part]
+                    if part != parts[-1]:
+                        cur = cur.get("children", {})
+                return cur
+
+            queue: list[list[str]] = [list(p) for p, _ in processing_order]
+            queued_keys = {"/".join(p) for p in queue}
+            queue_idx = 0
+            while queue_idx < len(queue):
+                wanted_path = queue[queue_idx]
+                queue_idx += 1
+                module_key = "/".join(wanted_path)
                 try:
                     # Reload module tree to get latest hierarchical structure from sub-agent modifications
                     module_tree = file_manager.load_json(module_tree_path)
+                    # Enqueue every current-tree node (parent and leaf) not seen yet
+                    # BEFORE any early-continue, so nodes appearing in partial trees
+                    # or newly split subtrees are never stranded.
+                    for current_path, _ in self.get_processing_order(module_tree):
+                        current_key = "/".join(current_path)
+                        if current_key not in queued_keys:
+                            queue.append(current_path)
+                            queued_keys.add(current_key)
 
-                    # Get the module info from the tree
-                    module_info = module_tree
-                    for path_part in module_path:
-                        module_info = module_info[path_part]
-                        if path_part != module_path[-1]:  # Not the last part
-                            module_info = module_info.get("children", {})
-
-                    # Skip if already processed
+                    module_path = list(wanted_path)
+                    module_info = _lookup(module_tree, module_path)
+                    if module_info is None:
+                        logger.info(
+                            "Skipping module %s: removed or renamed during module agent runs",
+                            "/".join(wanted_path),
+                        )
+                        continue
+                    module_name = module_path[-1]
                     module_key = "/".join(module_path)
                     if module_key in processed_modules:
                         continue
-
-                    # Process the module
                     if self.is_leaf_module(module_info):
                         logger.info(f"📄 Processing leaf module: {module_key}")
                         final_module_tree = await self.backend.run_module_agent(
@@ -346,14 +385,20 @@ class DocumentationGenerator:
                     module_path=[],
                     working_dir=working_dir,
                 )
-                validate_module_file_coverage(final_module_tree, components)
-                file_manager.save_json(final_module_tree, module_tree_path)
+                latest_saved_tree = file_manager.load_json(module_tree_path)
+                reconcile_module_file_ownership(latest_saved_tree, components)
+                file_manager.save_json(latest_saved_tree, module_tree_path)
+                validate_module_file_coverage(latest_saved_tree, components)
                 if os.path.exists(repo_overview_path):
                     os.replace(repo_overview_path, overview_path)
 
         # Also check resumed trees whose agents returned early because their
-        # pages already existed. Do not silently bless an old partial tree.
-        validate_module_file_coverage(file_manager.load_json(module_tree_path), components)
+        # pages already existed. Reconcile cross-leaf duplicates / unowned files
+        # left by incremental tree updates before enforcing coverage.
+        final_saved_tree = file_manager.load_json(module_tree_path)
+        reconcile_module_file_ownership(final_saved_tree, components)
+        file_manager.save_json(final_saved_tree, module_tree_path)
+        validate_module_file_coverage(final_saved_tree, components)
 
         # Move pages an agent saved in the wrong folder and fix links between pages
         organize_docs(working_dir, config_layout(self.config))

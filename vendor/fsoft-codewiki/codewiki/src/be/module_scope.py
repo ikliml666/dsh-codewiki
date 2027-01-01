@@ -252,6 +252,108 @@ def module_file_owners(tree: dict[str, Any], components: dict[str, Node]) -> dic
     return dict(owners)
 
 
+def reconcile_module_file_ownership(
+    tree: dict[str, Any],
+    components: dict[str, Node],
+) -> dict[str, int]:
+    """Ensure each graph file has exactly one leaf owner without dropping component cids.
+
+    Only cross-leaf duplicates and unowned files are adjusted: components of a single
+    file inside its owning leaf are all preserved so core_component_ids stay complete.
+    """
+    leaf_paths: list[tuple[str, ...]] = []
+
+    def collect(level: dict[str, Any], parent: tuple[str, ...]) -> None:
+        for name, info in level.items():
+            if not isinstance(info, dict):
+                continue
+            path = (*parent, name)
+            children = info.get("children") or {}
+            if children:
+                collect(children, path)
+            else:
+                leaf_paths.append(path)
+
+    collect(tree, ())
+    if not leaf_paths:
+        return {"removed_duplicates": 0, "assigned_missing": 0}
+
+    file_to_cids: dict[str, list[str]] = defaultdict(list)
+    for cid, node in components.items():
+        rel = str(getattr(node, "relative_path", "") or "")
+        if rel:
+            file_to_cids[rel].append(cid)
+    for rel in file_to_cids:
+        file_to_cids[rel].sort()
+
+    def lookup(path_key: tuple[str, ...]) -> dict[str, Any]:
+        cur: dict[str, Any] = tree
+        for depth, part in enumerate(path_key):
+            if depth > 0:
+                cur = cur.get("children", {})
+            cur = cur[part]
+        return cur
+
+    def cid_file(cid: str) -> str | None:
+        node = components.get(cid)
+        if node is None:
+            return None
+        return str(getattr(node, "relative_path", "") or "") or None
+
+    owner_of: dict[str, str] = {}
+    claimed: set[str] = set()
+    removed = 0
+    for path_key in leaf_paths:
+        info = lookup(path_key)
+        key = "/".join(path_key)
+        leaf_files: set[str] = set()
+        kept: list[str] = []
+        for cid in info.get("components") or []:
+            rel = cid_file(cid)
+            if rel is None:
+                kept.append(cid)
+                continue
+            if rel in leaf_files:
+                # Same file already owned by THIS leaf: keep every component cid of it.
+                kept.append(cid)
+                continue
+            if rel in claimed:
+                removed += 1
+                continue
+            leaf_files.add(rel)
+            claimed.add(rel)
+            owner_of[rel] = key
+            kept.append(cid)
+        info["components"] = kept
+
+    missing = sorted(set(file_to_cids) - claimed)
+    dir_to_owner: dict[str, str] = {}
+    for rel, owner in owner_of.items():
+        d = posixpath.dirname(rel.replace("\\", "/"))
+        dir_to_owner.setdefault(d, owner)
+    by_key = {"/".join(p): p for p in leaf_paths}
+    assigned = 0
+    for rel in missing:
+        d = posixpath.dirname(rel.replace("\\", "/"))
+        target_key = dir_to_owner.get(d)
+        if target_key is None:
+            target_key = min(
+                by_key,
+                key=lambda k: (len(lookup(by_key[k]).get("components") or []), k),
+            )
+        info = lookup(by_key[target_key])
+        cids = list(info.get("components") or [])
+        for cid in file_to_cids[rel]:
+            if cid not in cids:
+                cids.append(cid)
+        info["components"] = cids
+        dir_to_owner.setdefault(d, target_key)
+        assigned += 1
+        logger.info("Reconciled unowned file %s into module %s", rel, target_key)
+
+    return {"removed_duplicates": removed, "assigned_missing": assigned}
+
+
 def validate_module_file_coverage(
     tree: dict[str, Any],
     components: dict[str, Node],

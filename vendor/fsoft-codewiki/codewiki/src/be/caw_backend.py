@@ -529,7 +529,6 @@ class CawBackend(LLMBackend):
                     " ".join((getattr(traj, "result", None) or "").split())[:300] or "<empty>",
                 )
                 raise DocumentationWriteError(f"Agent for {module_name} has not written {doc_file}")
-            validate_module_file_coverage(deps.module_tree, components)
             file_manager.save_json(deps.module_tree, module_tree_path)
             return deps.module_tree
         except Exception as e:

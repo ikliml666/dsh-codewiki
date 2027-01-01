@@ -63,6 +63,9 @@
 | 多批次循环改为「主线程按序 lookup/merge/store/fallback + 线程池（默认 4，可用 `CODEWIKI_CLUSTER_CONCURRENCY` 或 `config.cluster_batch_concurrency` 调，1 为串行）并发拉取未命中批次」 | 原实现 N 个批次串行各等一次 LLM 往返；各批次输入都是未变的 `current_module_tree`，互不依赖。缓存读写与合并只在主线程做，合并顺序与串行逐字节一致；`ChannelBreakerTripped`（BaseException）不被 worker 捕获，直接中止本轮 |
 | `_batch_fallback_name` 在公共前缀为空/纯通用段（`src`/`lib` 等）时，按 batch 内最高频有意义目录段命名（同频取字典序），无则取文件 stem，经 `sanitize_module_name` + `resolve_unique_name` 去重 | 原实现跨目录 batch 公共前缀为空一律命名 `root`，多个失败批次以 `root`/`root_2` 形式把无关组件揉成伪模块 |
 | `updater/orchestrator.py` | 把 `_run` 拆成 `_plan`（Step 0–4）与 `_execute_plan`（Step 5–6.3），`run` 增加可选参数 `plan` / `skip_pages` | 插件增量断点续跑直接复用首轮冻结计划现场跳过已完成叶子，不再要求 Node 还原基线目录并重算 LLM 路由/重聚类计划 |
+| `module_scope.py` | 新增 `reconcile_module_file_ownership(tree, components)`：按原始 `relative_path` 把跨叶重复文件收敛到单一叶子（保留所属叶内该文件全部 cid），未归属图文件按同目录/最轻叶补入叶子全部代表 cid | 增量冻结计划里的 `new_tree` 可能漏掉部分文件归属（真机 109 个文件缺失、1 个文件双 owner），Step 6.1 末尾硬校验 coverage 必抛 `ValueError` 造成顽固 partial |
+| `documentation_generator.py` | `_generate_modules_in_order` 开头、whole-repo 分支与末尾先 `reconcile_module_file_ownership` 再校验 coverage；循环改为动态队列精确下钻原路径：路径消失跳过不记 failure，每轮先把当前树未处理节点入队 | 原实现对旧 `processing_order` 硬下钻 `module_info[path_part]`，子 agent 拆分/改名/合并模块后抛 `KeyError` 记入 `failures` 最终整批 RuntimeError；且不处理 agent 新拆出的未处理叶子 |
+| `pydantic_ai_backend.py`、`caw_backend.py` | `run_module_agent` 内不再执行 `validate_module_file_coverage`，只落盘模块树 | 模块 agent（含根/整仓路径）可能在局部树或其他模块并发拆分的树上运行，单次树对全图硬校验 coverage 会误报 partial；全局 coverage 统一在 Step 6.1 收敛后校验 |
 
 ## 升级上游
 

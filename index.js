@@ -1357,6 +1357,13 @@ export function createJobService(config) {
     }
   }
 
+  function cleanupNativeTempDirs(jobId) {
+    const docsDir = path.join(os.tmpdir(), `dsh-codewiki-native-${jobId}`)
+    for (const p of [docsDir, `${docsDir}.dsh-leaf-base`, path.join(os.tmpdir(), `dsh-codewiki-techdocs-${jobId}`)]) {
+      try { fs.rmSync(p, { recursive: true, force: true }) } catch { /* 清理失败不影响终态 */ }
+    }
+  }
+
   function fail(job, msg) {
     setStage(job, 'failed')
     job.error = msg
@@ -1364,6 +1371,7 @@ export function createJobService(config) {
     job.canAdvanceBaseline = false
     job.blockers = [...(job.blockers ?? []), { kind: 'failed', detail: String(msg).slice(0, 300) }]
     job.finishedAt = new Date().toISOString()
+    if (!nativeRuns.has(job.id)) cleanupNativeTempDirs(job.id)
     note(job, `任务失败：${msg}`)
     touch(job)
   }
@@ -1386,6 +1394,7 @@ export function createJobService(config) {
     }
     setStage(job, stage)
     job.finishedAt = new Date().toISOString()
+    if (!nativeRuns.has(job.id)) cleanupNativeTempDirs(job.id)
     note(job, `任务终态：${describeOutcome(stage, blockers)}`)
     touch(job)
   }
@@ -1570,6 +1579,7 @@ export function createJobService(config) {
     // TechDocs 站点也走仓库外临时目录：上游导出直接写盘，写进仓库就绕过了落地器。
     // 读回与落盘由 native-run 的 3.8 段负责，这里只给路径。
     const techdocsDir = c.techdocs ? path.join(os.tmpdir(), `dsh-codewiki-techdocs-${job.id}`) : null
+    let localOutcome = null
     const run = Promise.resolve()
       .then(() => runNativeJob({
         repoRoot: job.cwd,
@@ -1675,6 +1685,7 @@ export function createJobService(config) {
       }))
       .then(
         (res) => {
+          localOutcome = res?.outcome ?? null
           nativeResults.set(job.id, res)
           // 引擎已落地/提交完成：立刻推一步收割并落盘终态，不等下一个 10s tick——
           // 缩短「git 已有产物提交但 jobs.json 仍是非终态」窗口，避免重启后被当孤儿整轮重放。
@@ -1691,16 +1702,18 @@ export function createJobService(config) {
         },
       )
       .finally(() => {
-        nativeRuns.delete(job.id); nativeAborters.delete(job.id)
-        // 引擎原始产物是临时件（落地后就不再需要）：留着只会在系统临时目录里堆垃圾。
-        // 注意：这里清的是 `docsDir`（被消费的工作副本），**不清** rawTreeRoot 下那份
-        // 留档 —— 留档存在的意义正是「消费之后还能回看引擎原样」。
-        try { fs.rmSync(docsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
-        // 续跑基线快照在 docsDir 同级，Python 未清理（如首轮未完成正常收尾）时一并清掉，防临时目录泄漏。
-        try { fs.rmSync(`${docsDir}.dsh-leaf-base`, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
-        // 站点同理：内容已被读成写集落进 `.codewiki/_techdocs/`，临时目录不再需要。
-        if (techdocsDir) {
-          try { fs.rmSync(techdocsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
+        const isCurrentRun = nativeRuns.get(job.id) === run
+        if (isCurrentRun) {
+          nativeRuns.delete(job.id)
+          nativeAborters.delete(job.id)
+        }
+        // 已有同 job 的新执行器接管时，旧执行器绝不碰共享 docsDir；否则非 done 且未取消时
+        // 保留 docsDir 现场供下一轮重放按冻结计划续跑（done/cancelled 或终态兜底清理）。
+        const anotherRunActive = !isCurrentRun && nativeRuns.has(job.id)
+        const keepForResume = !anotherRunActive && !job.cancelRequested
+          && localOutcome !== null && localOutcome !== 'done' && localOutcome !== 'cancelled'
+        if (!keepForResume && !anotherRunActive) {
+          cleanupNativeTempDirs(job.id)
         }
         touch(job)
       })

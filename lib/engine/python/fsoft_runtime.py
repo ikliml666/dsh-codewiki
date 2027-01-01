@@ -662,3 +662,54 @@ def _install_progress_tap() -> None:
 
     LeafAgentRunner.run = tapped_run
     LeafAgentRunner._dsh_progress_tap_installed = True
+
+
+def install_module_budget_retry() -> None:
+    """对模块写作 agent（全量 Step 6 与增量 Step 6.1 缺页生成共用）包预算扩容重试。
+
+    撞 `UsageLimitExceeded`（request_limit 上限）时把该次调用的 request_limit 放大到
+    2 倍 / 4 倍（封顶 MAX_REQUEST_LIMIT）重跑，避免存量较小 requestLimit 让大模块反复
+    撞死在固定页上造成顽固 partial。
+    """
+    from codewiki.src.be.pydantic_ai_backend import PydanticAIBackend
+    if getattr(PydanticAIBackend, "_dsh_module_budget_retry_installed", False):
+        return
+    orig_run = PydanticAIBackend.run_module_agent
+
+    async def wrapped(self, module_name, components, core_component_ids, module_path, working_dir):
+        cfg = getattr(self, "_config", None)
+        orig_limit = getattr(cfg, "request_limit", None)
+        if cfg is None or orig_limit is None:
+            return await orig_run(self, module_name, components, core_component_ids, module_path, working_dir)
+
+        from codewiki.src.be.doc_layout import config_layout, find_doc, module_doc_file
+
+        tree_path = Path(working_dir) / MODULE_TREE_FILENAME
+        for attempt in range(MAX_LIMIT_RETRIES + 1):
+            try:
+                if attempt > 0:
+                    cfg.request_limit = min(MAX_REQUEST_LIMIT, int(orig_limit) * (2 ** (attempt + 1)))
+                    logger.warning(
+                        "模块 %s 撞 request_limit 预算上限，第 %d 次扩容至 %s 重试",
+                        module_name, attempt, cfg.request_limit,
+                    )
+                return await orig_run(self, module_name, components, core_component_ids, module_path, working_dir)
+            except Exception as exc:  # noqa: BLE001
+                if attempt >= MAX_LIMIT_RETRIES or not _is_limit_error_text(str(exc)):
+                    raise
+                # 删除本次可能写了一半的页面，否则 run_module_agent 的「页已存在直接返回」
+                # 会把预算重试变成早退假成功。重试期间 cfg.request_limit 保持扩容值，
+                # 因此递归子代理读 deps.config.request_limit 同样拿到扩容预算。
+                try:
+                    tree_now = json.loads(tree_path.read_text(encoding="utf-8")) if tree_path.is_file() else {}
+                    doc = find_doc(working_dir, module_name, tree_now) if module_path else None
+                    if doc is None:
+                        doc = str(Path(working_dir) / module_doc_file(module_name, list(module_path), config_layout(cfg)))
+                    Path(doc).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            finally:
+                cfg.request_limit = orig_limit
+
+    PydanticAIBackend.run_module_agent = wrapped
+    PydanticAIBackend._dsh_module_budget_retry_installed = True

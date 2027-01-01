@@ -1051,8 +1051,9 @@ def action_generate(request_id, payload, is_update=False):
 
         # 增量轮：叶子按上游串行执行。文件归属补齐所有增量都需要（上游 Step 6.1 有覆盖校验）；
         # 断点续跑包装只在 resume=True 时挂载，全新一轮绝不读取或跳过旧断点。
+        from fsoft_runtime import install_incremental_adapters, install_module_budget_retry
+        install_module_budget_retry()
         if is_update:
-            from fsoft_runtime import install_incremental_adapters
             install_incremental_adapters(resume=True, repo_path=str(repo_path))
 
         # TechDocs 导出（上游 a1b9f4a 的 PR #155）：把刚写好的 docs 树转成 mkdocs 站点。
@@ -1484,6 +1485,201 @@ def _cancelled_result(request_id, written=0, stage="articles"):
 # ── 主循环 ──────────────────────────────────────────────────────────────────
 
 
+DOCS_LOCK_SUFFIX = ".engine.lock"
+_LOCK_HANDLES = {}
+
+
+def _lock_path_for(docs_dir):
+    d = Path(docs_dir).resolve()
+    return d.parent / f"{d.name}{DOCS_LOCK_SUFFIX}"
+
+
+def _pid_alive(pid):
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _ancestor_pids():
+    out = {os.getpid()}
+    try:
+        if os.name == "nt":
+            raw = subprocess.run(
+                ["wmic", "process", "get", "ProcessId,ParentProcessId", "/format:csv"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout
+            pairs = {}
+            for line in raw.splitlines():
+                parts = line.strip().split(",")
+                if len(parts) >= 3 and parts[-1].isdigit() and parts[-2].isdigit():
+                    pairs[int(parts[-1])] = int(parts[-2])
+            cur = os.getpid()
+            while pairs.get(cur, 0) > 1 and cur not in out:
+                out.add(cur)
+                cur = pairs.get(cur, 0)
+        else:
+            cur = os.getpid()
+            for _ in range(16):
+                if cur <= 1:
+                    break
+                out.add(cur)
+                stat = Path(f"/proc/{cur}/stat")
+                if not stat.exists():
+                    break
+                cur = int(stat.read_text().split()[3])
+    except Exception:
+        pass
+    out.add(os.getpid())
+    return out
+
+
+def _kill_pid_tree(pid):
+    if pid in _ancestor_pids():
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(int(pid)), "/T", "/F"],
+                capture_output=True, timeout=15,
+            )
+        else:
+            os.killpg(int(pid), 9)
+    except Exception:
+        try:
+            os.kill(int(pid), 9)
+        except Exception:
+            pass
+
+
+MSVC_LOCK_OFFSET = 4096
+
+
+def _try_os_lock(fh):
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(MSVC_LOCK_OFFSET)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _release_os_lock(fh):
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(MSVC_LOCK_OFFSET)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+def _pid_path_for(lp):
+    return lp.with_suffix(lp.suffix + ".pid")
+
+
+def _command_line_of(pid):
+    try:
+        if os.name == "nt":
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout.strip()
+            return out
+        out = subprocess.run(["ps", "-p", str(int(pid)), "-o", "args="], capture_output=True, text=True, timeout=5).stdout.strip()
+        return out
+    except Exception:
+        return ""
+
+
+def _acquire_docs_dir_lock(docs_dir, timeout_s=20.0, poll_s=0.2):
+    """同一 docsDir 同一时刻只允许一个引擎进程写；确认是残留引擎进程后终止并接管。
+
+    锁文件本身常驻不删除：否则释放后 unlink 与等待方 open→lock 之间存在
+    「两个进程各持不同 inode 的同名牌锁」窗口。
+    """
+    lp = _lock_path_for(docs_dir)
+    pp = _pid_path_for(lp)
+    deadline = time.time() + timeout_s
+    last_holder = None
+    while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            raise TimeoutError(f"docsDir {docs_dir} 被旧引擎进程（pid={last_holder}）占用，接管锁超时")
+        try:
+            fh = open(lp, "a+b")
+        except OSError as exc:
+            last_holder = f"open-failed:{exc}"
+            time.sleep(min(poll_s, max(0.01, remaining)))
+            continue
+        if _try_os_lock(fh):
+            try:
+                pp.write_text(str(os.getpid()), encoding="ascii")
+            except OSError:
+                pass
+            _LOCK_HANDLES[str(lp)] = fh
+            return True
+        fh.close()
+        try:
+            raw = pp.read_text(encoding="ascii", errors="ignore").strip()
+            holder_pid = int(raw) if raw.isdigit() else 0
+        except Exception:
+            holder_pid = 0
+        if holder_pid and holder_pid != os.getpid() and _pid_alive(holder_pid):
+            cmdline = _command_line_of(holder_pid)
+            # 只终止可确认是本插件引擎入口（entry.py）的旧进程，防 PID 复用误杀无关进程。
+            if "entry.py" in cmdline and holder_pid not in _ancestor_pids():
+                last_holder = holder_pid
+                _kill_pid_tree(holder_pid)
+            else:
+                last_holder = f"{holder_pid}(non-engine-or-unverified)"
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            continue
+        time.sleep(min(poll_s, max(0.01, remaining)))
+
+
+def _release_docs_dir_lock(docs_dir):
+    lp = _lock_path_for(docs_dir)
+    fh = _LOCK_HANDLES.pop(str(lp), None)
+    if fh is None:
+        return
+    _release_os_lock(fh)
+    try:
+        fh.close()
+    except OSError:
+        pass
+
+
 def handle_request(msg):
     """处理一条请求，返回 (requestId, result)。任何路径都必须返回 result。"""
     if not isinstance(msg, dict):
@@ -1519,12 +1715,22 @@ def handle_request(msg):
         # `{cancelled: boolean}`，**不是**一份 EngineResult：cancel 是控制面动作，
         # 不是一次编译的结果，回 EngineResult 会让下游把它当成「这轮编译结束了」。
         return request_id, {"cancelled": True}
-    result = action_generate(request_id, payload, is_update=(action == "update"))
-    docs_dir = (result.get("artifacts") or {}).get("docsDir")
-    commit_id = str(payload.get("commitId") or "").strip()
-    if docs_dir and commit_id and result.get("outcome") in ("done", "partial"):
-        _align_artifact_commit(Path(docs_dir), commit_id)
-    return request_id, result
+    lock_docs_dir = Path(str(payload.get("docsDir") or "")).resolve() if payload.get("docsDir") else None
+    if lock_docs_dir is not None:
+        try:
+            _acquire_docs_dir_lock(lock_docs_dir)
+        except Exception as exc:
+            return request_id, failure("engine-timeout", f"获取产物目录排他锁失败：{exc}", "env", request_id)
+    try:
+        result = action_generate(request_id, payload, is_update=(action == "update"))
+        docs_dir = (result.get("artifacts") or {}).get("docsDir")
+        commit_id = str(payload.get("commitId") or "").strip()
+        if docs_dir and commit_id and result.get("outcome") in ("done", "partial"):
+            _align_artifact_commit(Path(docs_dir), commit_id)
+        return request_id, result
+    finally:
+        if lock_docs_dir is not None:
+            _release_docs_dir_lock(lock_docs_dir)
 
 
 def _align_artifact_commit(docs_dir, commit_id):
