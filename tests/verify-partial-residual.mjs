@@ -50,6 +50,19 @@ test('commit-mismatch：编译期间 HEAD 前进时报明「前进」而不是�
     const cm = rep.defects.find((d) => d.kind === 'commit-mismatch')
     assert.ok(cm)
     assert.match(cm.detail, /前进/)
+
+    // 反向：产物 commit 不在当前 HEAD 祖先链上（分支切换）不能误报「前进」
+    const baseBranch = git(['branch', '--show-current'])
+    git(['switch', '-q', '-c', 'other', art])
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'branch')
+    git(['add', 'b.txt'])
+    git(['commit', '-qm', 'branch-c'])
+    git(['switch', '-q', baseBranch])
+    const side = git(['rev-parse', 'other'])
+    const rep3 = assessBaseline({ repoRoot: dir, artifactCommit: side, requireCommittedInput: true })
+    const cm3 = rep3.defects.find((d) => d.kind === 'commit-mismatch')
+    assert.ok(cm3)
+    assert.doesNotMatch(cm3.detail, /前进/)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

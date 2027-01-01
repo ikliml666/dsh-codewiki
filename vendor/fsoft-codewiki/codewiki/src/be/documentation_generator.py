@@ -313,27 +313,30 @@ class DocumentationGenerator:
                         cur = cur.get("children", {})
                 return cur
 
-            def _resolve(module_tree_now: dict[str, Any], wanted: list[str]) -> list[str] | None:
-                if _lookup(module_tree_now, wanted) is not None:
-                    return wanted
-                name = wanted[-1]
-                matches = [p for p in _walk_paths(module_tree_now, []) if p[-1] == name]
-                if len(matches) == 1:
-                    return matches[0]
-                return None
-
             queue: list[list[str]] = [list(p) for p, _ in processing_order]
+            queued_keys = {"/".join(p) for p in queue}
             queue_idx = 0
             while queue_idx < len(queue):
                 wanted_path = queue[queue_idx]
                 queue_idx += 1
+                module_key = "/".join(wanted_path)
                 try:
                     # Reload module tree to get latest hierarchical structure from sub-agent modifications
                     module_tree = file_manager.load_json(module_tree_path)
-                    module_path = _resolve(module_tree, wanted_path)
-                    if module_path is None:
+                    # Enqueue every current-tree node (parent and leaf) not seen yet
+                    # BEFORE any early-continue, so nodes appearing in partial trees
+                    # or newly split subtrees are never stranded.
+                    for current_path, _ in self.get_processing_order(module_tree):
+                        current_key = "/".join(current_path)
+                        if current_key not in queued_keys:
+                            queue.append(current_path)
+                            queued_keys.add(current_key)
+
+                    module_path = list(wanted_path)
+                    module_info = _lookup(module_tree, module_path)
+                    if module_info is None:
                         logger.info(
-                            "Skipping module %s: removed or merged during module agent runs",
+                            "Skipping module %s: removed or renamed during module agent runs",
                             "/".join(wanted_path),
                         )
                         continue
@@ -341,20 +344,6 @@ class DocumentationGenerator:
                     module_key = "/".join(module_path)
                     if module_key in processed_modules:
                         continue
-                    module_info = _lookup(module_tree, module_path)
-                    if module_info is None:
-                        continue
-                    # Enqueue newly split leaf modules that appeared during agent runs.
-                    known_keys = {"/".join(p) for p in queue} | processed_modules
-                    for sub_path in _walk_paths(module_tree, []):
-                        sub_key = "/".join(sub_path)
-                        if sub_key in known_keys:
-                            continue
-                        if self.is_leaf_module(_lookup(module_tree, sub_path) or {}):
-                            queue.append(sub_path)
-                            known_keys.add(sub_key)
-
-                    # Process the module
                     if self.is_leaf_module(module_info):
                         logger.info(f"📄 Processing leaf module: {module_key}")
                         final_module_tree = await self.backend.run_module_agent(
@@ -396,8 +385,10 @@ class DocumentationGenerator:
                     module_path=[],
                     working_dir=working_dir,
                 )
-                validate_module_file_coverage(final_module_tree, components)
-                file_manager.save_json(final_module_tree, module_tree_path)
+                latest_saved_tree = file_manager.load_json(module_tree_path)
+                reconcile_module_file_ownership(latest_saved_tree, components)
+                file_manager.save_json(latest_saved_tree, module_tree_path)
+                validate_module_file_coverage(latest_saved_tree, components)
                 if os.path.exists(repo_overview_path):
                     os.replace(repo_overview_path, overview_path)
 

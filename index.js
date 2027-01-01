@@ -1579,6 +1579,7 @@ export function createJobService(config) {
     // TechDocs 站点也走仓库外临时目录：上游导出直接写盘，写进仓库就绕过了落地器。
     // 读回与落盘由 native-run 的 3.8 段负责，这里只给路径。
     const techdocsDir = c.techdocs ? path.join(os.tmpdir(), `dsh-codewiki-techdocs-${job.id}`) : null
+    let localOutcome = null
     const run = Promise.resolve()
       .then(() => runNativeJob({
         repoRoot: job.cwd,
@@ -1684,6 +1685,7 @@ export function createJobService(config) {
       }))
       .then(
         (res) => {
+          localOutcome = res?.outcome ?? null
           nativeResults.set(job.id, res)
           // 引擎已落地/提交完成：立刻推一步收割并落盘终态，不等下一个 10s tick——
           // 缩短「git 已有产物提交但 jobs.json 仍是非终态」窗口，避免重启后被当孤儿整轮重放。
@@ -1700,22 +1702,18 @@ export function createJobService(config) {
         },
       )
       .finally(() => {
-        // 只有 Map 里仍是本轮 run 时才删句柄：避免迟到的旧执行器删掉同 job 新执行器的句柄。
-        if (nativeRuns.get(job.id) === run) {
+        const isCurrentRun = nativeRuns.get(job.id) === run
+        if (isCurrentRun) {
           nativeRuns.delete(job.id)
           nativeAborters.delete(job.id)
         }
-        // 非 done 且可能重放续跑时保留 docsDir / .dsh-leaf-base（里面有冻结的增量计划与已完成叶子现场），
-        // 删掉会让 planNativeReplay 的 resume 永远退回全量重写。done、取消或任务已到终态时清理。
-        const settledRes = nativeResults.get(job.id)
-        const keepForResume = !job.cancelRequested && !JOB_TERMINAL.has(job.stage)
-          && settledRes?.outcome !== 'done' && settledRes?.outcome !== 'cancelled'
-        if (!keepForResume) {
-          try { fs.rmSync(docsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
-          try { fs.rmSync(`${docsDir}.dsh-leaf-base`, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
-          if (techdocsDir) {
-            try { fs.rmSync(techdocsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
-          }
+        // 已有同 job 的新执行器接管时，旧执行器绝不碰共享 docsDir；否则非 done 且未取消时
+        // 保留 docsDir 现场供下一轮重放按冻结计划续跑（done/cancelled 或终态兜底清理）。
+        const anotherRunActive = !isCurrentRun && nativeRuns.has(job.id)
+        const keepForResume = !anotherRunActive && !job.cancelRequested
+          && localOutcome !== null && localOutcome !== 'done' && localOutcome !== 'cancelled'
+        if (!keepForResume && !anotherRunActive) {
+          cleanupNativeTempDirs(job.id)
         }
         touch(job)
       })

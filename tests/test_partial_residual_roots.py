@@ -242,7 +242,7 @@ class DocsDirLockTests(unittest.TestCase):
                 "print('locked', flush=True)\n"
                 "time.sleep(60)\n"
             )
-            holder = subprocess.Popen([sys.executable, "-c", lock_py], stdout=subprocess.PIPE, text=True)
+            holder = subprocess.Popen([sys.executable, "-c", lock_py, "entry.py"], stdout=subprocess.PIPE, text=True)
             try:
                 self.assertEqual(holder.stdout.readline().strip(), "locked")
                 self.assertTrue(entry._acquire_docs_dir_lock(docs, timeout_s=5.0, poll_s=0.05))
@@ -258,3 +258,135 @@ class DocsDirLockTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    def test_same_leaf_multiple_cids_are_preserved_and_cross_leaf_cids_dropped(self):
+        comps = {
+            "a.py::A": _node("a.py::A", "a.py"),
+            "a.py::B": _node("a.py::B", "a.py"),
+            "b.py::C": _node("b.py::C", "b.py"),
+        }
+        tree = {
+            "L1": {"components": ["a.py::A", "a.py::B", "b.py::C"], "children": {}},
+            "L2": {"components": ["a.py::B"], "children": {}},
+        }
+        reconcile_module_file_ownership(tree, comps)
+        self.assertEqual(tree["L1"]["components"], ["a.py::A", "a.py::B", "b.py::C"])
+        self.assertEqual(tree["L2"]["components"], [])
+        validate_module_file_coverage(tree, comps)
+
+    def test_lock_file_is_not_deleted_on_release_and_non_engine_pid_not_killed(self):
+        with tempfile.TemporaryDirectory(prefix="cw-lock3-") as tmp:
+            docs = Path(tmp) / "docs"
+            docs.mkdir()
+            entry._acquire_docs_dir_lock(docs, timeout_s=1.0)
+            lp = docs.parent / f"{docs.name}{entry.DOCS_LOCK_SUFFIX}"
+            self.assertTrue(lp.exists())
+            entry._release_docs_dir_lock(docs)
+            self.assertTrue(lp.exists(), "锁文件必须常驻，防止 unlink 造成双 inode 双锁并存")
+
+            # 非引擎命令行的活进程（sleep 60）即使 pid 写进 .pid 文件也不被杀
+            p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            try:
+                entry._pid_path_for(lp).write_text(str(p.pid), encoding="ascii")
+                with open(lp, "a+b") as blocker:
+                    blocker.seek(entry.MSVC_LOCK_OFFSET if hasattr(entry, "MSVC_LOCK_OFFSET") else 4096)
+                    import msvcrt
+                    msvcrt.locking(blocker.fileno(), msvcrt.LK_NBLCK, 1)
+                    try:
+                        with self.assertRaises(TimeoutError):
+                            entry._acquire_docs_dir_lock(docs, timeout_s=0.4, poll_s=0.05)
+                    finally:
+                        blocker.seek(4096)
+                        msvcrt.locking(blocker.fileno(), msvcrt.LK_UNLCK, 1)
+                self.assertIsNone(p.poll(), "非 entry.py 命令行进程不得被 taskkill")
+            finally:
+                if p.poll() is None:
+                    p.kill()
+
+    def test_entry_py_command_line_holder_is_terminated(self):
+        tmp = tempfile.mkdtemp(prefix="cw-lock4-")
+        try:
+            docs = Path(tmp) / "docs"
+            docs.mkdir()
+            lp = docs.parent / f"{docs.name}{entry.DOCS_LOCK_SUFFIX}"
+            pp = docs.parent / f"{lp.name}.pid"
+            # 子进程以 entry.py 参数启动（命令行含 entry.py），自己写 pid 并持锁
+            code = (
+                "import os,sys,msvcrt,time\n"
+                f"open(r'{str(pp)}', 'w').write(str(os.getpid()))\n"
+                f"f=open(r'{str(lp)}', 'a+b')\n"
+                f"f.seek({entry.MSVC_LOCK_OFFSET})\n"
+                "msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)\n"
+                "print('ok', flush=True)\n"
+                "time.sleep(60)\n"
+            )
+            holder = subprocess.Popen([sys.executable, "-c", code, "entry.py"], stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "ok")
+                self.assertTrue(entry._acquire_docs_dir_lock(docs, timeout_s=5.0, poll_s=0.05))
+                self.assertIsNotNone(holder.poll())
+                entry._release_docs_dir_lock(docs)
+            finally:
+                if holder.poll() is None:
+                    holder.kill()
+        finally:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_lock_open_failure_raises_timeout_instead_of_hanging(self):
+        with tempfile.TemporaryDirectory(prefix="cw-lock5-") as tmp:
+            # 把 docsDir 的父路径指向一个文件，使 open(lp) 必抛 OSError
+            blocker_file = Path(tmp) / "not_a_dir"
+            blocker_file.write_text("x")
+            t0 = time.time()
+            with self.assertRaises(TimeoutError):
+                entry._acquire_docs_dir_lock(blocker_file / "docs", timeout_s=0.3, poll_s=0.05)
+            self.assertLess(time.time() - t0, 2.0)
+
+    def test_budget_retry_deletes_partial_doc_and_none_limit_does_not_retry(self):
+        from unittest.mock import patch
+        from fsoft_runtime import install_module_budget_retry
+        from codewiki.src.be.pydantic_ai_backend import PydanticAIBackend
+
+        install_module_budget_retry()
+        wrapped_marker = PydanticAIBackend.run_module_agent
+
+        with tempfile.TemporaryDirectory(prefix="cw-budget-") as tmp:
+            calls = []
+
+            async def flaky(self, module_name, components, core_component_ids, module_path, working_dir):
+                calls.append(self._config.request_limit)
+                Path(working_dir, "Sub.md").write_text("# partial", encoding="utf-8")
+                if len(calls) == 1:
+                    raise RuntimeError("The next request would exceed the request_limit of 200")
+                return {"Sub": {"components": [], "children": {}}}
+
+            cfg = SimpleNamespace(request_limit=200, layout="hierarchical")
+            backend = object.__new__(PydanticAIBackend)
+            backend._config = cfg
+            with patch.object(PydanticAIBackend, "run_module_agent", flaky):
+                PydanticAIBackend._dsh_module_budget_retry_installed = False
+                install_module_budget_retry()
+                try:
+                    res = asyncio.run(PydanticAIBackend.run_module_agent(backend, "Sub", {}, [], ["Sub"], tmp))
+                finally:
+                    PydanticAIBackend.run_module_agent = wrapped_marker
+            self.assertEqual(calls, [200, 800])
+            self.assertEqual(cfg.request_limit, 200)
+
+            calls.clear()
+            cfg.request_limit = None
+            async def fail_always(self, *a, **kw):
+                calls.append(1)
+                raise RuntimeError("request_limit exceeded")
+            with patch.object(PydanticAIBackend, "run_module_agent", fail_always):
+                PydanticAIBackend._dsh_module_budget_retry_installed = False
+                install_module_budget_retry()
+                try:
+                    with self.assertRaises(RuntimeError):
+                        asyncio.run(PydanticAIBackend.run_module_agent(backend, "Sub", {}, [], ["Sub"], tmp))
+                finally:
+                    PydanticAIBackend.run_module_agent = wrapped_marker
+            self.assertEqual(len(calls), 1, "orig_limit=None 时不应无意义重跑")

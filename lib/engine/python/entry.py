@@ -1606,17 +1606,40 @@ def _pid_path_for(lp):
     return lp.with_suffix(lp.suffix + ".pid")
 
 
+def _command_line_of(pid):
+    try:
+        if os.name == "nt":
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout.strip()
+            return out
+        out = subprocess.run(["ps", "-p", str(int(pid)), "-o", "args="], capture_output=True, text=True, timeout=5).stdout.strip()
+        return out
+    except Exception:
+        return ""
+
+
 def _acquire_docs_dir_lock(docs_dir, timeout_s=20.0, poll_s=0.2):
-    """同一 docsDir 同一时刻只允许一个引擎进程写；残留旧进程先终止再接管。"""
+    """同一 docsDir 同一时刻只允许一个引擎进程写；确认是残留引擎进程后终止并接管。
+
+    锁文件本身常驻不删除：否则释放后 unlink 与等待方 open→lock 之间存在
+    「两个进程各持不同 inode 的同名牌锁」窗口。
+    """
     lp = _lock_path_for(docs_dir)
     pp = _pid_path_for(lp)
     deadline = time.time() + timeout_s
     last_holder = None
     while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            raise TimeoutError(f"docsDir {docs_dir} 被旧引擎进程（pid={last_holder}）占用，接管锁超时")
         try:
             fh = open(lp, "a+b")
-        except OSError:
-            time.sleep(poll_s)
+        except OSError as exc:
+            last_holder = f"open-failed:{exc}"
+            time.sleep(min(poll_s, max(0.01, remaining)))
             continue
         if _try_os_lock(fh):
             try:
@@ -1632,11 +1655,16 @@ def _acquire_docs_dir_lock(docs_dir, timeout_s=20.0, poll_s=0.2):
         except Exception:
             holder_pid = 0
         if holder_pid and holder_pid != os.getpid() and _pid_alive(holder_pid):
-            last_holder = holder_pid
-            _kill_pid_tree(holder_pid)
+            cmdline = _command_line_of(holder_pid)
+            # 只终止可确认是本插件引擎入口（entry.py）的旧进程，防 PID 复用误杀无关进程。
+            if "entry.py" in cmdline and holder_pid not in _ancestor_pids():
+                last_holder = holder_pid
+                _kill_pid_tree(holder_pid)
+            else:
+                last_holder = f"{holder_pid}(non-engine-or-unverified)"
         remaining = deadline - time.time()
         if remaining <= 0:
-            raise TimeoutError(f"docsDir {docs_dir} 被旧引擎进程（pid={last_holder}）占用，接管锁超时")
+            continue
         time.sleep(min(poll_s, max(0.01, remaining)))
 
 
@@ -1650,13 +1678,10 @@ def _release_docs_dir_lock(docs_dir):
         fh.close()
     except OSError:
         pass
-    for p in (lp, _pid_path_for(lp)):
-        for _ in range(10):
-            try:
-                p.unlink(missing_ok=True)
-                break
-            except OSError:
-                time.sleep(0.1)
+    try:
+        _pid_path_for(lp).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def handle_request(msg):
@@ -1699,7 +1724,7 @@ def handle_request(msg):
         try:
             _acquire_docs_dir_lock(lock_docs_dir)
         except Exception as exc:
-            return request_id, failure("engine-busy", f"获取产物目录排他锁失败：{exc}", "env", request_id)
+            return request_id, failure("engine-timeout", f"获取产物目录排他锁失败：{exc}", "env", request_id)
     try:
         result = action_generate(request_id, payload, is_update=(action == "update"))
         docs_dir = (result.get("artifacts") or {}).get("docsDir")

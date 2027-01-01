@@ -679,9 +679,15 @@ def install_module_budget_retry() -> None:
     async def wrapped(self, module_name, components, core_component_ids, module_path, working_dir):
         cfg = getattr(self, "_config", None)
         orig_limit = getattr(cfg, "request_limit", None)
+        if cfg is None or orig_limit is None:
+            return await orig_run(self, module_name, components, core_component_ids, module_path, working_dir)
+
+        from codewiki.src.be.doc_layout import config_layout, find_doc, module_doc_file
+
+        tree_path = Path(working_dir) / MODULE_TREE_FILENAME
         for attempt in range(MAX_LIMIT_RETRIES + 1):
             try:
-                if attempt > 0 and orig_limit is not None:
+                if attempt > 0:
                     cfg.request_limit = min(MAX_REQUEST_LIMIT, int(orig_limit) * (2 ** (attempt + 1)))
                     logger.warning(
                         "模块 %s 撞 request_limit 预算上限，第 %d 次扩容至 %s 重试",
@@ -691,9 +697,19 @@ def install_module_budget_retry() -> None:
             except Exception as exc:  # noqa: BLE001
                 if attempt >= MAX_LIMIT_RETRIES or not _is_limit_error_text(str(exc)):
                     raise
+                # 删除本次可能写了一半的页面，否则 run_module_agent 的「页已存在直接返回」
+                # 会把预算重试变成早退假成功。重试期间 cfg.request_limit 保持扩容值，
+                # 因此递归子代理读 deps.config.request_limit 同样拿到扩容预算。
+                try:
+                    tree_now = json.loads(tree_path.read_text(encoding="utf-8")) if tree_path.is_file() else {}
+                    doc = find_doc(working_dir, module_name, tree_now) if module_path else None
+                    if doc is None:
+                        doc = str(Path(working_dir) / module_doc_file(module_name, list(module_path), config_layout(cfg)))
+                    Path(doc).unlink(missing_ok=True)
+                except OSError:
+                    pass
             finally:
-                if orig_limit is not None:
-                    cfg.request_limit = orig_limit
+                cfg.request_limit = orig_limit
 
     PydanticAIBackend.run_module_agent = wrapped
     PydanticAIBackend._dsh_module_budget_retry_installed = True

@@ -256,11 +256,10 @@ def reconcile_module_file_ownership(
     tree: dict[str, Any],
     components: dict[str, Node],
 ) -> dict[str, int]:
-    """Deduplicate cross-leaf file owners and place unowned graph files into a leaf.
+    """Ensure each graph file has exactly one leaf owner without dropping component cids.
 
-    Incremental plans frozen on an earlier graph can miss files added to the graph
-    later or leave two leaves listing components from the same file. Keeping this
-    deterministic here lets the generator converge before validating coverage.
+    Only cross-leaf duplicates and unowned files are adjusted: components of a single
+    file inside its owning leaf are all preserved so core_component_ids stay complete.
     """
     leaf_paths: list[tuple[str, ...]] = []
 
@@ -281,13 +280,13 @@ def reconcile_module_file_ownership(
 
     file_to_cids: dict[str, list[str]] = defaultdict(list)
     for cid, node in components.items():
-        rel = posixpath.normpath(str(getattr(node, "relative_path", "") or "").replace("\\", "/"))
-        if rel and cid not in file_to_cids[rel]:
+        rel = str(getattr(node, "relative_path", "") or "")
+        if rel:
             file_to_cids[rel].append(cid)
     for rel in file_to_cids:
         file_to_cids[rel].sort()
 
-    def lookup(_tree: dict[str, dict[str, Any]], path_key: tuple[str, ...]) -> dict[str, Any]:
+    def lookup(path_key: tuple[str, ...]) -> dict[str, Any]:
         cur: dict[str, Any] = tree
         for depth, part in enumerate(path_key):
             if depth > 0:
@@ -295,50 +294,58 @@ def reconcile_module_file_ownership(
             cur = cur[part]
         return cur
 
+    def cid_file(cid: str) -> str | None:
+        node = components.get(cid)
+        if node is None:
+            return None
+        return str(getattr(node, "relative_path", "") or "") or None
+
     owner_of: dict[str, str] = {}
     claimed: set[str] = set()
     removed = 0
     for path_key in leaf_paths:
-        info = lookup(tree, path_key)
+        info = lookup(path_key)
         key = "/".join(path_key)
-        cids = list(info.get("components") or [])
+        leaf_files: set[str] = set()
         kept: list[str] = []
-        kept_files: set[str] = set()
-        for cid in cids:
-            node = components.get(cid)
-            if node is None:
+        for cid in info.get("components") or []:
+            rel = cid_file(cid)
+            if rel is None:
                 kept.append(cid)
                 continue
-            rel = posixpath.normpath(str(getattr(node, "relative_path", "") or "").replace("\\", "/"))
+            if rel in leaf_files:
+                # Same file already owned by THIS leaf: keep every component cid of it.
+                kept.append(cid)
+                continue
             if rel in claimed:
                 removed += 1
                 continue
+            leaf_files.add(rel)
             claimed.add(rel)
             owner_of[rel] = key
             kept.append(cid)
         info["components"] = kept
 
     missing = sorted(set(file_to_cids) - claimed)
-    # Prefer placing an unowned file next to a leaf that already owns a sibling file
-    # in the same directory; otherwise pick the lightest leaf deterministically.
     dir_to_owner: dict[str, str] = {}
     for rel, owner in owner_of.items():
-        d = posixpath.dirname(rel)
+        d = posixpath.dirname(rel.replace("\\", "/"))
         dir_to_owner.setdefault(d, owner)
     by_key = {"/".join(p): p for p in leaf_paths}
     assigned = 0
     for rel in missing:
-        d = posixpath.dirname(rel)
+        d = posixpath.dirname(rel.replace("\\", "/"))
         target_key = dir_to_owner.get(d)
         if target_key is None:
             target_key = min(
                 by_key,
-                key=lambda k: (len(lookup(tree, by_key[k]).get("components") or []), k),
+                key=lambda k: (len(lookup(by_key[k]).get("components") or []), k),
             )
-        info = lookup(tree, by_key[target_key])
+        info = lookup(by_key[target_key])
         cids = list(info.get("components") or [])
-        # Attach the file's primary representative cid so component_files resolves it.
-        cids.append(file_to_cids[rel][0])
+        for cid in file_to_cids[rel]:
+            if cid not in cids:
+                cids.append(cid)
         info["components"] = cids
         dir_to_owner.setdefault(d, target_key)
         assigned += 1

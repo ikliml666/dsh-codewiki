@@ -5,11 +5,11 @@
 ### Fixed
 
 - 清理 `partial` 残余根因与双引擎并发互踩：
-  1. **产物目录跨进程排他锁**：同一 `docsDir` 在 `<docsDir>.engine.lock` 上持有 OS 级文件锁（持有者 PID 记于旁路 `.pid` 文件）；后来者拿不到锁且持锁旧引擎进程仍存活时，先终止旧进程树再接管。跨窗口接管任务或超时未死透的旧引擎不会再与新引擎并发写同一目录、互调 `_move_docs_aside` 把 `first_module_tree.json` 挪走。
-  2. **非 done 重放保留现场，不再误删目录**：`startNativeRun` 的 `finally` 只在 `nativeRuns.get(job.id) === run` 时删除 Map 句柄；非取消、未终态且非 done/cancelled 的运行保留 `docsDir` 与 `.dsh-leaf-base` 供重放续跑（原实现每轮结束即物理删除，导致重放永远丢掉现场与冻结计划）；任务进入 `done/partial/failed` 终态时统一兜底清理临时目录。
-  3. **模块文件归属自动收敛**：新增 `reconcile_module_file_ownership`，在 Step 6.1 生成前后把跨叶重复文件收敛到单一 owner、把图中漏出模块树的文件补进合适叶子（同目录优先，否则最轻叶），使全图 coverage 校验收敛通过而不是抛 `Invalid module file coverage` 记为 `article-failed` partial；子模块 `run_module_agent` 不再对全图做中途硬 coverage 校验。
-  4. **模块拆分/改名不再 KeyError**：`_generate_modules_in_order` 改为动态队列，路径被拆分/改名时按唯一同名模块解析、已删除/合并的模块直接跳过（不记 `failures`），并把子 agent 新拆出的未处理叶子补入处理队列。
-  5. **全量与 Step 6.1 模块写作也有预算扩容重试**：新增 `install_module_budget_retry` 包装 `PydanticAIBackend.run_module_agent`，撞 `request_limit` / `UsageLimitExceeded` 时自动扩容重试（封顶 1000），不再只有增量叶子享受扩容（覆盖存量 settings 中 `requestLimit=200` 的大模块）。
+  1. **产物目录跨进程排他锁**：同一 `docsDir` 在同级 `<docsDir>.engine.lock` 上持有常驻 OS 文件锁（持有者 PID 记于旁路 `.pid` 文件；锁文件不删除，避免 unlink 造成双 inode 锁并存）；后来者拿不到锁且持锁进程经命令行核验确为本插件 `entry.py` 时才终止旧进程树接管，超时错误归入契约内 `engine-timeout`（可重试）。跨窗口接管或超时未死透的旧引擎不会再与新引擎并发写同一目录、互挪 `first_module_tree.json`。
+  2. **非 done 重放保留现场，迟到旧执行器不碰新目录**：`startNativeRun` 的 `finally` 用本轮局部结果判断（不依赖全局 `nativeResults` 或 `job.stage` 时序）：非 done、非取消且没有新执行器已接管时保留 `docsDir` 供重放读取 `dsh_leaf_plan.json` 现场续跑；已有新执行器在跑时旧 `finally` 完全不碰目录与 Map 新句柄；任务到 `done/partial/failed` 终态时兜底清理临时目录。
+  3. **模块文件归属自动收敛**：新增 `reconcile_module_file_ownership`（按原始 `relative_path` 判重，只合并跨叶重复 owner，保留所属叶子内该文件的全部组件 cid 不削 `core_component_ids`），在 Step 6.1 生成前后收敛漏图文件与跨叶重复；全局 coverage 只在 Step 6.1 收敛后校验，`run_module_agent` 不再对中途变动的树硬校验 coverage。
+  4. **模块拆分/改名不再 KeyError 或漏处理**：`_generate_modules_in_order` 改为动态队列并精确下钻原路径（不按全局同名猜配）：已移除/合并的模块直接跳过（不记 `failures`），每轮迭代先扫描当前树上未处理的节点补入队列，确保局部树/新拆节点不被漏掉。
+  5. **全量与 Step 6.1 模块写作也有预算扩容重试**：新增 `install_module_budget_retry` 包装 `PydanticAIBackend.run_module_agent`，撞 `request_limit` / `UsageLimitExceeded` 时先删除可能写了一半的页面再扩容重试（封顶 1000，运行期间递归子代理共享扩容预算；`request_limit` 未设置时不重试），覆盖全量、Step 6.1 与存量较小 `requestLimit` 的大模块。
   6. **slug 冲突不再丢两篇页导致 `unmapped-page` partial**：`A_B` 与 `A-B` 规范化同名时，后一篇分配唯一后缀（如 `a-b-2.md`），两篇都保留并加 warning，不再双双塞进 `unmapped`。
   7. **commit-mismatch 诊断区分「编译期间 HEAD 前进」与「分支切换」**：产物 commit 是当前 HEAD 祖先时，报错明确写出「编译期间 HEAD 从 X 前进到 Y（期间产生了新的源码提交）」，避免把用户中途合并源码分支误判成工具对不上账。
 
