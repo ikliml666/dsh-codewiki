@@ -30,7 +30,7 @@ fsoft_page: Documentation_Engine_Execution,_Native_Runtime,_and_Validation/Pytho
 与相邻模块的关系：
 
 - 上游（Node 侧）调用链、子进程管理、桥接层与结果契约见 引擎 JavaScript 运行时、规划与质量管线；本页只描述 Python 进程内部以及与 Node 的接口约定，不重复说明 `runEngine`、`validateEngineResult`、`startLlmBridge` 的实现。
-- 探针脚本与含中文空格路径的测试夹具见 FSoft 引擎探针工具与夹具；环境搭建脚本 `tools/fsoft-engine/setup-env.sh` 归属于 FSoft 引擎探针工具与夹具，本页仅引用其对本运行时的前置条件。
+- 探针脚本与含中文空格路径的测试夹具见 [FSoft 引擎探针工具与夹具](fsoft-engine-probe-tooling-and-fixtures.md)；环境搭建脚本 `tools/fsoft-engine/setup-env.sh` 归属于 [FSoft 引擎探针工具与夹具](fsoft-engine-probe-tooling-and-fixtures.md)，本页仅引用其对本运行时的前置条件。
 - 工作区检索消费方（`lib/search/analyzer.js`、`WorkspaceIndex` 等）见 共享基础、产物状态与工作区服务。
 - 打包清单 `package.json` 与插件配置 `cordis.patch.yml` 见 构建、打包与配置。
 
@@ -152,9 +152,11 @@ sequenceDiagram
 
 | 子模块文档 | 覆盖文件 | 核心关注点 |
 | --- | --- | --- |
-| 协议入口、进度映射与模型通道熔断 | `lib/engine/python/entry.py`、`stage_map.py`、`channel_breaker.py` | JSON-lines 协议守卫、五段→八段映射、心跳与细节探针、异常终态分类、空产出衰减熔断与 SDK 补丁 |
-| 增量适配与文件归属补齐 | `lib/engine/python/fsoft_runtime.py`、`tree_coverage.py` | `LeafAgentRunner` 包装、断点读写与回放、`module_tree` 未归属文件补挂规则 |
-| 源码分析面与独立检索入口 | `lib/engine/python/source_surface.py`、`search_index.py` | 排除清单（wiki 产物 / vendor / 孤立 gitlink）、只读检索 JSON 输出 |
+| [协议入口、进度映射与模型通道熔断](python-engine-runtime-protocol-entry-and-stage-map.md) | `lib/engine/python/entry.py`、`stage_map.py`、`channel_breaker.py` | JSON-lines 协议守卫、五段→八段映射、心跳与细节探针、异常终态分类、空产出衰减熔断与 SDK 补丁 |
+| [增量适配与文件归属补齐](python-engine-runtime-incremental-adapters.md) | `lib/engine/python/fsoft_runtime.py`、`tree_coverage.py` | `LeafAgentRunner` 包装、断点读写与回放、`module_tree` 未归属文件补挂规则 |
+| [源码分析面与独立检索入口](python-engine-runtime-analysis-surface.md) | `lib/engine/python/source_surface.py`、`search_index.py` | 排除清单（wiki 产物 / vendor / 孤立 gitlink）、只读检索 JSON 输出 |
+
+上述三个子模块文档由子代理生成或直接编写后，均以本页为中心互相交叉引用；`entry.py` 与 `source_surface.py` 的职责边界、以及与 Node 侧 `runEngine` / `startLlmBridge` / `analyzeWorkspace` 的契约对接见各子模块页面。
 
 ## 环境依赖与部署约束
 
