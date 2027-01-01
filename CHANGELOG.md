@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **产物自动提交 `git add` 必失败**：`autoCommitWiki` 与 `commitWikiArtifacts` 原先在 `git add -- .codewiki CodeWiki.md` 后显式追加了 `:(exclude).codewiki/temp/dsh-leaf-checkpoint` 与 `:(exclude)...lock`，而 Git 对 pathspec 里显式点名的 ignored 路径会直接报 `The following paths are ignored` 并返回非零（截断 200 字后只剩 `…/dsh-leaf` 半截路径），导致每轮 34/34 篇文章全部写好却无法自动 commit、残留大量未提交产物。去掉多余的 exclude pathspec（checkpoint 本就由 `.gitignore` 忽略），放宽报错截断到 600 字并保留 ignored 关键行。
+- **未提交改动 partial 后仍重复触发自动编译**：自动更新防死循环守卫（`auto-update-guard.js`）原先会被中间一次 `cancelled` 清零连续 partial 计数，且要等满 3 轮 partial 才暂停。现在：`cancelled` 跳过且不打断连续计数；上一轮 partial 原因是 `uncommitted-input` 且当前工作区仍有未提交源码改动时**立即暂停本仓库自动更新**（提示提交或 stash 后自动恢复），不再每半小时重烧一轮编译。
+
+### Fixed
+
 - 修复自动调度反复给「最新」仓库提交空增量任务、且总览同时显示「最新」与「增量 · 排队中」：
   1. **编译基线 SHA 与受管状态消费头永远错位**：`idleNativeReason` 原先硬要求 `state.json` 的 `consumedRange.headCommit === _meta.yaml:last_compiled_commit`，但 `cw meta update` 先改基线、`autoCommitWiki` 随后提交纯 `.codewiki` 产物，再加上上轮若判为 idle 轮根本不写 `state.json`（`consumedRange` 保持 `null`），SHA 永远对不上——于是每小时扫描都提交一条 `stale · 自动` 任务，排队几十分钟后跑完 `no_change` 又不推进基线，下一轮再提交（真机 `InfinityNikki Launcher-rust` 整夜空转复现）。现改为以「源码零变化 + 受管状态齐备」为主判据：当 `consumedRange.headCommit` 与基线不一致时，额外校验 `recordedHead..HEAD` 区间无源码变化（不可达则保守放行）；同时安全闸拦截非空 `forceFullReason`（下轮强制全量凭据）与带缺页/陈链的 `missingRepair`，绝不误跳该跑的任务。
   2. **根 `CodeWiki.md` 被 `change-set.js` 当成源码变更**：`isWikiProduct` 只排除了 `.codewiki/`，而插件 `autoCommitWiki` 写集同时包含根 `CodeWiki.md`（与 Python `source_surface.py`、质量门 `WIKI_PATHS` 口径不一致）。只要入口页被提交进 commit，`collectChangeSet` 就把它算成 `sourceChanges`，空闲判定永不成立。现已把 `CodeWiki.md` 纳入 `isWikiProduct`。
