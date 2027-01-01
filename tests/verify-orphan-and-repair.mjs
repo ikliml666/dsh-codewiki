@@ -118,4 +118,63 @@ test('repairArticle: 前言 + 含块标量(# 缩进行)的合法 frontmatter 正
   assert.equal(out.text.includes('正文内容，绝不应当被当成泄漏丢弃。'), true)
 })
 
+test('repairArticle: 正文中间两条 --- 夹着 Note:/Retry: 不得当 frontmatter 剥掉前文标题', () => {
+  const src = [
+    '# 变更采集与增量凭据',
+    '',
+    '本文介绍核心机制。',
+    '',
+    '---',
+    '',
+    'Note: default timeout is 30s',
+    'Retry: max 3 times',
+    '',
+    '---',
+    '',
+    '## 1. 设计动机',
+    '',
+    '这里是关键设计细节。',
+  ].join('\n')
+  const out = repairArticle(src, 'modules/x.md')
+  assert.notEqual(out.action, 'drop')
+  assert.ok(out.text.includes('# 变更采集与增量凭据'), '标题不能被删')
+  assert.ok(out.text.includes('本文介绍核心机制。'), '开头介绍不能被删')
+  assert.ok(out.text.includes('这里是关键设计细节。'), '后文不能被删')
+})
+
+test('repairArticle: 未闭合引号或括号的前言后伪 frontmatter 不得直接剥前言产出坏 YAML', () => {
+  for (const fmBody of ['title: "unclosed\n  sub: value', 'title: [unclosed\n  sub: x', 'title: hello\n  world: x']) {
+    const src = ['前言一句话。', '', '---', fmBody, '---', '', '# 正文', '', '正文内容。'].join('\n')
+    const out = repairArticle(src, 'modules/x.md')
+    if (out.action === 'repair') {
+      const fm = parseFrontmatter(out.text)
+      assert.ok(!out.text.startsWith('---\ntitle: "unclosed\n  sub: value\n---\n# 正文') || fm.closed)
+      assert.ok(out.text.includes('# 正文') || fm.body.includes('正文内容'), '正文内容不得丢失')
+      // 剥前言分支产出的 frontmatter 必须是合法可解析且不含未闭合引号/括号
+      const rawFm = out.text.split('\n---\n')[0].slice(4)
+      for (const l of rawFm.split('\n')) {
+        const m = l.match(/^[^:]+\s*:\s*(.*)$/)
+        if (!m) continue
+        const v = m[1].trim()
+        if (v.startsWith('"')) assert.ok(v.endsWith('"') && v.length >= 2, `未闭合双引号被剥进 frontmatter: ${l}`)
+        if (v.startsWith('[')) assert.ok(v.endsWith(']'), `未闭合方括号被剥进 frontmatter: ${l}`)
+      }
+    }
+  }
+})
+
+test('auditExistingArticles 仍体检 modules/_draft.md，只排除 temp/ 与根级 _ 文件', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-audit-draft-'))
+  try {
+    const p = path.join(root, '.codewiki', 'modules', '_draft.md')
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, '# 无 frontmatter 草稿\n\n正文。\n')
+    const found = auditExistingArticles(root)
+    assert.equal(found.length, 1)
+    assert.equal(found[0].rel, '.codewiki/modules/_draft.md')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 console.log(`\n${passed} tests passed`)
