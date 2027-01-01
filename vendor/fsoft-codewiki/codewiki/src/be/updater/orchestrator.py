@@ -153,9 +153,10 @@ class IncrementalUpdater:
         removed_pages: set[str] = set()
         parents = sorted({p[:-1] for p in flagged if len(p) > 1}, key=len)
         done: set[tuple[str, ...]] = set()
+        targets: list[tuple[tuple[str, ...], dict[str, Any], list[str], list[tuple[str, ...]]]] = []
         for parent in parents:
             if any(parent[: len(d)] == d for d in done):
-                continue  # an ancestor was already re-clustered
+                continue  # an ancestor was already selected
             info = T.node_at(tree, parent)
             if info is None:
                 continue
@@ -163,33 +164,62 @@ class IncrementalUpdater:
             if not comps:
                 continue
             old_units = [p for p, _ in T.iter_nodes(info.get("children", {}), parent)]
+            targets.append((parent, info, comps, old_units))
+            done.add(parent)
+
+        def _cluster_one(item):
+            parent, _, comps, _ = item
             cluster_model = self.config.cluster_model or None
             started = time.time()
-            err = None
+            tree_snapshot = copy.deepcopy(tree)
+            from contextlib import nullcontext
+            from codewiki.src.be.api_usage import track_usage
+
+            ledger = getattr(self.backend, "usage_ledger", None)
+            scope_ctx = track_usage(ledger, self.config, "recluster", "/".join(parent)) if ledger is not None else nullcontext(None)
             try:
-                info["children"] = {}
-                sub = cluster_modules(
-                    comps,
-                    new_graph,
-                    self.config,
-                    current_module_tree=tree,
-                    current_module_name=parent[-1],
-                    current_module_path=list(parent),
-                    completer=lambda p, m=cluster_model: self.backend.complete(p, model=m),
-                )
-                if not sub:
+                # UsageContext keeps a parent chain so nested complete() track_usage blocks
+                # also append into this worker's context; ContextVar isolates sibling workers.
+                with scope_ctx as tracked:
+                    sub = cluster_modules(
+                        comps,
+                        new_graph,
+                        self.config,
+                        current_module_tree=tree_snapshot,
+                        current_module_name=parent[-1],
+                        current_module_path=list(parent),
+                        completer=lambda p, m=cluster_model: self.backend.complete(p, model=m),
+                    )
+                usage = tracked.totals() if tracked is not None else getattr(self.backend, "last_usage", None)
+                return sub, time.time() - started, None, usage
+            except Exception as e:  # noqa: BLE001 — recorded; subtree left as is
+                return None, time.time() - started, e, None
+
+        if len(targets) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(len(targets), 4)) as pool:
+                fetched = list(pool.map(_cluster_one, targets))
+        else:
+            fetched = [_cluster_one(it) for it in targets]
+
+        done.clear()
+        for (parent, info, comps, old_units), (sub, elapsed, exc, usage) in zip(targets, fetched):
+            err = f"{type(exc).__name__}: {exc}" if exc is not None else None
+            if err is not None:
+                logger.error("Re-clustering %s failed: %s", "/".join(parent), exc)
+                self.record.errors.append(f"recluster {'/'.join(parent)}: {err}")
+            else:
+                if sub:
+                    info["children"] = sub
+                else:
                     info["children"] = {}
                     info["components"] = comps
-            except Exception as e:  # noqa: BLE001 — recorded; subtree left as is
-                err = f"{type(e).__name__}: {e}"
-                logger.error("Re-clustering %s failed: %s", "/".join(parent), e)
-                self.record.errors.append(f"recluster {'/'.join(parent)}: {err}")
             self.record.add_call(
                 CallCost(
                     "recluster",
                     "/".join(parent),
-                    time.time() - started,
-                    getattr(self.backend, "last_usage", None),
+                    elapsed,
+                    usage,
                     err,
                 )
             )
@@ -359,9 +389,22 @@ class IncrementalUpdater:
         ratios = fallback_ratios(reports, new_tree, repair, reclustered)
         ratios["tau_full"] = self.opts.tau_full
         ratios["tau_tree"] = self.opts.tau_tree
-        ratios["fired"] = (
-            ratios["r_leaf"] >= self.opts.tau_full or ratios["r_tree"] >= self.opts.tau_tree
-        )
+        # r_leaf (share of touched leaves) alone is a poor reason to throw away a
+        # healthy tree: when structure barely changed (r_tree < tau_tree) we already
+        # hold a repaired new_tree and only rewrite the active leaves. Falling back
+        # to full build instead discards all pages, re-runs full LLM clustering and
+        # regenerates every page from scratch. Only structural churn (r_tree) or
+        # whole-repo scope overflow justifies a full rebuild.
+        ratios["fired"] = ratios["r_tree"] >= self.opts.tau_tree
+        if ratios["r_leaf"] >= self.opts.tau_full and not ratios["fired"]:
+            note = (
+                f"high leaf churn (r_leaf={ratios['r_leaf']:.2f}) with stable module tree "
+                f"(r_tree={ratios['r_tree']:.2f} < tau_tree={self.opts.tau_tree}); "
+                "updating active leaves incrementally instead of full fallback"
+            )
+            ratios["note"] = note
+            rec.detector_notes.append(note)
+            logger.info(note)
         if self.whole_repo:
             # One virtual leaf: any change is 100% active by construction, so
             # r_leaf says nothing. What matters is whether the *current* scope

@@ -181,11 +181,11 @@ Here are the core entry points of the repository, grouped by source file:
 {potential_core_components}
 </POTENTIAL_CORE_COMPONENTS>
 
-Group related source files into modules. Assign EVERY provided component ID exactly once. All IDs from the same file must stay together in one module. Each file represents its entire implementation, including methods and functions absent from this entry-point list. A `__file__` entry represents a source file without indexed symbols; include it too.
+Group related source files into modules. Assign EVERY input file path (the lines starting with `# `, without any trailing `(artifact: ...)` annotation) to exactly one module. Each file represents its entire implementation, including methods and functions absent from this entry-point list.
 
 Files marked `(artifact: <class>)` are build, CI, container, packaging, manifest, configuration, schema or script files. Their components describe how the system is built, packaged, shipped, configured and tested. They ARE essential: group them into a dedicated build/deployment/configuration module, or attach them to the module they configure. Never drop them.
 
-Each component ID has the form `<file_path>::<name>`. Return the IDs EXACTLY as given — do NOT strip the `<file_path>::` prefix or shorten the ID to the bare name.
+IMPORTANT — compact output format: in the `components` array below, return ONLY exact file paths from the `# <file_path>` headers (e.g. `"lib/engine/client.js"`), NEVER `<file_path>::<name>` component IDs and never bare symbol names. Keep reasoning brief (a few short sentences at most), then output the JSON.
 
 Firstly reason about the components and then group them and return the result in the following format:
 <GROUPED_COMPONENTS>
@@ -193,16 +193,16 @@ Firstly reason about the components and then group them and return the result in
     "module_name_1": {{
         "path": <path_to_the_module_1>, # the path to the module can be file or directory
         "components": [
-            <component_name_1>,
-            <component_name_2>,
+            <file_path_1>,
+            <file_path_2>,
             ...
         ]
     }},
     "module_name_2": {{
         "path": <path_to_the_module_2>,
         "components": [
-            <component_name_1>,
-            <component_name_2>,
+            <file_path_1>,
+            <file_path_2>,
             ...
         ]
     }},
@@ -223,11 +223,11 @@ Here are the core entry points of the module {module_name}, grouped by source fi
 {potential_core_components}
 </POTENTIAL_CORE_COMPONENTS>
 
-Group related source files into smaller modules. Assign EVERY provided component ID exactly once. All IDs from the same file must stay together in one module. Each file represents its entire implementation, including methods and functions absent from this entry-point list. A `__file__` entry represents a source file without indexed symbols; include it too.
+Group related source files into smaller modules. Assign EVERY input file path (the lines starting with `# `, without any trailing `(artifact: ...)` annotation) to exactly one module. Each file represents its entire implementation, including methods and functions absent from this entry-point list.
 
 Files marked `(artifact: <class>)` are build, CI, container, packaging, manifest, configuration, schema or script files. Their components describe how the system is built, packaged, shipped, configured and tested. They ARE essential: group them into a dedicated build/deployment/configuration module, or attach them to the module they configure. Never drop them.
 
-Each component ID has the form `<file_path>::<name>`. Return the IDs EXACTLY as given — do NOT strip the `<file_path>::` prefix or shorten the ID to the bare name.
+IMPORTANT — compact output format: in the `components` array below, return ONLY exact file paths from the `# <file_path>` headers (e.g. `"lib/engine/client.js"`), NEVER `<file_path>::<name>` component IDs and never bare symbol names. Keep reasoning brief (a few short sentences at most), then output the JSON.
 
 Firstly reason based on given context and then group them and return the result in the following format:
 <GROUPED_COMPONENTS>
@@ -235,16 +235,16 @@ Firstly reason based on given context and then group them and return the result 
     "module_name_1": {{
         "path": <path_to_the_module_1>, # the path to the module can be file or directory
         "components": [
-            <component_name_1>,
-            <component_name_2>,
+            <file_path_1>,
+            <file_path_2>,
             ...
         ]
     }},
     "module_name_2": {{
         "path": <path_to_the_module_2>,
         "components": [
-            <component_name_1>,
-            <component_name_2>,
+            <file_path_1>,
+            <file_path_2>,
             ...
         ]
     }},
@@ -268,7 +268,7 @@ Guidelines:
 - There must be significantly fewer subsystems than modules; do not simply mirror the module list back.
 - Subsystems should contain multiple modules. A single-module subsystem is just a rename — keep a module alone ONLY when it truly shares no architectural responsibility with any other module.
 - Every module must be assigned to exactly one subsystem.
-- Return the module names EXACTLY as given — do NOT rename or shorten them.
+- Each module is listed as `- <module_name>` (optionally followed by `[dir: ...]` and sample files). Return the module names EXACTLY as the bold-free name right after `- ` — do NOT include the `[dir: ...]` suffix, path, backticks or quotes.
 
 Firstly reason about the modules' responsibilities and relationships and identify the architectural layers they form, then return a grouping that MATCHES your reasoning in the following format:
 <GROUPED_MODULES>
@@ -697,7 +697,9 @@ def format_cluster_prompt(
     if module_tree == {}:
         return CLUSTER_REPO_PROMPT.format(potential_core_components=potential_core_components)
 
-    formatted_module_tree = _format_module_tree_str(module_tree, module_name)
+    # Names-only context keeps the subtree prompt small (prefill time & TTFT) while
+    # still showing where the module sits in the architecture.
+    formatted_module_tree = _format_module_tree_str(module_tree, module_name, include_components=False)
     prompt = CLUSTER_MODULE_PROMPT.format(
         potential_core_components=potential_core_components,
         module_tree=formatted_module_tree,
@@ -735,9 +737,12 @@ def format_super_group_prompt(module_tree: dict[str, Any]) -> str:
     lines = []
     for name, info in module_tree.items():
         path = info.get("path", "")
-        lines.append(f"{name} (path: {path})" if path else name)
-        for component in info.get("components", []):
-            lines.append(f"\t{component}")
+        lines.append(f"- {name}" + (f" [dir: {path}]" if path else ""))
+        files = sorted({c.split("::", 1)[0] for c in info.get("components", []) if "::" in c})
+        for f in files[:8]:
+            lines.append(f"\t{f}")
+        if len(files) > 8:
+            lines.append(f"\t... (+{len(files) - 8} more files)")
     return SUPER_GROUP_PROMPT.format(formatted_modules="\n".join(lines))
 
 

@@ -50,6 +50,7 @@ class UsageContext:
     kind: str
     target: str
     entries: list[dict[str, Any]] = field(default_factory=list)
+    parent: "UsageContext | None" = None
 
     def totals(self) -> dict[str, Any] | None:
         totals: dict[str, Any] = {}
@@ -73,7 +74,7 @@ _CONTEXT: ContextVar[UsageContext | None] = ContextVar("codewiki_api_usage", def
 
 @contextlib.contextmanager
 def track_usage(ledger: UsageLedger, config: Any, kind: str, target: str = ""):
-    context = UsageContext(ledger, config, kind, target)
+    context = UsageContext(ledger, config, kind, target, parent=_CONTEXT.get())
     token = _CONTEXT.set(context)
     try:
         yield context
@@ -123,7 +124,10 @@ def record_response(
         **priced,
         **({"error": error} if error else {}),
     )
-    context.entries.append(entry)
+    cursor: UsageContext | None = context
+    while cursor is not None:
+        cursor.entries.append(entry)
+        cursor = cursor.parent
     return {
         **(normalized or {}),
         **({"cost_usd": priced["cost_usd"]} if "cost_usd" in priced else {}),

@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- **聚类模块与准备阶段全方位提速**：① 聚类 prompt 只让模型回传文件路径并去掉上下文树中的组件明细，真实仓库单次聚类输入 token 从 7985 降到 2241（-71.9%）；② 单批聚类纳入磁盘批次缓存与并发调度（原 `if True` 绕过），缓存写入加进程内文件锁合并防并发覆盖与 WinError 5；③ 兄弟子模块并发聚类（快照隔离）、多父模块重聚类并发执行并加全局聚类并发上限 6；④ 增量 Step 4 仅在模块树结构变动率 `r_tree >= tau_tree` 时才回退全量重建——此前仅 `r_leaf >= 0.5` 就回退，在树结构几乎未变时误删 31+ 篇已写文档重跑全量聚类与全量写作（本次真实 54 文件变更实测 `r_leaf=0.86, r_tree=0.00` 免回退，只增量写 19 篇）；⑤ 增量回退全量时复用已构建的依赖图（省一次全仓扫描；此前版本已落地的依赖图构建优化实测 122.31s → 约 1.5s）；⑥ 非增量聚类进度条按已完成聚类 LLM 调用数平滑推进，消除「聚类模块 0%」长时间卡死观感。
+
 - **产物自动提交 `git add` 必失败**：`autoCommitWiki` 与 `commitWikiArtifacts` 原先在 `git add -- .codewiki CodeWiki.md` 后显式追加了 `:(exclude).codewiki/temp/dsh-leaf-checkpoint` 与 `:(exclude)...lock`，而 Git 对 pathspec 里显式点名的 ignored 路径会直接报 `The following paths are ignored` 并返回非零（截断 200 字后只剩 `…/dsh-leaf` 半截路径），导致每轮 34/34 篇文章全部写好却无法自动 commit、残留大量未提交产物。去掉多余的 exclude pathspec（checkpoint 本就由 `.gitignore` 忽略），放宽报错截断到 600 字并保留 ignored 关键行。
 - **未提交改动 partial 后仍重复触发自动编译**：自动更新防死循环守卫（`auto-update-guard.js`）原先会被中间一次 `cancelled` 清零连续 partial 计数，且要等满 3 轮 partial 才暂停。现在：`cancelled` 跳过且不打断连续计数；上一轮 partial 原因是 `uncommitted-input` 且当前工作区仍有未提交源码改动时**立即暂停本仓库自动更新**（提示提交或 stash 后自动恢复），不再每半小时重烧一轮编译。
 

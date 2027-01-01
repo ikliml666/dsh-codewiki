@@ -279,9 +279,10 @@ class CLIDocumentationGenerator:
                     keep=graph_file_path(backend_config.dependency_graph_dir, str(self.repo_path)),
                 )
                 return
-            # full_fallback / detector_failure: preserve the old docs, rebuild from scratch
+            # full_fallback / detector_failure: preserve the old docs, rebuild from scratch.
+            # Reuse the dependency graph built moments ago (Step 1) instead of
+            # re-parsing the entire repo a second time.
             self._move_docs_aside()
-            components, leaf_nodes = doc_generator.graph_builder.build_dependency_graph()
 
         # Stage 2: Module Clustering
         self.progress_tracker.start_stage(2, "Module Clustering")
@@ -373,9 +374,9 @@ class CLIDocumentationGenerator:
                 validate_module_file_coverage(module_tree, components)
                 file_manager.save_json(module_tree, first_module_tree_path)
                 file_manager.save_json(module_tree, module_tree_path)
-                from codewiki.src.be.cluster_batch_cache import delete_clustering_batch_cache
-
-                delete_clustering_batch_cache(working_dir)
+                # Keep per-batch clustering cache entries: their keys embed the exact
+                # prompt fingerprint (model + context tree + files), so stale entries
+                # can never be served and unchanged scopes hit cache on later runs.
 
             self.job.module_count = len(module_tree)
 

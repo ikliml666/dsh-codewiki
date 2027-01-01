@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import posixpath
+import threading
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -24,17 +25,38 @@ def component_files(ids: list[str], components: dict[str, Node]) -> set[str]:
     return {components[cid].relative_path for cid in ids if cid in components}
 
 
+# Node is an unhashable pydantic model; keying by (path, source) avoids id(node)
+# reuse across rebuilt graphs while Python's cached str hash keeps lookups O(1).
+_NODE_TOKENS_CACHE: dict[tuple[str, str], int] = {}
+_NODE_TOKENS_LOCK = threading.Lock()
+
+
+def _node_tokens(node: Node) -> int:
+    src = node.source_code or ""
+    key = (node.relative_path, src)
+    with _NODE_TOKENS_LOCK:
+        hit = _NODE_TOKENS_CACHE.get(key)
+    if hit is not None:
+        return hit
+    tokens = count_tokens(src)
+    with _NODE_TOKENS_LOCK:
+        if len(_NODE_TOKENS_CACHE) >= 50_000:
+            _NODE_TOKENS_CACHE.clear()
+        _NODE_TOKENS_CACHE[key] = tokens
+    return tokens
+
+
 def file_token_counts(components: dict[str, Node]) -> dict[str, int]:
     """Sum component source tokens, deliberately retaining overlapping source."""
     totals: dict[str, int] = defaultdict(int)
     for node in components.values():
-        totals[node.relative_path] += count_tokens(node.source_code or "")
+        totals[node.relative_path] += _node_tokens(node)
     return dict(totals)
 
 
 def get_module_token_count(components: dict[str, Node], scope_files: set[str] | None = None) -> int:
     return sum(
-        count_tokens(node.source_code or "")
+        _node_tokens(node)
         for node in components.values()
         if scope_files is None or node.relative_path in scope_files
     )
@@ -180,9 +202,14 @@ def normalize_module_partition(
         ids = info.get("components", [])
         if not isinstance(ids, list):
             continue
-        for cid in set(cid for cid in ids if isinstance(cid, str)):
+        for raw in ids:
+            if not isinstance(raw, str):
+                continue
+            cid = raw.split(" (artifact:", 1)[0].strip().replace("\\", "/")
             if cid in components and components[cid].relative_path in by_file:
                 votes[components[cid].relative_path][name] += 1
+            elif posixpath.normpath(cid) in by_file:
+                votes[posixpath.normpath(cid)][name] += 1
     if not votes:
         return {}
 

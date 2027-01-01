@@ -7,6 +7,8 @@ import json
 import logging
 import os
 import tempfile
+import threading
+from contextlib import contextmanager
 from copy import deepcopy
 from typing import Any
 
@@ -16,6 +18,25 @@ from codewiki.src.utils import file_manager
 logger = logging.getLogger(__name__)
 
 CACHE_VERSION = 4
+
+# Multiple subtree clusterings run concurrently in threads, each holding its own
+# ClusterBatchCache instance. Serialize read-modify-write on the same cache file
+# across instances in this process so entries never overwrite each other or race
+# os.replace on Windows (WinError 5).
+_FILE_LOCKS_GUARD = threading.Lock()
+_FILE_LOCKS: dict[str, threading.RLock] = {}
+
+
+def _lock_for(path: str) -> threading.RLock:
+    with _FILE_LOCKS_GUARD:
+        return _FILE_LOCKS.setdefault(os.path.normcase(os.path.abspath(path)), threading.RLock())
+
+
+@contextmanager
+def _file_lock(path: str):
+    lock = _lock_for(path)
+    with lock:
+        yield
 
 
 def clustering_cache_scope(module_path: list[str]) -> str:
@@ -83,14 +104,15 @@ def delete_clustering_batch_cache(docs_dir: str, *, scopes: list[str] | None = N
 
 
 def _delete_cache_file(path: str) -> None:
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        return
-    except OSError as exc:
-        logger.warning("Could not remove clustering batch cache at %s: %s", path, exc)
-        return
-    logger.info("Removed clustering batch cache at %s", path)
+    with _file_lock(path):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            logger.warning("Could not remove clustering batch cache at %s: %s", path, exc)
+            return
+        logger.info("Removed clustering batch cache at %s", path)
 
 
 def _valid_entry(entry: Any) -> bool:
@@ -191,19 +213,20 @@ class ClusterBatchCache:
             return
         selected = set(scopes)
         prefixes = tuple(scope + "/" for scope in selected)
-        entries = self._data["entries"]
-        remaining = {
-            key: entry
-            for key, entry in entries.items()
-            if entry["scope"] not in selected and not entry["scope"].startswith(prefixes)
-        }
-        if len(remaining) == len(entries):
-            return
-        self._data["entries"] = remaining
-        if remaining:
-            self._save()
-        else:
-            _delete_cache_file(self._path)
+        with _file_lock(self._path):
+            disk = self._read_disk_entries()
+            remaining = {
+                key: entry
+                for key, entry in disk.items()
+                if entry["scope"] not in selected and not entry["scope"].startswith(prefixes)
+            }
+            self._data["entries"] = remaining
+            if len(remaining) == len(disk):
+                return
+            if remaining:
+                self._save()
+            else:
+                _delete_cache_file(self._path)
 
     def lookup(
         self, scope: str, batch_index: int, node_ids: list[str], *, request_fingerprint: str
@@ -211,7 +234,9 @@ class ClusterBatchCache:
         if not self._enabled:
             return None
         key = batch_entry_key(scope, batch_index, node_ids, request_fingerprint)
-        entry = self._data["entries"].get(key)
+        with _file_lock(self._path):
+            entry = self._read_disk_entries().get(key)
+            self._data["entries"][key] = entry
         if not _valid_entry(entry):
             return None
         stored_ids = entry.get("node_ids")
@@ -245,18 +270,21 @@ class ClusterBatchCache:
         if not self._enabled or not partial_tree:
             return
         key = batch_entry_key(scope, batch_index, node_ids, request_fingerprint)
-        entry = {
-            "scope": scope,
-            "batch_index": batch_index,
-            "node_ids": sorted(node_ids),
-            "request_fingerprint": request_fingerprint,
-            "partial_tree": deepcopy(partial_tree),
-        }
-        if not _valid_entry(entry):
-            return
-        self._data["entries"][key] = entry
-        if not self._save():
-            return
+        with _file_lock(self._path):
+            entry = {
+                "scope": scope,
+                "batch_index": batch_index,
+                "node_ids": sorted(node_ids),
+                "request_fingerprint": request_fingerprint,
+                "partial_tree": deepcopy(partial_tree),
+            }
+            if not _valid_entry(entry):
+                return
+            # Merge only the new key onto the latest on-disk snapshot: merging this
+            # instance's stale entries could resurrect keys another instance deleted.
+            self._data["entries"] = {**self._read_disk_entries(), key: entry}
+            if not self._save():
+                return
         module_names = list(partial_tree.keys())
         logger.info(
             "Stored clustering batch cache for scope %s batch %d (%d components, %d modules: %s); "
@@ -269,3 +297,15 @@ class ClusterBatchCache:
             self.entry_count(),
             self._path,
         )
+
+    def _read_disk_entries(self) -> dict[str, Any]:
+        try:
+            raw = file_manager.load_json(self._path)
+        except (OSError, ValueError, UnicodeError):
+            return {}
+        if not isinstance(raw, dict) or raw.get("version") != CACHE_VERSION:
+            return {}
+        entries = raw.get("entries")
+        if not isinstance(entries, dict):
+            return {}
+        return {k: v for k, v in entries.items() if _valid_entry(v)}

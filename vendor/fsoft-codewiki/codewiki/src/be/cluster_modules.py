@@ -7,6 +7,8 @@ import traceback
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import threading
 from typing import Any
 
 from codewiki.src.be.cluster_batch_cache import (
@@ -43,6 +45,24 @@ Completer = Callable[[str], str | None]
 # Below this share, log why entry points were expanded before choosing a mode.
 LOW_COVERAGE_RATIO = 0.5
 
+# Global cap on concurrent clustering LLM calls across nested batch pools and
+# parallel submodule recursion. Prevents NxN fan-out from overwhelming the gateway.
+_CLUSTER_LLM_SEM = threading.Semaphore(6)
+_CLUSTER_STATS_LOCK = threading.Lock()
+_CLUSTER_FINISHED_CALLS = 0
+
+
+def _resolve_cluster_concurrency(config: Config) -> int:
+    try:
+        concurrency = int(
+            getattr(config, "cluster_batch_concurrency", None)
+            or os.getenv("CODEWIKI_CLUSTER_CONCURRENCY")
+            or 4
+        )
+    except (TypeError, ValueError):
+        concurrency = 4
+    return max(1, min(concurrency, 8))
+
 
 def format_potential_core_components(
     leaf_nodes: list[str], components: dict[str, Node]
@@ -71,8 +91,21 @@ def format_potential_core_components(
             header += f" (artifact: {components[file_nodes[0]].artifact_class or 'config'})"
         potential_core_components += f"{header}\n"
         potential_core_components_with_code += f"{header}\n"
+        # Compact view for clustering: the model groups whole files, not individual
+        # symbols, so bare short names (capped per file) avoid repeating long path:: prefixes.
+        short_names: list[str] = []
+        seen_short = set()
         for leaf_node in file_nodes:
-            potential_core_components += f"\t{leaf_node}\n"
+            short = leaf_node.rsplit("::", 1)[-1]
+            if short not in seen_short:
+                seen_short.add(short)
+                short_names.append(short)
+        shown = short_names[:16]
+        line = "\t" + ", ".join(shown) + (
+            f" (+{len(short_names) - len(shown)} more symbols)" if len(short_names) > len(shown) else ""
+        )
+        potential_core_components += line + "\n"
+        for leaf_node in file_nodes:
             potential_core_components_with_code += f"\t{leaf_node}\n"
             potential_core_components_with_code += f"{components[leaf_node].source_code}\n"
 
@@ -97,8 +130,11 @@ def _cluster_batch_fits(node_ids: list[str], config: Config) -> bool:
     max_nodes = getattr(config, "max_leaf_nodes_per_cluster", DEFAULT_MAX_LEAF_NODES_PER_CLUSTER)
     if len(node_ids) > max_nodes:
         return False
-    output_budget = max(2048, config.max_tokens // 2)
-    return count_tokens("\n".join(node_ids)) <= output_budget
+    # Output is now file paths only (one per file, not per symbol), so estimate
+    # batch output size from distinct file paths rather than all component IDs.
+    paths = sorted({nid.split("::", 1)[0] for nid in node_ids})
+    output_budget = max(2048, config.max_tokens // 3)
+    return count_tokens("\n".join(paths)) <= output_budget
 
 
 def partition_leaf_nodes_by_structure(
@@ -224,15 +260,23 @@ def _cluster_via_llm(
     Returns {} for any empty, malformed, or non-dict response instead of
     raising, so callers can fall back gracefully.
     """
-    if prompt is None:
-        potential_core_components, _ = format_potential_core_components(leaf_nodes, components)
-        prompt = format_cluster_prompt(
-            potential_core_components, current_module_tree, current_module_name
-        )
-    if completer is not None:
-        response = completer(prompt)
-    else:
-        response = call_llm(prompt, config, model=config.cluster_model)
+    global _CLUSTER_FINISHED_CALLS
+    try:
+        if prompt is None:
+            potential_core_components, _ = format_potential_core_components(leaf_nodes, components)
+            prompt = format_cluster_prompt(
+                potential_core_components, current_module_tree, current_module_name
+            )
+        with _CLUSTER_LLM_SEM:
+            if completer is not None:
+                response = completer(prompt)
+            else:
+                response = call_llm(prompt, config, model=config.cluster_model)
+    finally:
+        with _CLUSTER_STATS_LOCK:
+            _CLUSTER_FINISHED_CALLS += 1
+            done_calls = _CLUSTER_FINISHED_CALLS
+        logger.info("DSH cluster llm call finished (%d done)", done_calls)
 
     if not response:
         logger.warning(
@@ -493,147 +537,129 @@ def cluster_modules(
         candidates, components, lambda ids: _cluster_batch_fits(ids, config)
     )
 
-    if len(batches) == 1:
-        module_tree = _cluster_via_llm(
-            batches[0],
-            components,
-            config,
-            current_module_tree,
-            current_module_name,
-            module_label,
-            completer,
-        )
-    else:
+    if len(batches) > 1:
         logger.info(
             "Partitioned %d entry points for %s into %d structure-based batches for clustering.",
             len(candidates),
             module_label,
             len(batches),
         )
-        batch_cache: ClusterBatchCache | None = None
-        cache_scope = clustering_cache_scope(current_module_path)
-        if getattr(config, "cluster_batch_cache", True) and config.docs_dir:
-            batch_cache = ClusterBatchCache(config.docs_dir)
-        module_tree = {}
-        cache_hits = 0
+    batch_cache: ClusterBatchCache | None = None
+    cache_scope = clustering_cache_scope(current_module_path)
+    if getattr(config, "cluster_batch_cache", True) and config.docs_dir:
+        batch_cache = ClusterBatchCache(config.docs_dir)
+    module_tree = {}
+    cache_hits = 0
+    if batch_cache is not None:
+        logger.info(
+            "Clustering batch cache for %r: %d on-disk entries (%d for this scope), %d batches to run.",
+            cache_scope,
+            batch_cache.entry_count(),
+            batch_cache.scope_entry_count(cache_scope),
+            len(batches),
+        )
+    # 并发只发生在「纯 LLM 拉取」段：prompt、缓存 lookup/store、合并、fallback
+    # 命名全部留在主线程按批次原序执行，保证合并顺序、缓存键与串行完全一致。
+    # 每个批次仍拿未变的 current_module_tree（不传入累积中的 merge），所以批次间
+    # 互不依赖，天然可并行。
+    concurrency = _resolve_cluster_concurrency(config)
+
+    prepared: dict[int, tuple[list[str], str, str, str]] = {}
+    partials: dict[int, dict[str, Any] | None] = {}
+    errors: dict[int, BaseException] = {}
+    missing: list[int] = []
+    for i, batch in enumerate(batches, 1):
+        batch_label = f"{module_label} (batch {i}/{len(batches)})"
+        potential_core_components, _ = format_potential_core_components(batch, components)
+        prompt = format_cluster_prompt(
+            potential_core_components, current_module_tree, current_module_name
+        )
+        request_fingerprint = (
+            clustering_request_fingerprint(config, prompt) if batch_cache is not None else ""
+        )
+        prepared[i] = (batch, batch_label, prompt, request_fingerprint)
         if batch_cache is not None:
-            logger.info(
-                "Clustering batch cache for %r: %d on-disk entries (%d for this scope), %d batches to run.",
-                cache_scope,
-                batch_cache.entry_count(),
-                batch_cache.scope_entry_count(cache_scope),
-                len(batches),
+            cached = batch_cache.lookup(
+                cache_scope, i, batch, request_fingerprint=request_fingerprint
             )
-        # 并发只发生在「纯 LLM 拉取」段：prompt、缓存 lookup/store、合并、fallback
-        # 命名全部留在主线程按批次原序执行，保证合并顺序、缓存键与串行完全一致。
-        # 每个批次仍拿未变的 current_module_tree（不传入累积中的 merge），所以批次间
-        # 互不依赖，天然可并行。
+            if cached is not None:
+                cache_hits += 1
+                partials[i] = cached
+                continue
+        missing.append(i)
+
+    def _fetch_batch(i: int) -> tuple[int, dict[str, Any] | None, BaseException | None]:
+        batch, batch_label, prompt, _ = prepared[i]
         try:
-            concurrency = int(
-                getattr(config, "cluster_batch_concurrency", None)
-                or os.getenv("CODEWIKI_CLUSTER_CONCURRENCY")
-                or 4
+            # Each batch gets the *unmodified* current_module_tree: passing the
+            # accumulating merge would flip format_cluster_prompt into its
+            # module-level variant mid-partition.
+            res = _cluster_via_llm(
+                batch,
+                components,
+                config,
+                current_module_tree,
+                current_module_name,
+                batch_label,
+                completer,
+                prompt=prompt,
             )
-        except (TypeError, ValueError):
-            concurrency = 4
-        concurrency = max(1, min(concurrency, 8))
+            return i, res, None
+        except Exception as exc:  # noqa: BLE001 — re-raised on main thread in batch order
+            return i, None, exc
 
-        prepared: dict[int, tuple[list[str], str, str, str]] = {}
-        partials: dict[int, dict[str, Any] | None] = {}
-        errors: dict[int, BaseException] = {}
-        missing: list[int] = []
-        for i, batch in enumerate(batches, 1):
-            batch_label = f"{module_label} (batch {i}/{len(batches)})"
-            potential_core_components, _ = format_potential_core_components(batch, components)
-            prompt = format_cluster_prompt(
-                potential_core_components, current_module_tree, current_module_name
-            )
-            request_fingerprint = (
-                clustering_request_fingerprint(config, prompt) if batch_cache is not None else ""
-            )
-            prepared[i] = (batch, batch_label, prompt, request_fingerprint)
-            if batch_cache is not None:
-                cached = batch_cache.lookup(
-                    cache_scope, i, batch, request_fingerprint=request_fingerprint
-                )
-                if cached is not None:
-                    cache_hits += 1
-                    partials[i] = cached
-                    continue
-            missing.append(i)
-
-        def _fetch_batch(i: int) -> tuple[int, dict[str, Any] | None, BaseException | None]:
-            batch, batch_label, prompt, _ = prepared[i]
-            try:
-                # Each batch gets the *unmodified* current_module_tree: passing the
-                # accumulating merge would flip format_cluster_prompt into its
-                # module-level variant mid-partition.
-                res = _cluster_via_llm(
-                    batch,
-                    components,
-                    config,
-                    current_module_tree,
-                    current_module_name,
-                    batch_label,
-                    completer,
-                    prompt=prompt,
-                )
-                return i, res, None
-            except Exception as exc:  # noqa: BLE001 — re-raised on main thread in batch order
-                return i, None, exc
-
-        if missing and concurrency > 1 and len(missing) > 1:
-            with ThreadPoolExecutor(max_workers=min(concurrency, len(missing))) as pool:
-                for i, res, err in pool.map(_fetch_batch, missing):
-                    partials[i] = res
-                    if err is not None:
-                        errors[i] = err
-        else:
-            for i in missing:
-                _, res, err = _fetch_batch(i)
+    if missing and concurrency > 1 and len(missing) > 1:
+        with ThreadPoolExecutor(max_workers=min(concurrency, len(missing))) as pool:
+            for i, res, err in pool.map(_fetch_batch, missing):
                 partials[i] = res
                 if err is not None:
                     errors[i] = err
+    else:
+        for i in missing:
+            _, res, err = _fetch_batch(i)
+            partials[i] = res
+            if err is not None:
+                errors[i] = err
 
-        for i, batch in enumerate(batches, 1):
-            batch_label = prepared[i][1]
-            request_fingerprint = prepared[i][3]
-            if i in errors:
-                err = errors[i]
-                # 熔断是 BaseException 不走这里；普通异常保持上游「单批失败降级、不拖垮整轮」语义。
-                logger.warning("Clustering LLM call raised for %s: %s", batch_label, err)
-            partial = partials.get(i)
-            # Only validated LLM responses are resumable. A structural fallback
-            # keeps this pass usable but must be retried after a later failure.
-            if batch_cache is not None and partial and i not in errors and i in missing:
-                batch_cache.store(
-                    cache_scope, i, batch, partial, request_fingerprint=request_fingerprint
-                )
-            if not partial or i in errors:
-                name = _batch_fallback_name(batch, components, module_tree)
-                partial = {
-                    name: {
-                        "path": _common_path_prefix(
-                            [components[n].relative_path for n in batch if n in components]
-                        ),
-                        "components": list(batch),
-                    }
-                }
-                logger.warning(
-                    "Clustering failed for %s; keeping its %d components as fallback module '%s'.",
-                    batch_label,
-                    len(batch),
-                    name,
-                )
-            _merge_module_trees(module_tree, partial)
-        if batch_cache is not None:
-            logger.info(
-                "Clustering batch cache for %r: %d/%d batches from cache, %d LLM batch call(s) this pass.",
-                cache_scope,
-                cache_hits,
-                len(batches),
-                len(batches) - cache_hits,
+    for i, batch in enumerate(batches, 1):
+        batch_label = prepared[i][1]
+        request_fingerprint = prepared[i][3]
+        if i in errors:
+            err = errors[i]
+            # 熔断是 BaseException 不走这里；普通异常保持上游「单批失败降级、不拖垮整轮」语义。
+            logger.warning("Clustering LLM call raised for %s: %s", batch_label, err)
+        partial = partials.get(i)
+        # Only validated LLM responses are resumable. A structural fallback
+        # keeps this pass usable but must be retried after a later failure.
+        if batch_cache is not None and partial and i not in errors and i in missing:
+            batch_cache.store(
+                cache_scope, i, batch, partial, request_fingerprint=request_fingerprint
             )
+        if not partial or i in errors:
+            name = _batch_fallback_name(batch, components, module_tree)
+            partial = {
+                name: {
+                    "path": _common_path_prefix(
+                        [components[n].relative_path for n in batch if n in components]
+                    ),
+                    "components": list(batch),
+                }
+            }
+            logger.warning(
+                "Clustering failed for %s; keeping its %d components as fallback module '%s'.",
+                batch_label,
+                len(batch),
+                name,
+            )
+        _merge_module_trees(module_tree, partial)
+    if batch_cache is not None:
+        logger.info(
+            "Clustering batch cache for %r: %d/%d batches from cache, %d LLM batch call(s) this pass.",
+            cache_scope,
+            cache_hits,
+            len(batches),
+            len(batches) - cache_hits,
+        )
 
     module_tree = normalize_module_partition(module_tree, candidates, components)
     if len(module_tree) <= 1:
@@ -669,25 +695,56 @@ def cluster_modules(
             module_info.pop("path", None)
             value[module_name] = module_info
 
+    sub_tasks: list[tuple[str, dict[str, Any], list[str], set[str], list[str], dict[str, Any]]] = []
     for module_name, module_info in module_tree.items():
         sub_files = component_files(module_info["components"], components)
         # Reuse original leaves for coverage diagnostics, not the added file
         # representatives. The next call reconstructs its complete candidate set.
         sub_leaves = [cid for cid in leaves if components[cid].relative_path in sub_files]
-
-        current_module_path.append(module_name)
+        # Pass an isolated read-only snapshot of the tree so worker threads never
+        # touch shared mutable state; only prompt context uses current_module_tree.
+        tree_snapshot = deepcopy(current_module_tree)
         module_info["children"] = {}
-        module_info["children"] = cluster_modules(
-            sub_leaves,
-            components,
-            config,
-            current_module_tree,
-            module_name,
-            current_module_path,
-            completer=completer,
-            scope_files=sub_files,
+        sub_tasks.append(
+            (module_name, module_info, sub_leaves, sub_files, [*current_module_path, module_name], tree_snapshot)
         )
-        current_module_path.pop()
+
+    # Subtree clustering is also LLM-bound; run independent siblings concurrently
+    # (bounded by the global _CLUSTER_LLM_SEM) and merge back in deterministic order.
+    concurrency = min(_resolve_cluster_concurrency(config), len(sub_tasks))
+    if concurrency > 1:
+        def _run_subtask(task):
+            module_name, _, sub_leaves, sub_files, path_snapshot, tree_snapshot = task
+            return cluster_modules(
+                sub_leaves,
+                components,
+                config,
+                tree_snapshot,
+                module_name,
+                path_snapshot,
+                completer=completer,
+                scope_files=sub_files,
+            )
+
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            child_results = list(pool.map(_run_subtask, sub_tasks))
+    else:
+        child_results = [
+            cluster_modules(
+                sub_leaves,
+                components,
+                config,
+                tree_snapshot,
+                module_name,
+                path_snapshot,
+                completer=completer,
+                scope_files=sub_files,
+            )
+            for module_name, _, sub_leaves, sub_files, path_snapshot, tree_snapshot in sub_tasks
+        ]
+
+    for (_, module_info, *_), children in zip(sub_tasks, child_results):
+        module_info["children"] = children
 
     validate_module_file_coverage(module_tree, components, scope_files)
     return module_tree
@@ -735,6 +792,22 @@ def _parse_super_group_response(response: str | None) -> dict[str, Any] | None:
     return grouping
 
 
+def _resolve_super_group_member(member: Any, module_tree: dict[str, Any]) -> str | None:
+    """Match an LLM-returned module name, tolerating appended (path: ...)/[dir: ...] suffixes."""
+    if not isinstance(member, str):
+        return None
+    if member in module_tree:
+        return member
+    cleaned = re.sub(r"\s*(?:\(path:.*?\)|\[dir:.*?\])\s*$", "", member.strip())
+    if cleaned in module_tree:
+        return cleaned
+    matches = [
+        name for name in module_tree
+        if member.strip().startswith(name + " (") or member.strip().startswith(name + " [")
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def super_group_modules(
     module_tree: dict[str, Any],
     config: Config,
@@ -767,10 +840,18 @@ def super_group_modules(
         "Requesting super-grouping of %d top-level modules into architectural subsystems.",
         len(module_tree),
     )
-    if completer is not None:
-        response = completer(prompt)
-    else:
-        response = call_llm(prompt, config, model=config.cluster_model)
+    global _CLUSTER_FINISHED_CALLS
+    try:
+        with _CLUSTER_LLM_SEM:
+            if completer is not None:
+                response = completer(prompt)
+            else:
+                response = call_llm(prompt, config, model=config.cluster_model)
+    finally:
+        with _CLUSTER_STATS_LOCK:
+            _CLUSTER_FINISHED_CALLS += 1
+            done_calls = _CLUSTER_FINISHED_CALLS
+        logger.info("DSH cluster llm call finished (%d done)", done_calls)
 
     grouping = _parse_super_group_response(response)
     if grouping is None:
@@ -790,13 +871,15 @@ def super_group_modules(
             continue
         valid_members = []
         for member in members:
-            if member not in module_tree:
+            member_key = _resolve_super_group_member(member, module_tree)
+            if member_key is None:
                 logger.warning(
                     "Skipping unknown module '%s' in subsystem '%s'.",
                     member,
                     subsystem_name,
                 )
                 continue
+            member = member_key
             if member in assigned:
                 logger.warning(
                     "Module '%s' assigned to multiple subsystems; keeping its first assignment.",

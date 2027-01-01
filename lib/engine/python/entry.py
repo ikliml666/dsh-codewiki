@@ -224,7 +224,7 @@ def emit_progress(request_id, stage, percent, message="", written=0, failed=0, t
 # handler 里任何异常都被吞掉——观测失败绝不能弄崩编译。
 _DETAIL_DEFAULTS = {
     "module": "", "phase": "", "at": 0.0, "parsed": 0, "parsed_total": 0,
-    "leaf_done": 0, "leaf_total": 0, "leaf_active": False, "pages_written": 0,
+    "leaf_done": 0, "leaf_total": 0, "leaf_active": False, "pages_written": 0, "cluster_done": 0,
 }
 _DETAIL = dict(_DETAIL_DEFAULTS)
 
@@ -265,6 +265,7 @@ _DETAIL_PATTERNS = (
     (re.compile(r"LLM module clustering for (.+?) produced"), "cluster"),
     (re.compile(r"Skipping LLM module clustering for (.+?) because"), "cluster"),
     (re.compile(r"Skipping LLM clustering result for (.+?) because"), "cluster"),
+    (re.compile(r"DSH cluster llm call finished"), "cluster-done"),
     (re.compile(r"Requesting super-grouping of \d+ top-level modules"), "super-group"),
     (re.compile(r"Super-grouping consolidated \d+ top-level modules"), "super-group"),
 )
@@ -283,6 +284,11 @@ class _DetailHandler(logging.Handler):
                 match = pattern.search(message)
                 if not match:
                     continue
+                if phase == "cluster-done":
+                    # 本地自增而非读引擎全局计数：引擎计数跨轮累加而 _reset_detail 每轮清零，
+                    # 直接读全局值会让第二轮首条日志就把进度顶到 95%。
+                    _DETAIL["cluster_done"] += 1
+                    return
                 _DETAIL["phase"] = phase
                 if phase == "leaf-finished":
                     _DETAIL["pages_written"] = max(_DETAIL["pages_written"], int(match.group(1)))
@@ -696,6 +702,14 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
             if _DETAIL.get("leaf_active") and _DETAIL.get("leaf_total", 0) > 0:
                 return articles_percent(_DETAIL["leaf_done"], _DETAIL["leaf_total"])
             return articles_percent(written, expected_total(written))
+        if int(stage or 0) == 2 and not mode["incremental"] and stage_progress < 1.0:
+            # 阶段 2 的 update_stage 同样被 verbose 门控，stage_progress 恒为 0，面板
+            # 会一直停在「聚类模块 0%」。按已完成的聚类 LLM 调用数走单调饱和曲线
+            # （1 - 0.78^n）：并发子模块不断派生新任务时也不会回退，每次调用返回
+            # 都有可见推进；完成帧（stage_progress>=1.0）仍走下面的 100%。
+            done_calls = _DETAIL.get("cluster_done", 0)
+            p = 0.06 if done_calls <= 0 else min(0.95, 1.0 - (0.78 ** done_calls))
+            return percent_of(2, p)
         if int(stage or 0) == 1 and _DETAIL["parsed_total"] > 0 and stage_progress < 1.0:
             # 阶段 1 的 stage_progress 恒为 0（update_stage 全在 `if self.verbose:`
             # 里），真实进度只能从逐文件日志里数——否则整段 3 分钟以上一动不动。
