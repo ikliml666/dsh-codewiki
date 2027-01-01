@@ -201,5 +201,43 @@ class VendorOrchestratorChangesTests(unittest.TestCase):
         self.assertTrue(any(it["kind"] == "interface_changed" for it in items), items)
 
 
+class ReclusterDedupeAndDocGuardTests(unittest.TestCase):
+    def test_uniquify_subtree_names_avoids_cross_tree_and_inner_collisions(self):
+        from codewiki.src.be.updater.orchestrator import _uniquify_subtree_names
+
+        sub = {
+            "engine_2": {"components": ["a"], "children": {}},
+            "sub": {"components": ["b"], "children": {"engine_2": {"components": ["c"], "children": {}}}},
+        }
+        out = _uniquify_subtree_names(sub, "parent", {"engine_2"})
+        names = []
+        def collect(level):
+            for k, v in level.items():
+                names.append(k)
+                collect(v.get("children") or {})
+        collect(out)
+        self.assertEqual(len(names), len(set(names)), f"names must be unique: {names}")
+        self.assertTrue(all(n != "engine_2" for n in names), names)
+
+    def test_doc_written_checks_exact_module_path_before_bare_name(self):
+        import tempfile
+        from codewiki.src.be.agent_tools.doc_guard import doc_written
+
+        d = tempfile.mkdtemp()
+        nested = Path(d, "Parent", "Dup.md")
+        nested.parent.mkdir(parents=True, exist_ok=True)
+        nested.write_text("# Dup\ncontent is long enough\n", encoding="utf-8")
+        # 树里另一个分支排在前面也有同名 Dup：裸名 find_doc 会找 Parent2/Dup.md 或根目录 Dup.md
+        tree = {
+            "Parent2": {"children": {"Dup": {"components": ["x"], "children": {}}}, "components": []},
+            "Parent": {"children": {"Dup": {"components": ["y"], "children": {}}}, "components": []},
+        }
+        self.assertFalse(Path(d, "Dup.md").exists())
+        self.assertTrue(
+            doc_written(d, "Dup", ["Parent", "Dup"], tree, "hierarchical"),
+            "exact nested page exists on disk; must not be reported missing due to same-name collision",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
