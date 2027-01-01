@@ -1,289 +1,306 @@
 ---
-title: FSoft 引擎 Python 运行时：增量适配层与树覆盖补齐
+title: FSoft 引擎 Python 运行时：增量计划冻结、现场续跑与文件归属补齐
 type: module
 source_files:
   - lib/engine/python/fsoft_runtime.py
   - lib/engine/python/tree_coverage.py
 tags: []
 generated_by: fsoft-native
-fsoft_page: Documentation_Production_and_FSoft_Engine_Runtime/FSoft_Engine_Python_Runtime/FSoft_Engine_Python_Runtime_incremental_adapters.md
+fsoft_page: Wiki_generation_and_quality_engine/Fsoft_Engine_Python_runtime/Fsoft_Engine_Python_runtime_incremental_adapters.md
 ---
-# FSoft 引擎 Python 运行时：增量适配层与树覆盖补齐
+# FSoft 引擎 Python 运行时：增量计划冻结、现场续跑与文件归属补齐
 
-本模块是 FSoft 原生引擎增量更新链路的「现场适配层」，由两个 Python 文件构成：
+本模块是 FSoft 原生引擎增量轮（`action=update`）的**进程内适配层**，由 `lib\engine\python\fsoft_runtime.py` 与 `lib\engine\python\tree_coverage.py` 组成。它不实现依赖图 diff、模块聚类或文章写作，而是在不改动 vendor 源码的前提下，对上游 `IncrementalUpdater.run` 与 `LeafAgentRunner.run` 做 monkeypatch，解决两个长期困扰增量编译的问题：
 
-- `lib\engine\python\fsoft_runtime.py`：冻结首轮执行计划、按叶子粒度追加进度、在中断后现场断点续跑（不还原目录、不重放 Step 0–4），清单中标注的核心组件 `fsoft_runtime.py::_load_completed` 对应其断点计划与进度加载回放链路（由 `_try_load_plan`、`_replay_progress` 实现）。
-- `lib\engine\python\tree_coverage.py`：补齐 `module_tree` 未收录文件的叶子归属，其中核心组件 `file_owner` 查询某个文件被哪个叶子认领，`adopt_unowned_files` 执行实际补挂。
+1. **中断后重跑代价过高**：上游每轮增量都要重跑 Step 0–4（图 diff、RoutingAgent、重聚类 LLM），且因 `docsDir` 已被上一轮半成品污染而误报 `no_change` / `full_fallback`。本层把首轮计划一次性冻结到 `dsh_leaf_plan.json`，叶子粒度追加 `dsh_leaf_progress.jsonl`，在 `resume=True` 时校验图哈希、精确恢复现场、回放账本 delta 后直接续跑剩余叶子与 Step 6 收尾。
+2. **历史未归属文件导致每轮校验失败**：上游 `validate_module_file_coverage` 要求依赖图里的每个文件都被某个叶子认领，而 Step 2 的 `repair_tree` 只处理本轮 `diff.added` 组件。`tree_coverage.py` 按上游自身规则把遗漏文件补挂到最合适的已有叶子上，使增量具备自愈能力。
 
-它不实现依赖图、聚类或文章写作算法，而是在上游 `codewiki.src.be.updater.orchestrator.IncrementalUpdater` 与 `codewiki.src.be.updater.leaf_agent.LeafAgentRunner` 上做轻量猴补丁（monkey-patch），使长跑的增量轮具备可恢复性与自愈性。入口装配见 [入口与通道守卫](fsoft-engine-python-runtime-entry-and-channel-guard.md)，源码分析面见 [源码分析](fsoft-engine-python-runtime-source-analysis.md)，Python 运行时总览见 [FSoft 引擎 Python 运行时](fsoft-engine-python-runtime.md)。
+父模块概览见 [Fsoft_Engine_Python_runtime](fsoft-engine-python-runtime.md)；入口协议、进度映射与熔断见 [Fsoft_Engine_Python_runtime_protocol_and_progress](fsoft-engine-python-runtime-protocol-and-progress.md)；源码分析面见 [Fsoft_Engine_Python_runtime_source_surface_and_search](fsoft-engine-python-runtime-source-surface-and-search.md)。
 
-## 1. 模块职责与问题背景
+## 1. 核心组件与职责
 
-### 1.1 为什么需要冻结计划 + 现场续跑
-
-上游增量更新（Step 0–6）中，Step 0–4 负责旧图加载、图 diff、RoutingAgent、重聚类并产出执行计划，Step 5 按叶子顺序串行写文章，Step 6 做收尾校验。一次完整的增量轮可能耗时数十分钟，若进程被超时、静默熔断或用户取消打断（见 [引擎入口、结果契约与输出](engine-entrypoint-result-contract-and-output.md) 中的 `runEngine`），旧版断点方案通过整目录还原 `docsDir` 再重放 Step 0–4 来恢复，存在三类代价：
-
-1. 重复调用 RoutingAgent / 重聚类 LLM；
-2. 反复重写全量 `completed` 字典造成 O(N²) IO；
-3. 现场已落盘的页面会让上游误判 `no_change` 或 `full_fallback`。
-
-本模块的做法是**将计划与进度与现场页面分离**：首轮一次性冻结计划与页基线，每完成一片无模型失败的叶子追加一行进度；续跑时只把现场「恢复到与当前进度一致」的状态，然后把冻结计划直接交回上游 `IncrementalUpdater._run(..., plan=plan, skip_pages=done_pages)` 执行剩余叶子与 Step 6。
-
-### 1.2 为什么需要树覆盖补齐
-
-上游 `validate_module_file_coverage` 要求「依赖图里出现的每个文件都被某个叶子模块认领」，而 Step 2 的 `repair_tree` 只处理本轮 `diff.added` 的组件。历史上某轮未写入树的文件（例如新增文件正好落在 `full_fallback` 轮、或当时组件不属于叶子类型）永远不进树，之后每轮增量都会在校验处抛出 `Invalid module file coverage: missing=[...]` 且不会自愈。`tree_coverage.py` 按上游自己的路由规则把这些文件补挂到最合适的已有叶子上，不改任何已写页面。
-
-## 2. 架构与依赖
-
-```mermaid
-flowchart TD
-  subgraph NodeLayer["Node 侧调度层"]
-    N1["lib/engine/client.js::runEngine"]
-    N2["lib/engine/native-run.js"]
-    N3["cordis.patch.yml / nativeEngine 配置"]
-  end
-  subgraph EntryLayer["Python 薄入口"]
-    E1["lib/engine/python/entry.py::action_generate"]
-    E2["bridge_progress / _DETAIL_PATTERNS"]
-  end
-  subgraph AdapterLayer["增量适配层（本模块）"]
-    A1["fsoft_runtime.py::install_incremental_adapters"]
-    A2["wrapped_run 计划冻结与现场续跑"]
-    A3["_install_progress_tap 叶子进度采集"]
-    A4["tree_coverage.py::adopt_unowned_files / file_owner"]
-    A5["_try_load_plan / _replay_progress"]
-  end
-  subgraph Upstream["上游 FSoft codewiki"]
-    U1["IncrementalUpdater._plan / _run / _execute_plan"]
-    U2["LeafAgentRunner.run"]
-    U3["route_by_rules / compute_valid_leaf_types / filter_leaf_nodes"]
-    U4["validate_module_file_coverage"]
-  end
-  subgraph Disk["docsDir 现场文件"]
-    D1["dsh_leaf_plan.json"]
-    D2["dsh_leaf_progress.jsonl"]
-    D3["docsDir.dsh-leaf-base 基线页快照"]
-    D4["已写 .md 页面与 module_tree.json"]
-  end
-
-  N3 --> N2 --> N1 --> E1
-  E1 -->|is_update 且调用 install_incremental_adapters| A1
-  A1 -->|猴补丁 __init__ 与 run| U1
-  A1 -->|猴补丁 run| U2
-  A1 --> A3
-  A2 -->|计划失效时调用| A4
-  A4 --> U3
-  A4 -->|T.add_component 登记组件| D4
-  A2 -->|首轮原子写| D1
-  A3 -->|按叶子追加 JSONL| D2
-  A2 -->|首轮快照基线页| D3
-  A2 -->|续跑读取计划与进度| A5
-  A5 --> D1
-  A5 --> D2
-  A2 -->|恢复未完成基线页 / 清理半成品页| D3
-  A2 -->|回放 delta 到 record| U1
-  U1 -->|Step 6 覆盖校验| U4
-  E2 -->|解析 DSH leaf progress 与 Updating leaf 日志| U2
-```
-
-### 2.1 与系统其它模块的边界
-
-| 相邻模块 | 交互方式 | 说明 |
+| 文件 | 核心符号 | 职责 |
 | --- | --- | --- |
-| [入口与通道守卫](fsoft-engine-python-runtime-entry-and-channel-guard.md) | `entry.py::action_generate` 在 `is_update=True` 时调用 `install_incremental_adapters(resume=payload.get("resume") is True)` | 仅在增量轮挂载适配，全新生成轮绝不读取或跳过旧断点；`channel_breaker` 的熔断异常会穿透补丁层 |
-| [源码分析](fsoft-engine-python-runtime-source-analysis.md) | `source_surface.py` 的排除规则经 `config["agent_instructions"]["exclude_patterns"]` 影响图 diff | 图 diff 的输入决定 `_graph_fingerprint` 是否变化 |
-| [引擎入口、结果契约与输出](engine-entrypoint-result-contract-and-output.md) | `client.js::runEngine` 负责超时、静默、取消与进程树终止 | 中断后由 Node 侧以 `resume=True` 重新发起 `update` 请求，触发本模块续跑 |
-| [原生运行时生命周期与快照状态](native-runtime-lifecycle-and-snapshot-state.md) | Node 侧负责 `docsDir` 的水合与落地 | 本模块只在 `docsDir` 内维护自己的断点文件与基线快照，不触碰 Node 侧基线提交 |
-| [文章与 Wiki 文档管线](article-and-wiki-document-pipeline.md) | 写出的 `.md` 页面最终进入文章契约与质量门禁 | 半成品页清理保证未完成叶子的 `page_exists` 状态与首轮一致 |
-| [构建、打包与配置](build-packaging-and-configuration.md) | `setup-env.sh`、`cordis.patch.yml`、`package.json` | 提供闭合的 Python venv 与 `nativeEnginePython` / `nativeEngineTimeoutMs` 等配置 |
+| `lib\engine\python\fsoft_runtime.py` | `install_incremental_adapters`、`ADAPTER_VERSION`、`PLAN_FILENAME`、`PROGRESS_FILENAME` | 安装 `IncrementalUpdater.run` 与 `LeafAgentRunner.run` 包装；计划冻结、断点续跑、进度追加与账本回放 |
+| `lib\engine\python\fsoft_runtime.py` | `plan_path`、`progress_path`、`base_snapshot_dir`、`clear_checkpoint`、`_atomic_write_json`、`_append_jsonl` | 断点与基线快照路径约定、原子写、追加写、旧版断点清理 |
+| `lib\engine\python\fsoft_runtime.py` | `_graph_fingerprint`、`_try_load_plan`、`_snapshot_base_pages`、`_restore_resume_scene`、`_reset_to_base_snapshot`、`_restore_prev_graph_from_snapshot`、`_done_rel_sets`、`_replay_progress` | 图哈希校验、基线快照与现场恢复、进度解析与 delta 回放 |
+| `lib\engine\python\fsoft_runtime.py` | `_list_md_files`、`_md_hashes`、`_merge_delta`、`_install_progress_tap`、`_RECORD_LISTS` | 页面枚举与 SHA1 指纹、账本合并、叶子进度采集 |
+| `lib\engine\python\tree_coverage.py` | `file_owner`、`adopt_unowned_files`、`_leaf_files`、`_nearest_leaf`、`_shared_prefix`、`_dirname` | 查询文件归属；按「同文件 → 同目录 → 邻居多数 → 目录最近邻」把未归属文件补挂到已有叶子 |
 
-## 3. 关键数据结构与持久化布局
+关键常量：
 
-`fsoft_runtime.py` 定义了以下常量与路径函数：
+- `ADAPTER_VERSION = 5`：冻结计划的版本号；Node 侧 `lib/engine/native-state.js::hasFrozenLeafPlan` 硬编码要求 `version === 5`，并同时检查同级快照目录 `<docsDir>.dsh-leaf-base` 是否存在。
+- `PLAN_FILENAME = "dsh_leaf_plan.json"`、`PROGRESS_FILENAME = "dsh_leaf_progress.jsonl"`：均位于本轮 `docsDir` 内，不进入跨轮受管状态。
+- `_RECORD_LISTS = ("calls", "verdicts", "pages_written", "pages_removed", "write_set_violations", "detector_notes", "errors")`：需要按叶子粒度采集并回放的 `UpdateRecord` 列表字段；另加字典 `write_sets`。
+- `logger = logging.getLogger("codewiki.src.be")`：与 `entry.py::attach_detail_tap` 挂载只读 `_DetailHandler` 的 logger 同名，因此续跑与补挂的 INFO 日志会进入进度详情/日志链路。
 
-- `ADAPTER_VERSION = 5`：断点格式版本，与 `graph_hash` 共同参与有效性校验。
-- `PLAN_FILENAME = "dsh_leaf_plan.json"`、`plan_path(docs_dir)`：冻结计划路径。
-- `PROGRESS_FILENAME = "dsh_leaf_progress.jsonl"`、`progress_path(docs_dir)`：按叶子追加的进度路径。
-- `base_snapshot_dir(docs_dir)`：`Path(docs_dir).parent / (Path(docs_dir).name + ".dsh-leaf-base")`，即与 `docsDir` 同级的基线页快照目录，避免把快照混进产物目录。
-- `_RECORD_LISTS`：需要从 `record` 增量采集并回放的账本字段，包含 `calls`、`verdicts`、`pages_written`、`pages_removed`、`write_set_violations`、`detector_notes`、`errors`；另有 `write_sets` 字典单独处理。
+## 2. 架构与组件关系
 
 ```mermaid
-flowchart LR
-  P["dsh_leaf_plan.json"] --> P1["version: 5"]
-  P --> P2["graph_hash: SHA-256 of new_graph"]
-  P --> P3["base_pages: 相对路径列表"]
-  P --> P4["plan: new_tree, reports, order, 图 diff, 重聚类删除清单"]
-  G["dsh_leaf_progress.jsonl"] --> G1["每行一个已完成叶子"]
-  G1 --> G2["page: 叶子页名（去重键）"]
-  G1 --> G3["delta: 七个 RECORD_LISTS 字段 + write_sets"]
-  G1 --> G4["written_rel_paths: 本叶子新建的 .md 相对路径"]
-  S["docsDir.dsh-leaf-base/"] --> S1["首轮开始前基线 .md 页按相对路径复制"]
+flowchart TB
+  subgraph NodeSide["Node 侧编排与状态"]
+    NR["native-run.js runNativeJob<br/>effectiveResume = hasFrozenLeafPlan"]
+    NS["native-state.js<br/>isStateDocPath / hasFrozenLeafPlan"]
+    CL["client.js runEngine<br/>一行 JSON 请求"]
+    EN["entry.py action_generate<br/>is_update 时安装适配"]
+  end
+
+  subgraph PySide["Python 进程内 monkeypatch"]
+    INST["install_incremental_adapters<br/>_ALLOW_RESUME 模块级开关"]
+    WRAP["wrapped_run<br/>包装 IncrementalUpdater.run"]
+    TAP["tapped_run<br/>包装 LeafAgentRunner.run"]
+    COV["tree_coverage.py<br/>adopt_unowned_files"]
+    ORIG["上游 IncrementalUpdater._plan / _run<br/>LeafAgentRunner.run"]
+  end
+
+  subgraph Disk["docsDir 与同级快照"]
+    PLAN["dsh_leaf_plan.json<br/>version / graph_hash / base_pages / plan"]
+    PROG["dsh_leaf_progress.jsonl<br/>key / delta / changed_rel / removed_rel"]
+    SNAP["docsDir.dsh-leaf-base<br/>基线 .md 与状态文件"]
+    PREV["temp/dependency_graphs/*.prev.json"]
+  end
+
+  NR -->|"resume 字段、updateOptions.extra.resume"| CL
+  NR --> NS
+  NS -->|"排除断点文件不入库"| NS
+  CL -->|"stdin action=update"| EN
+  EN -->|"install_incremental_adapters(resume)"| INST
+  INST --> WRAP
+  INST --> TAP
+  WRAP -->|"首轮 _plan 后补挂"| COV
+  WRAP -->|"plan=plan, skip_pages"| ORIG
+  TAP -->|"单叶执行前后取 delta"| ORIG
+  WRAP -->|"原子写一次"| PLAN
+  WRAP -->|"续跑前校验"| PLAN
+  WRAP -->|"校验 / 恢复"| SNAP
+  WRAP -->|"用基线图覆盖"| PREV
+  TAP -->|"每叶追加一行 fsync"| PROG
+  WRAP -->|"回放账本 delta"| PROG
+  WRAP -->|"结束后 clear_checkpoint"| PLAN
+  WRAP -->|"结束后 clear_checkpoint"| PROG
 ```
 
-写入策略：
+### 与上下游模块的契约
 
-- `_atomic_write_json(path, payload)`：写 `<文件名>.<pid>.<time_ns>.tmp`，`flush` + `os.fsync` 后 `os.replace`，保证冻结计划要么完整存在要么不存在。
-- `_append_jsonl(path, row)`：以追加模式写一行紧凑 JSON 并 `os.fsync`，避免重写全量 `completed` 字典。
-- `_try_load_plan` 与 `_replay_progress` 对最后一行崩溃截断采用容错策略：忽略 `ValueError` 的残行，按 `page` 去重，不因单行损坏否定整个断点；但计划文件本身 JSON 损坏或读取失败时降级为正常首轮。
+| 对端 | 交互点 | 参见 |
+| --- | --- | --- |
+| `lib/engine/native-run.js` | `resume` 参数与 `updateOptions.extra.resume` 一起下发；当 `nativeState.hasFrozenLeafPlan(docsDir)` 为真时设置 `effectiveResume = true` 并跳过标准基线水合与陈页/缺页预检 | [原生引擎编排与严格终态裁决](engine-execution-client-and-process-lifecycle-native-orchestration.md) |
+| `lib/engine/native-state.js` | `isStateDocPath` 显式排除 `dsh_leaf_plan.json` / `dsh_leaf_progress.jsonl` 及其 `.tmp` 文件，避免断点进入跨轮受管状态；`hasFrozenLeafPlan` 校验 `version === 5` 与快照目录 | [引擎清单、原生状态与工作区快照](engine-manifest-native-state-and-workspace-snapshots.md) |
+| `lib/engine/python/entry.py` | `action_generate` 在 `is_update` 为真时调用 `install_incremental_adapters(resume=payload.get("resume") is True)`；`_DetailHandler` 识别 `DSH leaf progress` / `DSH leaf finished` / `Updating leaf` 日志以驱动面板进度 | [入口协议、进度映射与模型通道熔断](fsoft-engine-python-runtime-protocol-and-progress.md) |
+| `lib/engine/client.js` | 以 `{requestId, action, ...payload}` 平铺写 stdin；超时/静默按 `writtenCount` 判 `partial`，这是断点文件得以留存供下一轮续跑的前提 | [进程启动与协议客户端](engine-execution-client-and-process-lifecycle-protocol-client.md) |
+| `lib/engine/contract.js` | `updateOutcome`（`incremental` / `no_change` / `full_fallback` / `detector_failure`）决定基线是否推进，续跑避免误报 `no_change` 与 `full_fallback` | [引擎结果契约校验](engine-result-contract-validation.md) |
+| `tools/fsoft-engine/setup-env.sh` | 在插件仓库外建独立 venv，以 `--no-deps` 安装冻结清单并 editable 安装 FSoft 源码，使 `codewiki.src.be.updater.*`、`module_scope`、`tree_repair` 等上游模块可被本层导入；`pip check` 与 import 冒烟保证依赖闭合 | [构建、补丁、清单与环境配置](build-patch-manifest-and-environment-configuration.md) |
 
-## 4. 计划冻结与现场续跑流程
+## 3. 安装与开关语义
 
-`install_incremental_adapters(resume=False)` 是唯一安装入口，具备幂等性（通过 `IncrementalUpdater._dsh_plan_resume_installed` 与 `LeafAgentRunner._dsh_progress_tap_installed` 标记），并做三件事：
+`install_incremental_adapters(resume: bool = False)` 的开关存放在模块级 `_ALLOW_RESUME`，**重复调用会更新它**，不受首次 monkeypatch 闭包影响。两道幂等守卫防止同一进程内重复包装：
 
-1. 在 `IncrementalUpdater.__init__` 上记录 `self._dsh_resume = bool(resume)`，同时设置类属性 `_dsh_allow_resume_default`；
-2. 用 `wrapped_run` 替换 `IncrementalUpdater.run`（签名保持 `(old_graph_path, new_graph, leaf_nodes, revision)`）；
-3. 调用 `_install_progress_tap()` 安装叶子进度采集。
+- `IncrementalUpdater._dsh_plan_resume_installed`
+- `LeafAgentRunner._dsh_progress_tap_installed`
+
+调用时机在 `entry.py::action_generate` 构造 `CLIDocumentationGenerator` 之前且仅在 `is_update=True` 时执行：
+
+```python
+if is_update:
+    from fsoft_runtime import install_incremental_adapters
+    install_incremental_adapters(resume=payload.get("resume") is True)
+```
+
+由此形成两条清晰路径：
+
+- **首轮 / 计划失效**：所有增量轮都会冻结首轮计划；`resume=False` 时绝不读取或跳过旧断点。
+- **现场续跑**：仅当 Node 侧 `effectiveResume` 为真且 Python 侧 `_try_load_plan` 校验通过时，才跳过已完成叶子直接推进 Step 5 剩余部分与 Step 6 收尾。
+
+## 4. 首次执行：计划冻结
 
 ```mermaid
 flowchart TD
-  Start["wrapped_run 被上游调用"] --> Hash["_graph_fingerprint(new_graph) 计算图指纹"]
-  Hash --> Allow{"resume 或 self._dsh_resume?"}
-  Allow -->|是| Load["_try_load_plan(docs_dir, graph_hash)"]
-  Load --> Valid{"版本=5 且 graph_hash 一致 且 plan/base_pages 类型正确?"}
-  Valid -->|否| Clear1["clear_checkpoint(docs_dir)"]
-  Valid -->|是| Skip["得到 plan, done_pages, base_pages"]
-  Skip --> R1["_restore_unfinished_base_pages 还原未完成基线页"]
-  R1 --> R2["_clean_half_written_pages 删除半成品新页"]
-  R2 --> R3["_replay_progress 回放 delta 到 updater.record"]
-  R3 --> Hit["记录跳过叶子数并沿用冻结 plan"]
-  Clear1 --> Plan
-  Allow -->|否| Plan["plan is None"]
-  Hit --> Orig
-  Plan --> Clear2["clear_checkpoint(docs_dir)"]
-  Clear2 --> P1["await self._plan(...) 执行 Step 0-4"]
-  P1 --> Early{"planned 含 early_outcome?"}
-  Early -->|是| RetEarly["直接返回 early_outcome"]
-  Early -->|否| Adopt["adopt_unowned_files(tree, new_graph, self.opts)"]
-  Adopt --> Note["有补挂则写入 rec.detector_notes"]
-  Note --> Snap["_snapshot_base_pages(docs_dir) 快照当前基线页"]
-  Snap --> Write["_atomic_write_json(plan_path, version/graph_hash/base_pages/plan)"]
-  Write --> Orig["orig_run(self, old_graph_path, new_graph, leaf_nodes, revision, plan=plan, skip_pages=skip_pages)"]
-  Orig --> Clear3["clear_checkpoint(docs_dir)"]
-  Clear3 --> Ret["返回 record"]
+  A["wrapped_run 进入"] --> B["graph_hash = _graph_fingerprint(new_graph)"]
+  B --> C{"_ALLOW_RESUME 且<br/>_try_load_plan 成功?"}
+  C -->|"是"| R["现场续跑分支 见第 6 节"]
+  C -->|"否"| D["clear_checkpoint<br/>清理旧计划与进度"]
+  D --> E["base_pages = _snapshot_base_pages<br/>复制当前 .md 与状态文件到快照目录"]
+  E --> F["planned = await self._plan<br/>Step 0-4"]
+  F --> G{"含 early_outcome?"}
+  G -->|"是"| H["clear_checkpoint 并返回 early_outcome"]
+  G -->|"否"| I["plan = planned.plan"]
+  I --> J["adopt_unowned_files(new_tree, new_graph, opts)<br/>补挂历史未归属文件"]
+  J --> K["有补挂则写 rec.detector_notes"]
+  K --> L["_atomic_write_json<br/>dsh_leaf_plan.json"]
+  L --> M["orig_run(..., plan=plan, skip_pages=set())"]
+  M --> N["clear_checkpoint(docs_dir)"]
+  N --> O["返回 record"]
 ```
 
-### 4.1 图指纹与有效性判定
+关键不变量：
 
-`_graph_fingerprint(new_graph)` 按 `cid` 排序，对每个 `Node` 计算 `cid + \0 + source_code + \0 + sorted(depends_on) + \n` 的 SHA-256。只要源码与依赖未再变动，哈希就不变；若源码又发生变化，则视为计划失效，清掉断点走正常首轮。
+1. **基线快照必须在 `_plan` 之前拍**：`self._plan` 内部 Step 4 就会覆写 `module_tree.json`、引用索引与依赖图；若先跑 `_plan` 再拍照，快照里就不再是本轮基线。
+2. **`_snapshot_base_pages` 的复制范围**：`docsDir` 下全部 `*.md` 的相对 POSIX 路径列表（即返回值 `base_pages`），外加 `module_tree.json`、`metadata.json`、`temp/reference_index.json`、`temp/artifact_index.json` 与 `temp/dependency_graphs/*.json`；目标为 `<docsDir>.dsh-leaf-base`（`Path(docs_dir).parent / (Path(docs_dir).name + ".dsh-leaf-base")`）。
+3. **图哈希是续跑有效性的唯一依据**：`_graph_fingerprint(new_graph)` 对排序后的组件 id 逐个拼接 `cid\0source_code\0depends_on\n` 后取 SHA-256（`source_code` / `depends_on` 用 `getattr` 容错，编码用 `"utf-8", "replace"`）。源码未再变动则哈希不变；源码再次变化则 `_try_load_plan` 判不匹配、放弃续跑。
+4. **原子写**：`_atomic_write_json` 写 `<文件名>.<pid>.<time_ns>.tmp`，`ensure_ascii=False, sort_keys=True, default=str`，`flush()` + `os.fsync()` 后 `os.replace()`，避免崩溃留下半截计划。
+5. **提前退出与结束都清理断点**：`early_outcome` 分支与 `orig_run` 正常返回后都调用 `clear_checkpoint(docs_dir)`，使断点文件只在「本轮执行中」存在，不污染下一轮受管状态。
 
-`_try_load_plan` 的失效条件包括：`version != ADAPTER_VERSION`、`graph_hash` 不匹配、`plan` 不是字典、`base_pages` 不是列表、计划文件不可读或 JSON 损坏。`clear_checkpoint` 除删除当前 `dsh_leaf_plan.json` 与 `dsh_leaf_progress.jsonl` 外，还会删除旧版（version ≤ 4）的 `dsh_leaf_checkpoint.json` 并递归删除 `base_snapshot_dir`，避免遗留文件占空间或被误读。
+`clear_checkpoint` 同时删除 `dsh_leaf_plan.json`、`dsh_leaf_progress.jsonl`、旧版（version ≤ 4）遗留的 `dsh_leaf_checkpoint.json`，以及残留的 `<docsDir>.dsh-leaf-base` 快照目录，避免占用空间与误读。
 
-### 4.2 首轮计划冻结
+## 5. 叶子进度采集（进度追加）
 
-在 `plan is None` 分支中，`wrapped_run` 先调用上游 `self._plan(old_graph_path, new_graph, leaf_nodes)` 得到模块树 `new_tree`、叶子报告 `reports`、执行顺序 `order`、图 diff 与重聚类删除清单；若返回 `early_outcome`（例如 `no_change`）则直接返回。随后：
-
-1. 调用 `adopt_unowned_files(tree, new_graph, self.opts)` 补齐未归属文件；有补挂时在 `rec.detector_notes` 追加 `补齐 N 个未归属文件到已有叶子：...`；
-2. `_snapshot_base_pages(docs_dir)` 把当前所有 `.md` 相对路径复制到 `base_snapshot_dir` 并返回 `base_pages`；
-3. `_atomic_write_json` 一次性写入冻结计划；
-4. 调用原始 `orig_run(..., plan=plan, skip_pages=set())` 执行 Step 5 / Step 6。
-
-### 4.3 续跑的现场恢复三步
-
-续跑的核心是让磁盘现场与「首轮推进到当前进度」等价，同时不还原已完成叶子的产出：
-
-1. **`_restore_unfinished_base_pages(docs_dir, base_pages, done_pages)`**：通过 `_done_written_stems(progress_path)` 从进度行 `delta.pages_written` 收集已完成叶子的页 stem，按 `_stem_for_rel(rel) = Path(rel).stem` 跳过这些页，其余基线页从快照复制回 `docsDir`。这保证未完成 `edit` 叶子看到的仍是中断前原文，而已完成叶子的新页保持原样。
-2. **`_clean_half_written_pages(docs_dir, base_pages, done_pages, gp)`**：构造保留集合 `keep = base_pages ∪ {已完成叶子行的 written_rel_paths}`（路径统一把 `\` 转为 `/`），递归枚举 `_list_md_files(docs_dir)`，删除不在 `keep` 中的 `.md`。这保证未完成 `create` 叶子看到的仍是 `page_exists=False`，与首轮一致。
-3. **`_replay_progress(rec, progress_path)`**：按已完成叶子逐行调用 `_merge_delta`，把七个账本列表与 `write_sets` 变化合并进 `updater.record`，再以 `skip_pages=done_pages` 调用 `orig_run`。跳过由上游 `IncrementalUpdater._execute_plan(skip_pages=...)` 负责，本模块只记账落盘，不决定跳过。
-
-由于计划是冻结的、进度被回放、现场页被精确对齐，续跑不会重跑图 diff、不再调用 RoutingAgent / 重聚类 LLM，也不会因现场页已写好而误报 `no_change` 或 `full_fallback`。正常结束后 `clear_checkpoint` 清理全部断点文件。
-
-## 5. 叶子粒度进度采集
-
-`_install_progress_tap()` 包装 `LeafAgentRunner.run`，签名保持 `(self, report, write_roles, component_ids)`：
+`_install_progress_tap()` 包装 `LeafAgentRunner.run`：
 
 ```mermaid
 sequenceDiagram
-  participant Up as IncrementalUpdater._execute_plan
-  participant Tap as tapped_run（进度采集）
-  participant Leaf as orig_leaf_run
-  participant Disk as dsh_leaf_progress.jsonl
-  Up->>Tap: run(report, write_roles, component_ids)
-  Tap->>Disk: 检查 plan_path 是否存在 不存在则不记账
-  Tap->>Tap: 记录 before_lists / prev_ws / before_md
-  Tap->>Leaf: await orig_leaf_run(...)
-  Leaf-->>Tap: 单叶写作完成并更新 self.record
-  Tap->>Tap: 计算 delta = 七个列表的切片 + write_sets 差异
-  alt delta.calls 中存在 error
-    Tap->>Disk: 不写进度行 告警并跳过该叶记账
-  else 无模型失败调用
-    Tap->>Tap: written_rel = sorted(after_md - before_md)
-    Tap->>Disk: _append_jsonl(page, delta, written_rel_paths)
-    Disk-->>Tap: fsync 落盘
+  participant UP as IncrementalUpdater._execute_plan
+  participant LF as LeafAgentRunner.run 原始实现
+  participant TP as tapped_run 包装
+  participant PG as dsh_leaf_progress.jsonl
+  participant FS as docsDir 文件系统
+
+  UP->>TP: tapped_run(report, write_roles, component_ids)
+  TP->>TP: plan_path 存在? 否则直接透传 orig_leaf_run
+  TP->>TP: 记录 _RECORD_LISTS 长度、deepcopy(write_sets)、_md_hashes(root)
+  TP->>LF: await orig_leaf_run(...)
+  LF-->>TP: 单叶执行完成
+  TP->>TP: 按切片位置取 delta 各列表
+  TP->>TP: 检查 delta.calls 中是否有 error
+  alt 存在模型失败调用
+    TP->>TP: 记 warning 且不写进度行
+  else 无模型失败
+    TP->>TP: delta.write_sets 仅保留变化项
+    TP->>FS: _md_hashes(root) 得 after_md
+    TP->>TP: changed_rel / removed_rel 精确相对路径
+    TP->>PG: _append_jsonl(key, delta, changed_rel, removed_rel) 并 fsync
   end
-  Tap-->>Up: 返回
+  TP-->>UP: 返回
 ```
 
-关键细节：
+要点：
 
-- 仅当 `plan_path(docs_dir).is_file()` 时才记账，避免非适配层场景往无关目录写文件。
-- `has_error` 判据遍历 `delta["calls"]`，兼容字典的 `c.get("error")` 与对象的 `getattr(c, "error", None)`；包含模型失败的叶子不记入断点进度，下次续跑会重新执行该叶子。
-- `edit` 模式就地修改的基线页已在 `before_md` 和 `base_pages` 中，因此 `written_rel_paths` 只记录新建文件，不重复记录。
-- `entry.py` 的 `_DETAIL_PATTERNS` 专门识别本链路产生的日志：`DSH leaf progress: (\d+)/(\d+) \((?:merged|running)\)`、`DSH leaf finished pages=(\d+) leaves=(\d+)/(\d+)`、`Updating leaf ... (mode=`。这些日志与进度帧经 [入口与通道守卫](fsoft-engine-python-runtime-entry-and-channel-guard.md) 中的 `bridge_progress` 和 `stage_map.py::articles_percent` 转换为面板上的「已完成 N/M 个模块」；参见 [阶段映射](fsoft-engine-python-runtime-entry-and-channel-guard.md)。
+- **跳过判断由上游负责**：`skip_pages` 由上游 `IncrementalUpdater._execute_plan` 按 `"/".join(leaf_path)` 匹配，因此 `leaf_key` 取 `"/".join(getattr(report, "leaf_path", ()) or ()) or str(report.page)`，与上游口径一致。
+- **失败叶子不记进度**：只要 `delta["calls"]` 中任一调用带非空 `error`（兼容 dict 与对象两种形态），就不追加进度行，保证续跑不会跳过失败叶子。
+- **O(N) IO 而非 O(N²)**：旧版每次重写全量 `completed` 字典；本层每完成一片叶子仅 `fsync` 追加一行 JSON，行内含该叶子的账本 delta 与实际写删文件相对路径。
+- **写删路径的精确性**：`_md_hashes(root)` 对 `docsDir` 内所有 `*.md` 计算 `sha1(bytes)` 的 `{相对 POSIX 路径: 哈希}`；`changed_rel` 为哈希变化的路径、`removed_rel` 为消失的路径。基于精确相对路径而非文件名猜测，跨目录同名文件不会互相误伤。
 
-## 6. 树覆盖补齐（`tree_coverage.py`）
+## 6. 现场续跑（resume=True）
 
-`file_owner(tree, components, relative_path)` 通过上游 `module_file_owners(tree, components)` 取得归属列表，返回第一个叶子的斜杠分隔路径，无人认领时返回 `None`。
+```mermaid
+sequenceDiagram
+  participant NR as native-run.js
+  participant EN as entry.py
+  participant WR as wrapped_run
+  participant PL as dsh_leaf_plan.json
+  participant SN as docsDir.dsh-leaf-base
+  participant PG as dsh_leaf_progress.jsonl
+  participant UP as IncrementalUpdater._run
 
-`adopt_unowned_files(tree, components, opts=None)` 的执行流程：
+  NR->>NR: effectiveResume = hasFrozenLeafPlan(docsDir)
+  NR->>EN: action=update, resume=true, 保留 docsDir 现场不水合
+  EN->>WR: install_incremental_adapters(resume=True) 后 adapter.generate
+  WR->>WR: graph_hash = _graph_fingerprint(new_graph)
+  WR->>PL: _try_load_plan 校验 version=5、graph_hash、plan/base_pages、快照目录
+  WR->>PG: 读已完成 key 集合（忽略崩溃截断行）
+  alt 计划有效
+    WR->>SN: _restore_resume_scene 精确恢复未完成叶子的现场
+    WR->>SN: _restore_prev_graph_from_snapshot 用基线图覆盖 *.prev.json
+    WR->>PG: _replay_progress 按 key 去重回放 delta 到 updater.record
+    WR->>UP: orig_run(plan=plan, skip_pages=done_keys)
+    UP-->>WR: record（Step 5 剩余叶子 + Step 6 收尾）
+    WR->>PL: clear_checkpoint
+    WR->>PG: clear_checkpoint
+  else 计划缺失或失效
+    WR->>WR: _reset_to_base_snapshot 清空非断点文件并完整还原快照
+    WR->>SN: _restore_prev_graph_from_snapshot
+    WR->>PL: clear_checkpoint
+    WR->>WR: 走正常首轮计划冻结流程
+  end
+```
+
+### 6.1 计划有效性校验（`_try_load_plan`）
+
+任一条件不满足即返回 `None` 并转首轮：
+
+- `dsh_leaf_plan.json` 不存在或 JSON 解析失败（记 warning）；
+- `raw["version"] != ADAPTER_VERSION`（5）或 `raw["graph_hash"] != graph_hash`；
+- `raw["plan"]` 不是 `dict`、`raw["base_pages"]` 不是 `list`；
+- `<docsDir>.dsh-leaf-base` 快照目录不存在。
+
+读取 `dsh_leaf_progress.jsonl` 时逐行解析，忽略空行与 `ValueError`（**崩溃时最后一行可能截断**），按 `key` 汇总已完成集合；若文件本身不可读，记 warning 并放弃断点重跑。
+
+### 6.2 现场精确恢复（`_restore_resume_scene`）
+
+目标是把 `docsDir` 恢复到「只有已完成叶子已生效」的状态，同时保证未完成叶子的 `page_exists` 与首轮推进到当前进度时一致：
+
+1. `_done_rel_sets(gp)` 从进度行按 `key` 去重，汇总 `done_changed` 与 `done_removed`（路径统一把 `\` 转成 `/`）。
+2. 对 `base_pages` 中每个相对路径 `rel`：
+   - `rel in done_removed`：保持删除（已完成叶子删掉的基线页**绝不从快照复活**）；
+   - `rel not in done_changed` 且快照中存在该文件：从快照复制原文恢复（未完成叶子改过或删掉的基线页回到基线）；
+   - 其余（已完成叶子新建/修改的基线页）：保留当前 `docsDir` 中的成果。
+3. `keep = set(base_pages) | done_changed`，遍历当前 `docsDir` 所有 `*.md`，删除不在 `keep` 中的文件（清掉未完成叶子写了一半的新页）。
+
+### 6.3 旧图与账本回放
+
+- **`_restore_prev_graph_from_snapshot`**：续跑时外层 `snapshot_old_graph` 已把上轮半成品图复制成 `*.prev.json`；本函数取基线快照 `temp/dependency_graphs/` 下排序后的第一个 `.json`，覆盖 `old_graph_path`，保证续跑剩余叶子的图 diff 与 stale scan 对的是**真基线**而非半成品图。
+- **`_replay_progress`**：按 `key` 去重，逐行 `_merge_delta(record, row.get("delta") or {})`，把 `_RECORD_LISTS` 通过 `copy.deepcopy` 追加进 `updater.record`，并合并 `write_sets`。这样终态账本、用量、blockers 与首轮一口气跑完一致。
+- **`_reset_to_base_snapshot`**：计划失效放弃续跑时，删除 `docsDir` 下除 `dsh_leaf_plan.json`、`dsh_leaf_progress.jsonl`、`trace.jsonl` 外的所有文件，再从快照完整还原（含 `module_tree.json` 与旧依赖图），随后 `clear_checkpoint` 清掉断点；避免半成品现场污染新一轮 `_plan`。注意此处 Node 侧不做基线水合，恢复责任完全在 Python 侧。
+
+## 7. 断点与快照文件清单
+
+| 路径 | 形态 | 写入时机 | 用途 |
+| --- | --- | --- | --- |
+| `<docsDir>/dsh_leaf_plan.json` | JSON，原子写一次 | 首轮 `_plan` 与 `adopt_unowned_files` 之后 | 冻结 `version`、`graph_hash`、`base_pages`、`plan`（模块树 `new_tree`、叶子报告 `reports`、执行顺序 `order`、图 diff、重聚类删除清单） |
+| `<docsDir>/dsh_leaf_progress.jsonl` | JSONL，每叶追加一行并 `fsync` | 每片无模型失败的叶子完成后 | 记录 `key`、`delta`（账本列表 + `write_sets`）、`changed_rel`、`removed_rel` |
+| `<docsDir>.dsh-leaf-base/` | 目录快照 | `_snapshot_base_pages`，早于 `_plan` | 基线 `.md`、`module_tree.json`、`metadata.json`、`temp/reference_index.json`、`temp/artifact_index.json`、`temp/dependency_graphs/*.json` |
+| `temp/dependency_graphs/*.prev.json` | 覆盖写 | 续跑且基线快照存在时 | 用基线图覆盖外层 `snapshot_old_graph` 留下的半成品副本 |
+| `dsh_leaf_checkpoint.json`（旧版） | 兼容清理 | `clear_checkpoint` 删除 | version ≤ 4 的遗留断点，不再作为存储格式 |
+
+`_list_md_files(docs_dir)` 返回 `docsDir` 下全部 `*.md` 的排序相对 POSIX 路径（目录不存在时返回 `[]`），可作为外部查询入口枚举页面；本模块内部的变化检测使用带 SHA1 指纹的 `_md_hashes`。
+
+## 8. 未归属文件补齐（`tree_coverage.py`）
+
+### 8.1 问题背景
+
+上游 `validate_module_file_coverage` 要求「依赖图里出现的每个文件都被某个叶子模块认领」，而 Step 2 的 `repair_tree` 只处理**本轮 `diff.added`** 的组件。于是历史上某轮没写进树里的文件（例如新增文件正好落在 `full_fallback` 轮，或当时组件不属于叶子类型）永远不进树，之后每轮增量都会在校验处抛出 `Invalid module file coverage: missing=[...]`，且不会自愈。
+
+### 8.2 归属查询与补挂规则
+
+`file_owner(tree, components, relative_path)` 调用上游 `module_file_owners(tree, components)`，返回该文件的第一个叶子归属（斜杠分隔路径）；无人认领时返回 `None`。
+
+`adopt_unowned_files(tree, components, opts=None)` 按上游自己的规则补挂，返回补挂的文件列表：
 
 ```mermaid
 flowchart TD
-  S["adopt_unowned_files(tree, components, opts)"] --> Empty{"tree 与 components 非空?"}
-  Empty -->|否| Noop["返回空列表 空树为整仓单页模式"]
-  Empty -->|是| Calc["expected = component_files(all components)<br/>owned = set(module_file_owners)"]
-  Calc --> Diff["missing = sorted(expected - owned)"]
-  Diff --> NoneMissing{"missing 为空?"}
-  NoneMissing -->|是| Ret0["返回空列表"]
-  NoneMissing -->|否| Prep["options = opts or UpdateOptions<br/>valid_types = compute_valid_leaf_types<br/>owner_map = T.owner_map<br/>leaves = _leaf_files(tree, components)"]
-  Prep --> NoLeaves{"leaves 为空?"}
-  NoLeaves -->|是| Ret0b["返回空列表"]
-  NoLeaves -->|否| Loop["对 missing 中每个 rel"]
-  Loop --> Ids["ids = components 中 relative_path == rel 的组件"]
-  Ids --> Leafable["leafable = filter_leaf_nodes(ids, components, valid_types)"]
-  Leafable --> Rules["对 leafable or ids 逐个调用 route_by_rules(cid, components[cid], owner_map, components, options)"]
-  Rules --> Hit{"有 decision.leaf_path?"}
-  Hit -->|是| Target["target = decision.leaf_path"]
-  Hit -->|否| Near["target = _nearest_leaf(rel, leaves)"]
-  Target --> Add["对 ids 中每个 cid 调用 T.add_component(tree, target, cid)<br/>并更新 owner_map[cid] = target"]
-  Near --> Add
-  Add --> Log["logger.info 记录补挂"]
-  Log --> More{"还有 missing?"}
-  More -->|是| Loop
-  More -->|否| Ret["返回 adopted 文件列表"]
+  A["adopt_unowned_files(tree, components, opts)"] --> B{"tree 或 components 为空?"}
+  B -->|"是"| Z["返回空列表 整仓单页模式不动"]
+  B -->|"否"| C["expected = component_files(components)<br/>owned = module_file_owners(tree, components)<br/>missing = sorted(expected - owned)"]
+  C --> D{"missing 为空?"}
+  D -->|"是"| Z
+  D -->|"否"| E["valid_types = compute_valid_leaf_types<br/>owner_map = T.owner_map(tree)<br/>leaves = _leaf_files(tree, components)"]
+  E --> F{"leaves 为空?"}
+  F -->|"是"| Z
+  F -->|"否"| G["对每个 rel in missing:<br/>leafable = filter_leaf_nodes(ids, components, valid_types)"]
+  G --> H["依次对 leafable or ids 调 route_by_rules<br/>同文件 → 同目录 → 邻居多数 → 目录最近邻"]
+  H --> I{"得到 target leaf_path?"}
+  I -->|"否"| J["_nearest_leaf(rel, leaves)<br/>按 -共享目录前缀深度、文件数、路径名取最小"]
+  I -->|"是"| K["T.add_component(tree, target, cid)<br/>owner_map[cid] = target"]
+  J --> K
+  K --> L["logger.info 记录补挂明细"]
+  L --> G
 ```
 
-排序与兜底规则：
+- `_leaf_files(tree, components)` 遍历 `T.iter_nodes(tree)` 跳过有 `children` 的节点，用 `component_files` 得到每个叶子的文件集合。
+- `_shared_prefix(a, b)` 比较两个文件所在目录的公共前导段数；`_nearest_leaf` 的排序键为 `(-proximity, len(files), "/".join(path))`，即目录最近邻优先、然后文件数少者优先、最后按路径字典序稳定打破平局。
+- 补挂只把缺失文件里的组件登记到已有叶子上（`T.add_component` + `owner_map` 更新），**不改变任何已写页面**；校验本身仍由上游执行。
+- 调用位置在 `wrapped_run` 首轮 `_plan` 之后、`_atomic_write_json` 冻结计划之前：此时 `new_tree` 已包含本轮 `diff.added` 的修复结果，`adopt_unowned_files` 专门补齐历史遗留；若有补挂，向 `rec.detector_notes` 追加 `补齐 N 个未归属文件到已有叶子：...`（最多展示前 3 个）。
+- 空树（`tree` 为空，即上游整仓单页模式）或没有叶子时直接返回 `[]`，不破坏单页模式语义。
 
-- `_leaf_files(tree, components)` 遍历 `T.iter_nodes(tree)`，跳过非叶子（`info.get("children")` 非空），用 `component_files` 计算每个叶子认领的文件集合。
-- `_nearest_leaf(file_rel, leaves)` 的排序键为 `(-proximity, len(files), "/".join(path))`，即优先与叶子已有文件共享最长目录前缀（`_shared_prefix` 比较目录段），其次选择文件数较少的叶子，最后按路径字典序取最小；`min` 选出最佳叶子。
-- 补挂先按上游 `route_by_rules` 的同文件 → 同目录 → 邻居多数 → 目录最近邻规则尝试，只有全部失败才回退 `_nearest_leaf`；选定 `target` 后把该文件下所有组件 `T.add_component` 到该叶子。
-- 补挂不改变任何已写页面，只登记缺文件组件；覆盖校验本身仍由上游 `validate_module_file_coverage` 执行。`fsoft_runtime.py` 从 `tree_coverage` 导入 `adopt_unowned_files` 并在首轮冻结计划之前调用。
+## 9. 与进度、质量门和终态的关系
 
-## 7. 运行条件与故障语义
+1. **进度可见性**：续跑时 `wrapped_run` 输出 `从冻结计划续跑：跳过 N 个已完成叶子，剩余叶子直接按原 order 执行` 到 `codewiki.src.be` logger；`entry.py::_DetailHandler` 的 `DSH leaf progress: <done>/<total> (merged|running)` 等模式把剩余叶子推进映射到面板的 `articles` 帧（见 [入口协议、进度映射与模型通道熔断](fsoft-engine-python-runtime-protocol-and-progress.md)）。
+2. **避免误判 `no_change` / `full_fallback`**：因为恢复后的现场与首轮推进到当前进度一致，且 `*.prev.json` 被覆盖为真基线图，上游 Step 5 的图 diff 与 stale scan 能正确识别剩余叶子应改的页面；不会因现场页已写好而误报「无变化」或整份回退。
+3. **账本与终态一致**：`_replay_progress` 回放已完成叶子的 `calls` / `verdicts` / `pages_written` / `pages_removed` / `write_sets` 等，使本轮 `updateOutcome`、用量、blockers 与质量门所见产物相互印证；只有 `incremental` 且 gate/apply 全部 `done` 时基线才推进（见 [原生引擎编排与严格终态裁决](engine-execution-client-and-process-lifecycle-native-orchestration.md)）。
+4. **失败与中断保护**：模型失败调用不写入进度行，因此下一次 `resume=True` 不会跳过它；超时/静默/取消由 `client.js` 杀进程树后留下断点文件，下一轮 `native-run.js` 通过 `hasFrozenLeafPlan` 识别现场并续跑（见 [进程启动与协议客户端](engine-execution-client-and-process-lifecycle-protocol-client.md)）。
 
-| 场景 | 行为 |
-| --- | --- |
-| 全新生成（`is_update=False`） | `entry.py` 不调用 `install_incremental_adapters`，完全不读断点 |
-| 增量首轮（`resume=False` 或断点不存在） | 冻结计划 + 基线快照 + 树覆盖补齐，正常执行 Step 5/6 |
-| 断点版本不符 / `graph_hash` 变化 / 计划损坏 | `clear_checkpoint` 后按正常首轮重算，绝不把旧计划套到新源码上 |
-| 进度文件末行崩溃截断 | 忽略非法 JSON 残行；已完整落盘的叶子仍可被跳过并回放 |
-| 叶子执行含模型失败调用 | 不追加该叶进度行，续跑时该叶子重新执行 |
-| 续跑结束或首轮成功结束 | `clear_checkpoint` 清理 `dsh_leaf_plan.json`、`dsh_leaf_progress.jsonl`、旧版断点与基线快照 |
-| 上游抛 `ChannelBreakerTripped` 等 `BaseException` | `wrapped_run` 的 `except BaseException: raise` 直接透传给 `entry.py` 的熔断收口，断点文件保留供后续续跑 |
-| 空树（整仓单页模式） | `adopt_unowned_files` 直接返回 `[]`，不做补挂 |
+## 10. 运行约束与配置
 
-运行环境依赖 `tools/fsoft-engine/setup-env.sh` 构建的独立 venv 及 `cordis.patch.yml` 中的 `nativeEngine` / `nativeEnginePython` / `nativeEngineEntry` / `nativeEngineTimeoutMs` 配置；依赖不闭合时由 `entry.py::action_doctor` 以 `engine-deps` 明确失败，详见 [构建、打包与配置](build-packaging-and-configuration.md) 与 [入口与通道守卫](fsoft-engine-python-runtime-entry-and-channel-guard.md)。
-
-## 8. 关键接口速查
-
-| 文件 | 符号 | 作用 |
-| --- | --- | --- |
-| `fsoft_runtime.py` | `install_incremental_adapters(resume=False)` | 安装幂等猴补丁：`IncrementalUpdater.__init__`、`IncrementalUpdater.run`、`LeafAgentRunner.run` |
-| `fsoft_runtime.py` | `plan_path` / `progress_path` / `base_snapshot_dir` | 断点计划、进度与基线快照路径 |
-| `fsoft_runtime.py` | `clear_checkpoint(docs_dir)` | 清理当前与旧版断点文件及基线快照 |
-| `fsoft_runtime.py` | `_graph_fingerprint(new_graph)` | 计算新图内容哈希作为续跑有效性判据 |
-| `fsoft_runtime.py` | `_try_load_plan` / `_replay_progress` | 加载并校验冻结计划、回放已完成叶子的账本 delta（对应清单核心组件 `_load_completed`） |
-| `fsoft_runtime.py` | `_snapshot_base_pages` / `_restore_unfinished_base_pages` / `_clean_half_written_pages` | 基线页快照与现场精确恢复 |
-| `fsoft_runtime.py` | `_install_progress_tap` | 叶子粒度进度追加、失败叶子不记账 |
-| `tree_coverage.py` | `file_owner(tree, components, relative_path)` | 查询单个文件的叶子归属 |
-| `tree_coverage.py` | `adopt_unowned_files(tree, components, opts=None)` | 按上游规则补挂未归属文件并返回补挂清单 |
+- 依赖上游 FSoft 的 `codewiki.src.be.updater.orchestrator.IncrementalUpdater`、`codewiki.src.be.updater.leaf_agent.LeafAgentRunner`、`codewiki.src.be.updater.tree`、`codewiki.src.be.updater.tree_repair.route_by_rules`、`codewiki.src.be.module_scope`、`codewiki.src.be.dependency_analyzer.leaf_selection`；这些模块由 `tools/fsoft-engine/setup-env.sh` 以 editable 方式装入独立 venv，不修改 vendor 源码。
+- `cordis.patch.yml` 的 `codewiki` 命名空间中相关项为 `nativeEnginePython`（venv 解释器绝对路径，留空依次取 `DSH_CODEWIKI_PYTHON` → `python`，不做启发式查找）、`nativeEngineEntry`（默认 `lib/engine/python/entry.py`）、`nativeEngineTimeoutMs`（默认 180 分钟）；`package.json` 的 `files` 随包发布 `lib` 与环境脚本 `tools/fsoft-engine/setup-env.sh`。环境不闭合时 `doctor` 以 `engine-deps` 明确失败，不会进入本层。
+- 跨轮受管状态（`lib/engine/native-state.js`）不会收纳 `dsh_leaf_plan.json`、`dsh_leaf_progress.jsonl` 与 `<docsDir>.dsh-leaf-base`；断点生命周期严格局限在一次 `docsDir` 内，由 `clear_checkpoint` 收口。
+- 所有断点写盘均调用 `flush()` + `os.fsync()`，进程被 `terminateProcessTree` 强杀时最多丢失最后一条未完成行，而 `_try_load_plan` / `_done_rel_sets` / `_replay_progress` 均容忍截断残行。
