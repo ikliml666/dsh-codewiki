@@ -124,6 +124,13 @@ window.__ModuleLoader__.load({
       batchModel: '编译模型',
       batchModelHint: '该提供商下的模型 id，目录外的可手填。',
       batchModelManual: '手填模型 id…',
+      fallbackProvider: '备选提供商（可选）',
+      fallbackProviderOff: '不启用备选模型',
+      fallbackProviderHint: '可选：主模型不可用时自动切到该提供商下的模型；留空「不启用」即关闭备选。',
+      fallbackModel: '备选模型',
+      fallbackModelHint: '主模型遇到限流、渠道拒绝、鉴权失败、持续超时/5xx 或连续空产出时自动切换，本轮后续请求继续用它。',
+      fallbackReasoningEffort: '备选模型思考程度',
+      fallbackReasoningEffortHint: '留空使用备选模型自身的默认思考档位；切换后按环节设的档位不再作用于备选模型。',
       catalogLoading: '正在读取模型目录…',
       catalogUnavailable: '模型目录不可用（{error}）——可手填提供商与模型 id。',
       catalogEmptyModels: '该提供商没有可枚举的模型，请手填模型 id。',
@@ -350,6 +357,13 @@ window.__ModuleLoader__.load({
       batchModel: 'Compile model',
       batchModelHint: 'Model id under it; catalog misses can be typed in.',
       batchModelManual: 'Type a model id…',
+      fallbackProvider: 'Alternate provider (optional)',
+      fallbackProviderOff: 'Off (no alternate model)',
+      fallbackProviderHint: 'Optional: switch to a model from this provider when the primary is unavailable. Choose "Off" to disable.',
+      fallbackModel: 'Alternate model',
+      fallbackModelHint: 'Used automatically on rate limits, channel rejections, auth failures, repeated timeouts/5xx, or repeated empty responses for the rest of this run.',
+      fallbackReasoningEffort: 'Alternate reasoning effort',
+      fallbackReasoningEffortHint: 'Blank uses the alternate model default effort; per-stage efforts apply to the primary model only.',
       catalogLoading: 'Reading the model catalog…',
       catalogUnavailable: 'Model catalog unavailable ({error}) — type the provider and model id instead.',
       catalogEmptyModels: 'This provider exposes no enumerable models; type the model id.',
@@ -899,7 +913,7 @@ window.__ModuleLoader__.load({
         const SAVE_KEYS = [
           'enabled', 'binaryPath', 'searchEnabled', 'searchIndexWaitMs',
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
-          'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'effortByStage',
+          'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'fallbackProvider', 'fallbackModel', 'fallbackReasoningEffort', 'effortByStage',
           'excludePaths',
           'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit',
           'nativeEngine', 'nativeEnginePython', 'nativeEngineEntry', 'nativeEngineTimeoutMs',
@@ -1006,31 +1020,35 @@ window.__ModuleLoader__.load({
             return state
           }
           const effortsState = useEfforts(draft?.batchProvider, draft?.batchModel)
+          const fallbackEffortsState = useEfforts(draft?.fallbackProvider, draft?.fallbackModel)
 
           // 模型档位不可直接列出时的提示（未选提供商 / 读取中 / 读取失败）。
           // 主「思考程度」与「按环节设档位」共用，避免两处文案与错误插值分叉。
-          const effortHint = (status) => {
+          const effortHintFor = (status, st) => {
             if (status === 'unset') return t('batchReasoningEffortNone')
             if (status === 'loading') return t('batchReasoningEffortLoading')
-            return t('batchReasoningEffortError').replace('{error}', effortsState.error)
+            return t('batchReasoningEffortError').replace('{error}', st.error)
           }
+          const effortHint = (status) => effortHintFor(status, effortsState)
 
-          // 思考档位的唯一选项来源：「思考程度」与「按环节设档位」共用同一份目录结果。
-          // 所选模型声明了档位（efforts 非空）就只列这些；只有未声明时才退回通用档位，
-          // 否则按环节下拉会混进模型并不支持的档位（如只声明 high 的模型仍列出 off/xhigh）。
-          const effortChoices = (() => {
-            const p = String(draft?.batchProvider ?? '').trim()
-            const efforts = effortsState.efforts
-            if (!p) return { status: 'unset', efforts }
-            if (effortsState.loading && !efforts.length) return { status: 'loading', efforts }
-            if (effortsState.error) return { status: 'error', efforts }
+          const choicesFrom = (p, st) => {
+            const provider = String(p ?? '').trim()
+            const efforts = st.efforts
+            if (!provider) return { status: 'unset', efforts }
+            if (st.loading && !efforts.length) return { status: 'loading', efforts }
+            if (st.error) return { status: 'error', efforts }
             if (!efforts.length) return { status: 'generic', efforts }
             return { status: 'catalog', efforts }
-          })()
+          }
+          const effortChoices = choicesFrom(draft?.batchProvider, effortsState)
+          const fallbackEffortChoices = choicesFrom(draft?.fallbackProvider, fallbackEffortsState)
 
           // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型
           // 与旧档位、目录里的模型下拉、档位来自 model-efforts 端点。
-          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder }) => {
+          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder, optional = false, choicesState = null }) => {
+            const activeChoices = choicesState ? choicesState.choices : effortChoices
+            const activeDefault = choicesState ? choicesState.defaultEffort : effortsState.defaultEffort
+            const activeEffortHint = (status) => choicesState ? effortHintFor(status, choicesState.raw) : effortHint(status)
             const currentProvider = String(draft[pKey] ?? '').trim()
             const entry = Array.isArray(catalog) ? catalog.find((p) => p?.id === currentProvider) : null
             const models = entry?.models
@@ -1051,11 +1069,18 @@ window.__ModuleLoader__.load({
                         const next = e.target.value
                         setPath(pKey, next)
                         // 换提供商时把模型清空，避免残留上一家的模型 id 被误存
+                        if (!next && optional) {
+                          setPath(pKey, '')
+                          setPath(mKey, '')
+                          setPath(eKey, '')
+                          return
+                        }
                         const nextEntry = Array.isArray(catalog) ? catalog.find((p) => p?.id === next) : null
                         setPath(mKey, nextEntry?.models?.[0]?.id ?? '')
                         setPath(eKey, '') // 换模型后旧档位可能不存在
                       },
                     },
+                    ...(optional ? [el('option', { key: '__off', value: '' }, t('fallbackProviderOff'))] : []),
                     (Array.isArray(catalog) ? catalog : []).map((p) => el('option', { key: p.id, value: p.id }, p.name && p.name !== p.id ? `${p.name}（${p.id}）` : p.id)),
                     // 已配置但目录里没有的 provider（例如刚删掉的渠道）：保留选项，避免静默丢失配置
                     currentProvider && !(Array.isArray(catalog) ? catalog : []).some((p) => p?.id === currentProvider)
@@ -1092,10 +1117,10 @@ window.__ModuleLoader__.load({
               el('label', null, t(eKey)),
               el('div', { 'data-dscw-field': '' },
                 (() => {
-                  if (effortChoices.status !== 'catalog' && effortChoices.status !== 'generic') {
-                    return el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
+                  if (activeChoices.status !== 'catalog' && activeChoices.status !== 'generic') {
+                    return el('div', { 'data-dscw-hint': '' }, activeEffortHint(activeChoices.status))
                   }
-                  if (effortChoices.status === 'generic') {
+                  if (activeChoices.status === 'generic') {
                     // 目录未声明可选档位：不再锁死「默认」，给通用档位手动选；
                     // 选了模型不支持的值由 llmChat 兜底剥档重试，不会失败
                     return el('div', { 'data-dscw-field': '' },
@@ -1113,7 +1138,7 @@ window.__ModuleLoader__.load({
                       el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortGeneric')),
                     )
                   }
-                  const efforts = effortChoices.efforts
+                  const efforts = activeChoices.efforts
                   const known = !current || efforts.some((e) => e.id === current)
                   const labelOf = (e) => (e.description ? `${e.name}（${e.id}）— ${e.description}` : (e.name && e.name !== e.id ? `${e.name}（${e.id}）` : e.id))
                   return el('div', { 'data-dscw-field': '' },
@@ -1122,8 +1147,8 @@ window.__ModuleLoader__.load({
                       value: current,
                       onChange: (e) => setPath(eKey, e.target.value),
                     },
-                      el('option', { value: '' }, effortsState.defaultEffort
-                        ? `${t('batchReasoningEffortModel')}（${effortsState.defaultEffort}）`
+                      el('option', { value: '' }, activeDefault
+                        ? `${t('batchReasoningEffortModel')}（${activeDefault}）`
                         : t('batchReasoningEffortModel')),
                       ...(known ? [] : [el('option', { key: '__custom', value: current }, current)]),
                       efforts.map((e) => el('option', { key: e.id, value: e.id }, labelOf(e))),
@@ -1413,6 +1438,11 @@ window.__ModuleLoader__.load({
                 el('div', { 'data-dscw-hint': '' }, t('secCompileHint')),
                 el('div', { 'data-dscw-grid': '' },
                   ...modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', providerPlaceholder: 'workbuddy' }),
+                  ...modelTrio({
+                    pKey: 'fallbackProvider', mKey: 'fallbackModel', eKey: 'fallbackReasoningEffort',
+                    providerPlaceholder: 'workbuddy', optional: true,
+                    choicesState: { choices: fallbackEffortChoices, defaultEffort: fallbackEffortsState.defaultEffort, raw: fallbackEffortsState },
+                  }),
                   el('label', null, t('requestLimit')),
                   el('div', { 'data-dscw-field': '' },
                     el(Input, {

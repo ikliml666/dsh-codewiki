@@ -194,6 +194,7 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 
 - `batchProvider` / `batchModel`：编译模型（规划 / 写文章 / 横切 / 审校全部环节共用），默认 `volces-ark` / `glm-5.3-flash`（512k 上下文）。`batchProvider` 必须指向模型设置里已注册的提供商，留空直接提交失败；插件不保存任何 API Key。
 - `batchReasoningEffort`：该模型的思考程度档位 id。可选值从模型目录实时读取，留空 = 用该模型的默认档。
+- `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort`：**备选模型**（默认全部留空 = 不启用）。主模型遇到 429 限流、渠道访问拒绝、401/403/404（鉴权或模型不存在）、重试后仍失败的 5xx/超时，或连续空产出达到熔断阈值时，桥内自动切换到备选模型重发当前请求，本轮编译内后续请求直接走备选模型；备选的思考程度独立配置，留空用备选模型自身默认档位。备选模型也失败时才把错误交回引擎与上层（如普通 429 走任务级自动接力）。
 - `effortByStage`：按环节单独指定档位——`graph`（依赖图 / 模块聚类）、`articles`（文章写作）、`proofread`（语义校对）、`validate`（质量门）。留空的环节用 `batchReasoningEffort` 兜底。
 - `requestLimit`：单个模块写作允许的 LLM 请求次数，默认 100。上游写作校验会给没写出页面的模块续发补写提醒，每次提醒都是一次独立调用、各吃一份预算；撞上限的模块以 `article-failed` 上报而不是被静默截断。
 
