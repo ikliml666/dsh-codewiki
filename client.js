@@ -127,6 +127,8 @@ window.__ModuleLoader__.load({
       requestLimitHint: '单个模块写作的 LLM 请求上限（1–1000）。写不完时引擎会续发补写提醒，每次提醒各吃一份预算；大模块撞上限会让整轮从完成掉成部分完成。',
       emptyStreakLimit: '空产出熔断',
       emptyStreakLimitHint: '连续这么多次「上游返回 200 却没有任何正文/工具调用」就停发，不再把额度烧在注定失败的调用上；已写文章照常落盘。0 = 关闭。',
+      leafNoProgressLimit: '无净进展熔断',
+      leafNoProgressLimitHint: '同一片叶子的编辑连续这么多次写操作后文件状态仍是出现过的旧状态（来回改又撤销的振荡），就中止该叶记为部分完成，不再烧到请求上限。0 = 关闭。',
       batchProvider: '模型提供商',
       batchProviderHint: '模型设置里已注册的提供商；凭证由宿主按它解析。',
       batchProviderMissing: '目录不可用，请手填 provider id',
@@ -202,6 +204,7 @@ window.__ModuleLoader__.load({
       conflict: '保存冲突：设置已被他处修改，请重试。',
       invalidRequestLimit: '单模块请求上限须为 1–1000 的整数。',
       invalidEmptyStreakLimit: '空产出熔断阈值须为 0–20 的整数（0 = 关闭）。',
+      invalidLeafNoProgressLimit: '无净进展熔断阈值须为 0–30 的整数（0 = 关闭）。',
       panelTitle: '编译任务',
       panelEmpty: '暂无编译任务——在会话里运行 codewiki_generate 开始编译。',
       stageQueued: '排队中',
@@ -372,6 +375,8 @@ window.__ModuleLoader__.load({
       requestLimitHint: 'LLM request budget for one module (1–1000). Unfinished modules get continuation reminders, each with its own budget; hitting the cap turns a whole run from complete into partial.',
       emptyStreakLimit: 'Empty-output breaker',
       emptyStreakLimitHint: 'Stop sending once the upstream returns 200 with no text and no tool call this many times in a row, so budget is not burned on calls that cannot succeed; articles already written still land. 0 = off.',
+      leafNoProgressLimit: 'No-progress breaker',
+      leafNoProgressLimitHint: 'Abort a leaf and mark it partially done once this many write operations in a row leave the files in an already-seen state (edit/undo oscillation), instead of burning up to the request cap. 0 = off.',
       batchProvider: 'Model provider',
       batchProviderHint: 'A provider from model settings; the host resolves credentials.',
       batchProviderMissing: 'Catalog unavailable — type the provider id',
@@ -447,6 +452,7 @@ window.__ModuleLoader__.load({
       conflict: 'Save conflict: settings changed elsewhere, please retry.',
       invalidRequestLimit: 'Per-module request cap must be an integer between 1 and 1000.',
       invalidEmptyStreakLimit: 'Empty-output breaker must be an integer between 0 and 20 (0 = off).',
+      invalidLeafNoProgressLimit: 'No-progress breaker must be an integer between 0 and 30 (0 = off).',
       panelTitle: 'Compilation jobs',
       panelEmpty: 'No compilation jobs yet — run codewiki_generate in a session to start one.',
       stageQueued: 'Queued',
@@ -957,7 +963,7 @@ window.__ModuleLoader__.load({
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
           'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'fallbackProvider', 'fallbackModel', 'fallbackReasoningEffort', 'effortByStage',
           'excludePaths',
-          'mainBranchOnly', 'dirtyWorkspaceTask', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit',
+          'mainBranchOnly', 'dirtyWorkspaceTask', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit', 'leafNoProgressLimit',
           'nativeEngine', 'nativeEnginePython', 'nativeEngineEntry', 'nativeEngineTimeoutMs',
           'updateRung', 'updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree',
         ]
@@ -1301,6 +1307,12 @@ window.__ModuleLoader__.load({
               const streak = Number(streakRaw)
               if (!Number.isInteger(streak) || streak < 0 || streak > 20) return t('invalidEmptyStreakLimit')
             }
+            // 无净进展熔断：同样 0 合法（关闭），缺省按默认 6。
+            const noProgRaw = d?.leafNoProgressLimit
+            if (noProgRaw !== undefined && noProgRaw !== null && noProgRaw !== '') {
+              const noProg = Number(noProgRaw)
+              if (!Number.isInteger(noProg) || noProg < 0 || noProg > 30) return t('invalidLeafNoProgressLimit')
+            }
             return null
           }
 
@@ -1543,6 +1555,11 @@ window.__ModuleLoader__.load({
                 type: 'number', min: 0, max: 20, step: 1,
                 value: String(draft.emptyStreakLimit ?? 3),
                 onChange: (e) => setPath('emptyStreakLimit', e.target.value === '' ? 3 : Number(e.target.value)),
+              })),
+              row(t('leafNoProgressLimit'), t('leafNoProgressLimitHint'), el('input', { 'data-dscw-input': '',
+                type: 'number', min: 0, max: 30, step: 1,
+                value: String(draft.leafNoProgressLimit ?? 6),
+                onChange: (e) => setPath('leafNoProgressLimit', e.target.value === '' ? 6 : Number(e.target.value)),
               })),
 
               el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'stages' },

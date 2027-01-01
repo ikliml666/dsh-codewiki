@@ -1059,6 +1059,13 @@ def action_generate(request_id, payload, is_update=False):
         #
         install_channel_breaker(payload["emptyStreakLimit"])
 
+        # 叶子级无净进展守卫（0.19+）：同一叶子的编辑在旧文件状态间振荡（A→B→A→B，
+        # 或同一文件反复 undo_edit / 删了重建）达阈值就抛 LeafProgressTripped，由
+        # fsoft_runtime._run_leaf_once 捕获成「该叶失败 + partial」，而不是烧到
+        # request_limit。阈值从 payload 下标取（协议两侧同源，缺了当场 KeyError）。
+        from leaf_progress_guard import install_runtime as install_leaf_progress_guard
+        install_leaf_progress_guard(payload["leafNoProgressLimit"])
+
         # graph 段的重计算修复**不再在运行期打补丁**：它已经落进仓库内 vendor 的
         # FSoft 源码（vendor/fsoft-codewiki，见该目录的 FORK.md），editable 安装直接
         # 用那份源码。此前这里调 graph_runtime.install()，把同样的记忆化当成补丁
