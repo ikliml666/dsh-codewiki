@@ -1526,3 +1526,10 @@ GET /api/codewiki/sessions?jobId=job-bench-00
 ---
 
 更早版本（0.17.54 及以前）见 git log。
+
+### 审核修复补充（分支续跑与备选模型）
+
+- **续跑现场精确还原**：按叶子记录的 `changed_rel` / `removed_rel` 相对路径还原未完成基线页，已完成 `delete` 叶子的页面不被快照复活，跨目录同名 stem 不误跳；进度跳过键统一为模块路径 `"/".join(leaf_path)`。
+- **跳过水合的安全兜底**：Python 发现冻结计划失效（源码图变化或快照缺失）时，先把 `docsDir` 的 Markdown 退回基线快照再重跑首轮 `_plan`，不带着半成品现场污染新计划。
+- **上游 `_execute_plan` 账本与字段修复**：补传 `old_graph_path`（修复 Step 6.2 `old_graph` 未定义 `NameError`）、序列化回填 `ownership`/`fallback`/`detector_notes`，续跑账本无缺失。
+- **其他**：断点基线快照目录在 `index.js` 收尾清理中一并删除；`install_incremental_adapters(resume=...)` 重复调用可更新开关；并发在途的主模型请求遇到 429/渠道拒绝等模型不可用时直接改打备选；切换模型时清空旧思考档位选择。

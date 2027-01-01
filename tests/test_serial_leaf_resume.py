@@ -1,4 +1,4 @@
-"""验证增量冻结计划 + 现场断点续跑：跨进程续跑不重算 Step 0–4、跳过已完成叶子、清理半成品页。"""
+"""验证增量冻结计划 + 现场断点续跑（走真实上游 _execute_plan 跳过与收尾逻辑）。"""
 import json
 import os
 import subprocess
@@ -22,13 +22,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import fsoft_runtime as fr
-from codewiki.src.be.updater import leaf_agent
+from codewiki.src.be.updater.leaf_agent import LeafAgentRunner
 from codewiki.src.be.updater.orchestrator import IncrementalUpdater
-from codewiki.src.be.updater.change_report import LeafReport
 
 DOCS = Path(os.environ["TEST_DOCS"])
 MARKER = DOCS / "trace.jsonl"
 FAIL_ON = os.environ.get("FAIL_ON", "")
+REPORTS_SPEC = json.loads(os.environ.get("REPORTS_SPEC") or "null") or {
+    "A": {"leaf_path": ["A"], "mode": "edit", "own": ["a.py::C1"]},
+    "B": {"leaf_path": ["B"], "mode": "create", "own": ["b.py::C2"]},
+}
+ACTIVE_KEYS = list(REPORTS_SPEC.keys())
 
 def trace(kind, val):
     with MARKER.open("a", encoding="utf-8") as f:
@@ -36,60 +40,48 @@ def trace(kind, val):
 
 async def fake_plan(self, old_graph_path, new_graph, leaf_nodes):
     trace("plan", "step0-4")
-    # 模拟首轮路由 LLM 的耗时调用：只有首轮允许发生
     return {"plan": {
-        "new_tree": {"A": {"components": ["a.py::C1"], "children": {}}, "B": {"components": ["b.py::C2"], "children": {}}},
+        "new_tree": {k: {"components": REPORTS_SPEC[k].get("own", []), "children": {}} for k in ACTIVE_KEYS},
         "repair": {"deleted_nodes": []},
         "reclustered_records": [],
-        "reports": {
-            "A": {"leaf_path": ["A"], "mode": "edit", "own": ["a.py::C1"]},
-            "B": {"leaf_path": ["B"], "mode": "create", "own": ["b.py::C2"]},
-        },
-        "active_keys": ["A", "B"],
+        "reports": REPORTS_SPEC,
+        "active_keys": ACTIVE_KEYS,
         "reclustered": [],
         "removed_pages": [],
         "deleted_nodes": [],
         "diff": {"added": [], "deleted": [], "interface": [], "body": [], "edge": [], "renamed": {}, "records": {}},
         "whole_repo": False,
         "leaf_nodes": ["a.py::C1", "b.py::C2"],
+        "record_init": {"ownership": [{"leaf": "A"}], "fallback": {"fired": False}, "detector_notes": ["step0-note"]},
     }}
 
-orig_exec = IncrementalUpdater._execute_plan
+# 只替换 LLM 叶子执行方法本身：保留真实 LeafAgentRunner 类（progress tap 才能挂上去）与真实 _execute_plan
 async def fake_leaf_run(self, report, write_roles, component_ids):
-    trace("leaf_start", report.page)
-    (Path(self.docs_dir) / f"{report.page}.md").write_text(f"# partial {report.page}", encoding="utf-8")
-    if report.page == FAIL_ON:
-        trace("leaf_fail", report.page)
-        raise RuntimeError(f"simulated crash on {report.page}")
-    (Path(self.docs_dir) / f"{report.page}.md").write_text(f"# complete {report.page}\n", encoding="utf-8")
-    self.record.pages_written.append(report.page)
+    key = "/".join(report.leaf_path)
+    trace("leaf_start", key)
+    if report.mode == "delete":
+        p = Path(self.docs_dir) / f"{report.page}.md"
+        p.unlink(missing_ok=True)
+        self.record.pages_removed.append(report.page)
+    else:
+        (Path(self.docs_dir) / f"{report.page}.md").write_text(f"# partial {report.page}", encoding="utf-8")
+        if report.page == FAIL_ON or key == FAIL_ON:
+            trace("leaf_fail", key)
+            trace("leaf_crash_exit", key)
+            os._exit(9)
+        (Path(self.docs_dir) / f"{report.page}.md").write_text(f"# complete {report.page}\n", encoding="utf-8")
+        self.record.pages_written.append(report.page)
     self.record.write_sets[report.page] = sorted(write_roles)
     from codewiki.src.be.updater.record import CallCost
     self.record.add_call(CallCost("leaf_agent", report.page, 0.01, {"input_tokens": 10, "output_tokens": 5}, None))
 
+LeafAgentRunner.run = fake_leaf_run
 IncrementalUpdater._plan = fake_plan
-# LeafAgentRunner 直接换成轻量假类，避免构造真实 Agent 依赖
-class FakeRunner:
-    def __init__(self, config=None, backend=None, docs_dir=None, graph=None, tree=None, diff=None, opts=None, rec=None):
-        self.docs_dir = str(docs_dir)
-        self.record = rec
-    async def run(self, report, write_roles, component_ids):
-        await fake_leaf_run(self, report, write_roles, component_ids)
-leaf_agent.LeafAgentRunner = FakeRunner
-# orchestrator 模块内 import 的是同一个符号引用
-import codewiki.src.be.updater.orchestrator as orch_mod
-orig_exec_plan = IncrementalUpdater._execute_plan
-async def fake_exec(self, new_graph, leaf_nodes, plan, skip_pages=None):
-    runner = FakeRunner(docs_dir=self.docs_dir, rec=self.record)
-    skip = skip_pages or set()
-    for key in plan["active_keys"]:
-        rp = LeafReport(**plan["reports"][key])
-        if rp.page in skip:
-            continue
-        await runner.run(rp, {rp.page: ["leaf"]}, ["c1"])
-    self.record.outcome = "incremental"
-    return self.record
-IncrementalUpdater._execute_plan = fake_exec
+
+# Step 6.1 用 doc_generator 补缺页：提供空实现（叶子已写页）
+class _NoopDocGen:
+    async def generate_module_documentation(self, new_graph, leaf_nodes):
+        return None
 
 from codewiki.src.be.dependency_analyzer.models.core import Node
 graph = {
@@ -99,27 +91,29 @@ graph = {
 """
 
 
-def _run_phase(docs: Path, resume: bool, fail_on: str = "") -> subprocess.CompletedProcess:
-    phase_code = _COMMON + f"""
-import fsoft_runtime as fr
-fr.install_incremental_adapters(resume={resume})
-cfg = SimpleNamespace(docs_dir=r"{docs}", repo_path=r"{docs}", layout="flat", get_prompt_addition=lambda: "", pricing={{}}, provider="test")
-from codewiki.src.be.updater.options import UpdateOptions
-updater = IncrementalUpdater(cfg, None, None, UpdateOptions(extra={{"resume": {resume}}}))
-try:
-    rec = asyncio.run(updater.run(None, graph, list(graph.keys()), {{}}))
-    print("OUTCOME", rec.outcome, "WRITTEN", sorted(set(rec.pages_written)), "CALLS", len(rec.calls))
-except RuntimeError as e:
-    print("CRASHED", e)
-    sys.exit(9)
-"""
+def _run_phase(docs: Path, resume: bool, fail_on: str = "", reports_spec: dict | None = None) -> subprocess.CompletedProcess:
     env = dict(
         os.environ,
         PYTHONPATH=os.pathsep.join([PY_LIB, VENDOR]),
         TEST_DOCS=str(docs),
         FAIL_ON=fail_on,
+        REPORTS_SPEC=json.dumps(reports_spec) if reports_spec else "",
         PYTHONIOENCODING="utf-8",
     )
+    phase_code = _COMMON + f"""
+fr.install_incremental_adapters(resume={resume})
+cfg = SimpleNamespace(docs_dir=r"{docs}", repo_path=r"{docs}", layout="flat", get_prompt_addition=lambda: "", pricing={{}}, provider="test", max_token_per_module=1000)
+from codewiki.src.be.updater.options import UpdateOptions
+opts = UpdateOptions(extra={{"resume": {resume}}})
+opts.use_stale_scan = False
+updater = IncrementalUpdater(cfg, None, _NoopDocGen(), opts)
+try:
+    rec = asyncio.run(updater.run(None, graph, list(graph.keys()), {{}}))
+    print("OUTCOME", rec.outcome, "WRITTEN", sorted(set(rec.pages_written)), "REMOVED", sorted(set(rec.pages_removed)), "OWN", len(rec.ownership or []), "FB", (rec.fallback or {{}}).get("fired"), "NOTES", "step0-note" in (rec.detector_notes or []))
+except RuntimeError as e:
+    print("CRASHED", e)
+    sys.exit(9)
+"""
     return subprocess.run(
         [sys.executable, "-c", phase_code], env=env, cwd=str(ROOT),
         capture_output=True, encoding="utf-8", errors="replace", timeout=90,
@@ -135,6 +129,7 @@ class FrozenPlanResumeTests(unittest.TestCase):
         (self.docs / "module_tree.json").write_text('{"A": {"components": ["a.py::C1"], "children": {}}}', encoding="utf-8")
 
     def tearDown(self):
+        fr.install_incremental_adapters(resume=False)
         self.tmp.cleanup()
 
     def _traces(self):
@@ -144,42 +139,71 @@ class FrozenPlanResumeTests(unittest.TestCase):
         return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
     def test_cross_process_resume_skips_plan_and_completed_and_cleans_half_page(self):
-        # 1) 首轮进程：A 完整写完，B 写了一半崩溃
         p1 = _run_phase(self.docs, resume=False, fail_on="B")
         self.assertEqual(p1.returncode, 9, f"首轮应按预期崩溃：{p1.stdout}\n{p1.stderr}")
         t1 = self._traces()
-        self.assertIn({"kind": "plan", "val": "step0-4"}, t1)
-        self.assertIn({"kind": "leaf_start", "val": "A"}, t1)
-        self.assertIn({"kind": "leaf_fail", "val": "B"}, t1)
         self.assertEqual((self.docs / "A.md").read_text(encoding="utf-8"), "# complete A\n")
         self.assertIn("partial", (self.docs / "B.md").read_text(encoding="utf-8"))
-        self.assertTrue(fr.plan_path(self.docs).exists(), "中断后必须保留冻结计划")
 
-        # 2) 新进程续跑：不重算 plan、跳过 A、重写 B（不是 partial 残留被当已存在）
         p2 = _run_phase(self.docs, resume=True, fail_on="")
         self.assertEqual(p2.returncode, 0, f"续跑失败：{p2.stdout}\n{p2.stderr}")
-        self.assertIn("OUTCOME incremental WRITTEN ['A', 'B'] CALLS 2", p2.stdout, p2.stdout)
+        self.assertIn("OUTCOME incremental WRITTEN ['A', 'B'] REMOVED [] OWN 1 FB False NOTES True", p2.stdout, p2.stdout)
         t2 = [x for x in self._traces()[len(t1):]]
         self.assertNotIn("plan", [x["kind"] for x in t2], f"续跑绝不重算 Step 0–4 _plan：{t2}")
         self.assertEqual([x["val"] for x in t2 if x["kind"] == "leaf_start"], ["B"])
-        self.assertEqual((self.docs / "A.md").read_text(encoding="utf-8"), "# complete A\n", "已完成 A 页不被触碰")
+        self.assertEqual((self.docs / "A.md").read_text(encoding="utf-8"), "# complete A\n")
         self.assertEqual((self.docs / "B.md").read_text(encoding="utf-8"), "# complete B\n")
-        self.assertFalse(fr.plan_path(self.docs).exists(), "成功后清理冻结计划")
-        self.assertFalse(fr.progress_path(self.docs).exists(), "成功后清理进度文件")
+        self.assertFalse(fr.plan_path(self.docs).exists())
+        self.assertFalse(fr.progress_path(self.docs).exists())
+        self.assertFalse(fr.base_snapshot_dir(self.docs).exists(), "正常结束后基线快照目录必须清理")
 
     def test_graph_change_invalidates_frozen_plan_and_reruns_plan(self):
         p1 = _run_phase(self.docs, resume=False, fail_on="B")
         self.assertEqual(p1.returncode, 9)
-        # 修改进度中的 graph_hash 模拟源码又变了
         raw = json.loads(fr.plan_path(self.docs).read_text(encoding="utf-8"))
         raw["graph_hash"] = "different"
         fr.plan_path(self.docs).write_text(json.dumps(raw), encoding="utf-8")
-        (self.docs / "dsh_leaf_plan.json").write_text(json.dumps(raw), encoding="utf-8")
 
         p2 = _run_phase(self.docs, resume=True, fail_on="")
         self.assertEqual(p2.returncode, 0, p2.stderr)
         t2 = [x for x in self._traces() if x["kind"] == "plan"]
         self.assertEqual(len(t2), 2, "源码图变化后计划失效，必须重新走正常首轮 _plan")
+        self.assertNotIn("partial", (self.docs / "B.md").read_text(encoding="utf-8"), "计划失效重跑前必须退回基线快照")
+
+    def test_completed_delete_leaf_is_not_resurrected_from_snapshot(self):
+        spec = {
+            "A": {"leaf_path": ["A"], "mode": "delete", "own": []},
+            "B": {"leaf_path": ["B"], "mode": "create", "own": ["b.py::C2"]},
+        }
+        p1 = _run_phase(self.docs, resume=False, fail_on="B", reports_spec=spec)
+        self.assertEqual(p1.returncode, 9, p1.stdout)
+        self.assertFalse((self.docs / "A.md").exists(), "A delete 叶子首轮已删掉 A.md")
+
+        p2 = _run_phase(self.docs, resume=True, fail_on="", reports_spec=spec)
+        self.assertEqual(p2.returncode, 0, p2.stdout)
+        self.assertIn("WRITTEN ['B'] REMOVED ['A']", p2.stdout, p2.stdout)
+        self.assertFalse((self.docs / "A.md").exists(), "已完成 delete 叶子的页绝不能在续跑时被快照复活")
+        t2 = [x["val"] for x in self._traces() if x["kind"] == "leaf_start"][2:]
+        self.assertEqual(t2, ["B"], "续跑不应重跑已完成的 delete 叶子 A")
+
+    def test_same_stem_under_different_module_paths_are_distinct(self):
+        spec = {
+            "mod1/Sub": {"leaf_path": ["mod1", "Sub"], "mode": "create", "own": ["a.py::C1"]},
+            "mod2/Sub": {"leaf_path": ["mod2", "Sub"], "mode": "create", "own": ["b.py::C2"]},
+        }
+        # 叶子 page 都是 Sub，但模块路径不同；第一个完成后第二个不能因 stem 同名被跳过
+        self.docs.mkdir(exist_ok=True)
+        p1 = _run_phase(self.docs, resume=False, fail_on="mod2/Sub", reports_spec=spec)
+        self.assertEqual(p1.returncode, 9, p1.stdout)
+        p2 = _run_phase(self.docs, resume=True, fail_on="", reports_spec=spec)
+        self.assertEqual(p2.returncode, 0, p2.stdout)
+        self.assertIn("WRITTEN ['Sub']", p2.stdout, p2.stdout)
+
+    def test_reinstall_adapters_updates_resume_flag(self):
+        fr.install_incremental_adapters(resume=True)
+        self.assertTrue(fr._ALLOW_RESUME)
+        fr.install_incremental_adapters(resume=False)
+        self.assertFalse(fr._ALLOW_RESUME)
 
 
 class _AdoptTest(unittest.TestCase):

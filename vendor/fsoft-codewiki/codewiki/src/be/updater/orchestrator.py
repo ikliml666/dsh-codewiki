@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import time
@@ -26,7 +27,7 @@ from codewiki.src.be.updater.change_report import (
     fallback_ratios,
     order_active,
 )
-from codewiki.src.be.updater.graph_diff import GraphDiff, diff_graphs
+from codewiki.src.be.updater.graph_diff import ChangeRecord, GraphDiff, diff_graphs
 from codewiki.src.be.updater.graph_store import load_graph
 from codewiki.src.be.updater.leaf_agent import LeafAgentRunner
 from codewiki.src.be.updater.options import UpdateOptions
@@ -59,10 +60,9 @@ from codewiki.src.utils import file_manager
 
 logger = logging.getLogger(__name__)
 
+
 def _graph_diff_from_dict(d: dict[str, Any]) -> GraphDiff:
     """Rebuild a ``GraphDiff`` (including change records) from a serialized plan dict."""
-    from codewiki.src.be.updater.graph_diff import ChangeRecord
-
     return GraphDiff(
         added=set(d.get("added") or []),
         deleted=set(d.get("deleted") or []),
@@ -267,11 +267,11 @@ class IncrementalUpdater:
         plan: dict[str, Any] | None = None, skip_pages: set[str] | None = None,
     ) -> UpdateRecord:
         if plan is not None:
-            return await self._execute_plan(new_graph, leaf_nodes, plan, skip_pages=skip_pages)
+            return await self._execute_plan(old_graph_path, new_graph, leaf_nodes, plan, skip_pages=skip_pages)
         planned = await self._plan(old_graph_path, new_graph, leaf_nodes)
         if "early_outcome" in planned:
             return planned["early_outcome"]
-        return await self._execute_plan(new_graph, leaf_nodes, planned["plan"], skip_pages=skip_pages)
+        return await self._execute_plan(old_graph_path, new_graph, leaf_nodes, planned["plan"], skip_pages=skip_pages)
 
     async def _plan(
         self, old_graph_path: str | None, new_graph: dict[str, Node], leaf_nodes: list[str]
@@ -445,11 +445,16 @@ class IncrementalUpdater:
             },
             "whole_repo": self.whole_repo,
             "leaf_nodes": list(leaf_nodes),
+            "record_init": {
+                "ownership": copy.deepcopy(rec.ownership),
+                "fallback": copy.deepcopy(rec.fallback),
+                "detector_notes": list(rec.detector_notes),
+            },
         }
         return {"plan": plan}
 
     async def _execute_plan(
-        self, new_graph: dict[str, Node], leaf_nodes: list[str], plan: dict[str, Any],
+        self, old_graph_path: str | None, new_graph: dict[str, Node], leaf_nodes: list[str], plan: dict[str, Any],
         skip_pages: set[str] | None = None,
     ) -> UpdateRecord:
         rec = self.record
@@ -457,6 +462,14 @@ class IncrementalUpdater:
             rec.repair = dict(plan.get("repair") or {})
         if not rec.reclustered:
             rec.reclustered = list(plan.get("reclustered_records") or [])
+        rec_init = plan.get("record_init") or {}
+        if not rec.ownership:
+            rec.ownership = copy.deepcopy(rec_init.get("ownership") or [])
+        if not rec.fallback:
+            rec.fallback = copy.deepcopy(rec_init.get("fallback") or {})
+        for note in rec_init.get("detector_notes") or []:
+            if note not in rec.detector_notes:
+                rec.detector_notes.append(note)
         new_tree = plan["new_tree"]
         leaf_nodes = plan.get("leaf_nodes") or leaf_nodes
         removed_pages = set(plan.get("removed_pages", []))
@@ -492,7 +505,7 @@ class IncrementalUpdater:
         skip = skip_pages or set()
         for path in order:
             report = reports[path]
-            if report.page in skip:
+            if "/".join(path) in skip:
                 logger.info("Leaf %s skipped (already completed in checkpoint)", "/".join(path))
                 continue
             roles = self._write_roles(report, new_tree, dep, inv)
@@ -542,6 +555,12 @@ class IncrementalUpdater:
             scanner = StaleScanner(
                 self.config, self.backend, self.docs_dir, new_graph, new_tree, rec
             )
+            old_graph: dict[str, Node] = {}
+            if old_graph_path and os.path.exists(old_graph_path):
+                try:
+                    old_graph = load_graph(old_graph_path)
+                except Exception as e:  # noqa: BLE001 — stale scan is best-effort
+                    logger.warning("Could not load previous graph for stale scan: %s", e)
             rec.stale_scan = await scanner.run(
                 diff, old_graph, set(rec.pages_written), removed_all, replacements
             )

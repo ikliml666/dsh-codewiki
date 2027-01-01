@@ -1695,6 +1695,8 @@ export function createJobService(config) {
         // 注意：这里清的是 `docsDir`（被消费的工作副本），**不清** rawTreeRoot 下那份
         // 留档 —— 留档存在的意义正是「消费之后还能回看引擎原样」。
         try { fs.rmSync(docsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
+        // 续跑基线快照在 docsDir 同级，Python 未清理（如首轮未完成正常收尾）时一并清掉，防临时目录泄漏。
+        try { fs.rmSync(`${docsDir}.dsh-leaf-base`, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
         // 站点同理：内容已被读成写集落进 `.codewiki/_techdocs/`，临时目录不再需要。
         if (techdocsDir) {
           try { fs.rmSync(techdocsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }

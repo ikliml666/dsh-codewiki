@@ -1041,14 +1041,13 @@ window.__ModuleLoader__.load({
             return { status: 'catalog', efforts }
           }
           const effortChoices = choicesFrom(draft?.batchProvider, effortsState)
-          const fallbackEffortChoices = choicesFrom(draft?.fallbackProvider, fallbackEffortsState)
 
           // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型
           // 与旧档位、目录里的模型下拉、档位来自 model-efforts 端点。
-          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder, optional = false, choicesState = null }) => {
-            const activeChoices = choicesState ? choicesState.choices : effortChoices
-            const activeDefault = choicesState ? choicesState.defaultEffort : effortsState.defaultEffort
-            const activeEffortHint = (status) => choicesState ? effortHintFor(status, choicesState.raw) : effortHint(status)
+          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder, optional = false, effortsState: st = effortsState }) => {
+            const activeChoices = choicesFrom(draft[pKey], st)
+            const activeDefault = st.defaultEffort
+            const activeEffortHint = (status) => effortHintFor(status, st)
             const currentProvider = String(draft[pKey] ?? '').trim()
             const entry = Array.isArray(catalog) ? catalog.find((p) => p?.id === currentProvider) : null
             const models = entry?.models
@@ -1104,7 +1103,10 @@ window.__ModuleLoader__.load({
                       return el('select', {
                         'data-dscw-select': '',
                         value: String(draft[mKey] ?? ''),
-                        onChange: (e) => setPath(mKey, e.target.value),
+                        onChange: (e) => {
+                          setPath(mKey, e.target.value)
+                          setPath(eKey, '')
+                        },
                       },
                         ...(known ? [] : [el('option', { key: '__custom', value: String(draft[mKey] ?? '') }, String(draft[mKey] ?? ''))]),
                         models.map((m) => el('option', { key: m.id, value: m.id }, m.name && m.name !== m.id ? `${m.name}（${m.id}）` : m.id)),
@@ -1441,7 +1443,7 @@ window.__ModuleLoader__.load({
                   ...modelTrio({
                     pKey: 'fallbackProvider', mKey: 'fallbackModel', eKey: 'fallbackReasoningEffort',
                     providerPlaceholder: 'workbuddy', optional: true,
-                    choicesState: { choices: fallbackEffortChoices, defaultEffort: fallbackEffortsState.defaultEffort, raw: fallbackEffortsState },
+                    effortsState: fallbackEffortsState,
                   }),
                   el('label', null, t('requestLimit')),
                   el('div', { 'data-dscw-field': '' },

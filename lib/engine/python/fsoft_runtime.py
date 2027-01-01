@@ -120,19 +120,18 @@ def _graph_fingerprint(new_graph: dict[str, Any]) -> str:
     return h.hexdigest()
 
 
+_ALLOW_RESUME = False
+
+
 def install_incremental_adapters(resume: bool = False) -> None:
-    """安装增量适配：所有增量轮冻结首轮计划；`resume=True` 时额外允许现场续跑。"""
-    IncrementalUpdater._dsh_allow_resume_default = bool(resume)
+    """安装增量适配：所有增量轮冻结首轮计划；`resume=True` 时额外允许现场续跑。
+
+    resume 开关存模块级状态，重复调用会更新它，不受首次 monkeypatch 闭包影响。
+    """
+    global _ALLOW_RESUME
+    _ALLOW_RESUME = bool(resume)
     if getattr(IncrementalUpdater, "_dsh_plan_resume_installed", False):
         return
-
-    orig_init = IncrementalUpdater.__init__
-
-    def wrapped_init(self: Any, *args: Any, **kwargs: Any) -> None:
-        orig_init(self, *args, **kwargs)
-        self._dsh_resume = bool(resume)
-
-    IncrementalUpdater.__init__ = wrapped_init
 
     orig_run = IncrementalUpdater.run
 
@@ -145,24 +144,24 @@ def install_incremental_adapters(resume: bool = False) -> None:
     ) -> Any:
         docs_dir = str(self.docs_dir)
         rec = self.record
-        allow_resume = resume or bool(self._dsh_resume)
         graph_hash = _graph_fingerprint(new_graph)
-
         plan: dict[str, Any] | None = None
         skip_pages: set[str] = set()
 
-        if allow_resume:
+        if _ALLOW_RESUME:
             saved = _try_load_plan(docs_dir, graph_hash)
             if saved is not None:
                 plan, skip_pages, base_pages = saved
-                _restore_unfinished_base_pages(docs_dir, base_pages, skip_pages)
-                _clean_half_written_pages(docs_dir, base_pages, skip_pages, progress_path(docs_dir))
+                _restore_resume_scene(docs_dir, base_pages, progress_path(docs_dir))
                 _replay_progress(rec, progress_path(docs_dir))
                 logger.info(
                     "从冻结计划续跑：跳过 %d 个已完成叶子，剩余叶子直接按原 order 执行",
                     len(skip_pages),
                 )
             else:
+                # Node 在现场续跑时不做基线水合：若计划因源码图变化或损坏失效，
+                # 先把 docsDir 的 .md 恢复到基线快照，避免半成品现场污染新一轮 _plan。
+                _reset_to_base_snapshot(docs_dir)
                 clear_checkpoint(docs_dir)
 
         if plan is None:
@@ -178,8 +177,7 @@ def install_incremental_adapters(resume: bool = False) -> None:
                     rec.detector_notes.append(
                         f"补齐 {len(adopted)} 个未归属文件到已有叶子：{', '.join(adopted[:3])}"
                     )
-            # 把本轮开始前的基线页快照到 docsDir 同级目录：续跑时只还原未完成叶子改过的基线页，
-            # 已完成叶子的新页完全不动，也不用在 Node 侧整目录覆盖还原。
+            # 快照本轮开始前的基线页，供续跑还原未完成叶子的半成品修改。
             base_pages = _snapshot_base_pages(docs_dir)
             _atomic_write_json(plan_path(docs_dir), {
                 "version": ADAPTER_VERSION,
@@ -188,14 +186,10 @@ def install_incremental_adapters(resume: bool = False) -> None:
                 "plan": plan,
             })
 
-        try:
-            record = await orig_run(
-                self, old_graph_path, new_graph, leaf_nodes, revision,
-                plan=plan, skip_pages=skip_pages,
-            )
-        except BaseException:
-            raise
-
+        record = await orig_run(
+            self, old_graph_path, new_graph, leaf_nodes, revision,
+            plan=plan, skip_pages=skip_pages,
+        )
         clear_checkpoint(docs_dir)
         return record
 
@@ -204,56 +198,92 @@ def install_incremental_adapters(resume: bool = False) -> None:
     _install_progress_tap()
 
 
+def _md_hashes(root: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not root.is_dir():
+        return out
+    for p in root.rglob("*.md"):
+        if p.is_file():
+            rel = p.relative_to(root).as_posix()
+            try:
+                out[rel] = hashlib.sha1(p.read_bytes()).hexdigest()
+            except OSError:
+                continue
+    return out
+
+
 def _snapshot_base_pages(docs_dir: str) -> list[str]:
     """把 docsDir 当前所有 .md（即本轮基线页）复制到同级快照目录，返回相对路径列表。"""
     snap = base_snapshot_dir(docs_dir)
     if snap.is_dir():
         shutil.rmtree(snap, ignore_errors=True)
-    pages = _list_md_files(docs_dir)
-    for rel in pages:
+    root = Path(docs_dir)
+    hashes = _md_hashes(root)
+    for rel in sorted(hashes):
         dst = snap / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(docs_dir) / rel, dst)
-    return pages
+        shutil.copyfile(root / rel, dst)
+    return sorted(hashes)
 
 
-def _restore_unfinished_base_pages(docs_dir: str, base_pages: list[str], done_pages: set[str]) -> None:
-    """把未完成的基线页从快照还原为中断前原文（已完成叶子的新页保持原样）。"""
-    # 只还原不在已完成写出页里的基线页：已完成的 edit 叶子其页也算已完成，不还原。
-    # 已完成页集合 = 断点进度里 pages_written 的页名 -> 由于 base_pages 是相对路径、page 是 stem，
-    # 更精确的判据：若某页所在文件已被完成叶子写过，progress 行的 written_rel_paths / 已有页 mtime 会变。
-    # 简化且可靠：通过回放 delta 里 pages_written 的 stem 建集合，再按 P.page_exists 找对应路径。
-    done_written_stems = _done_written_stems(gp=progress_path(docs_dir))
+def _restore_resume_scene(docs_dir: str, base_pages: list[str], gp: Path) -> None:
+    """把 docsDir 恢复到「只有已完成叶子已生效」的现场（按精确相对路径，跨目录同名不误伤）。
+
+    - 未完成叶子改过的基线页：从快照恢复原文；未动过的基线页保持原样；被未完成叶子删掉的恢复回来。
+    - 已完成叶子删除的基线页（在 removed_rel 并集里）：保持删除，绝不从快照复活。
+    - 已完成叶子新建/修改的页：保留当前 docsDir 中的成果。
+    - 其余非基线页（未完成叶子写了一半的新页）：删除。
+    """
+    done_changed, done_removed = _done_rel_sets(gp)
+    snap = base_snapshot_dir(docs_dir)
+    root = Path(docs_dir)
+    for rel in base_pages:
+        dst = root / rel
+        if rel in done_removed:
+            dst.unlink(missing_ok=True)
+        elif rel not in done_changed and (snap / rel).is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(snap / rel, dst)
+    keep = set(base_pages) | done_changed
+    for rel in _md_hashes(root):
+        if rel not in keep:
+            (root / rel).unlink(missing_ok=True)
+
+
+def _reset_to_base_snapshot(docs_dir: str) -> None:
+    """计划失效放弃续跑时：若基线快照仍在，把 .md 现场整体退回基线快照。"""
     snap = base_snapshot_dir(docs_dir)
     if not snap.is_dir():
         return
-    for rel in base_pages:
-        if _stem_for_rel(docs_dir, rel) in done_written_stems:
-            continue
-        src = snap / rel
-        if src.is_file():
-            dst = Path(docs_dir) / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dst)
+    snap_hashes = _md_hashes(snap)
+    root = Path(docs_dir)
+    for rel in _md_hashes(root):
+        if rel not in snap_hashes:
+            (root / rel).unlink(missing_ok=True)
+    for rel in snap_hashes:
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(snap / rel, dst)
 
 
-def _done_written_stems(gp: Path) -> set[str]:
-    out: set[str] = set()
+def _done_rel_sets(gp: Path) -> tuple[set[str], set[str]]:
+    changed: set[str] = set()
+    removed: set[str] = set()
+    seen: set[str] = set()
     if not gp.is_file():
-        return out
+        return changed, removed
     for line in gp.read_text(encoding="utf-8").splitlines():
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        delta = row.get("delta") or {}
-        for stem in delta.get("pages_written") or []:
-            out.add(str(stem))
-    return out
-
-
-def _stem_for_rel(docs_dir: str, rel: str) -> str:
-    return Path(rel).stem
+        key = str(row.get("key") or "")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        changed.update(str(x).replace("\\", "/") for x in (row.get("changed_rel") or []))
+        removed.update(str(x).replace("\\", "/") for x in (row.get("removed_rel") or []))
+    return changed, removed
 
 
 def _try_load_plan(
@@ -272,12 +302,12 @@ def _try_load_plan(
         or raw.get("graph_hash") != graph_hash
         or not isinstance(raw.get("plan"), dict)
         or not isinstance(raw.get("base_pages"), list)
+        or not base_snapshot_dir(docs_dir).is_dir()
     ):
-        logger.info("增量计划断点与当前源码图不匹配或版本不符，按正常首轮执行")
+        logger.info("增量计划断点与当前源码图不匹配或快照缺失，按正常首轮执行")
         return None
 
-    done_pages: set[str] = set()
-    seen_rows: set[str] = set()
+    done_keys: set[str] = set()
     gp = progress_path(docs_dir)
     if gp.is_file():
         try:
@@ -289,15 +319,13 @@ def _try_load_plan(
                     row = json.loads(line)
                 except ValueError:
                     continue  # 崩溃时最后一行可能截断，忽略残行
-                page = str(row.get("page") or "")
-                if not page or page in seen_rows:
-                    continue
-                seen_rows.add(page)
-                done_pages.add(page)
+                key = str(row.get("key") or "")
+                if key:
+                    done_keys.add(key)
         except OSError as exc:
             logger.warning("读取增量进度文件失败，忽略断点重跑：%s", exc)
             return None
-    return raw["plan"], done_pages, list(raw["base_pages"])
+    return raw["plan"], done_keys, list(raw["base_pages"])
 
 
 def _replay_progress(record: Any, gp: Path) -> None:
@@ -312,42 +340,15 @@ def _replay_progress(record: Any, gp: Path) -> None:
             row = json.loads(line)
         except ValueError:
             continue
-        page = str(row.get("page") or "")
-        if not page or page in seen:
+        key = str(row.get("key") or "")
+        if not key or key in seen:
             continue
-        seen.add(page)
+        seen.add(key)
         _merge_delta(record, row.get("delta") or {})
 
 
-def _clean_half_written_pages(
-    docs_dir: str, base_pages: list[str], done_pages: set[str], gp: Path
-) -> None:
-    """删除首轮未完成的叶子写了一半的新建页。
-
-    保留：基线原有页 + 已完成叶子写出的页。删除后，未完成 `create` 叶子看到的仍是
-    `page_exists=False`（与首轮一致），未完成 `edit` 叶子对应页面仍在基线页集合里。
-    """
-    keep = set(base_pages)
-    if gp.is_file():
-        for line in gp.read_text(encoding="utf-8").splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if str(row.get("page") or "") not in done_pages:
-                continue
-            for rel in row.get("written_rel_paths") or []:
-                keep.add(str(rel).replace("\\", "/"))
-    for rel in _list_md_files(docs_dir):
-        if rel not in keep:
-            try:
-                (Path(docs_dir) / rel).unlink(missing_ok=True)
-            except OSError:
-                pass
-
-
-# ── 叶子进度采集：通过轻量包装 LeafAgentRunner.run 记录单叶 delta，不决定跳过 ──
-# 注意：跳过由上游 IncrementalUpdater._execute_plan(skip_pages=...) 负责，这里只负责记账落盘。
+# ── 叶子进度采集：包装 LeafAgentRunner.run 记录单叶 delta 与实际触碰的相对路径 ──
+# 跳过由上游 IncrementalUpdater._execute_plan(skip_pages=...) 按 "/".join(leaf_path) 负责。
 
 def _install_progress_tap() -> None:
     from codewiki.src.be.updater.leaf_agent import LeafAgentRunner
@@ -358,13 +359,13 @@ def _install_progress_tap() -> None:
 
     async def tapped_run(self: Any, report: Any, write_roles: dict[str, list[str]], component_ids: list[str]) -> None:
         docs_dir = str(self.docs_dir)
-        # 非适配层场景（未冻结计划）不记账，避免往无关目录写文件。
         if not plan_path(docs_dir).is_file():
             return await orig_leaf_run(self, report, write_roles, component_ids)
 
+        root = Path(docs_dir)
         before_lists = {name: len(getattr(self.record, name)) for name in _RECORD_LISTS}
         prev_ws = copy.deepcopy(self.record.write_sets)
-        before_md = set(_list_md_files(docs_dir))
+        before_md = _md_hashes(root)
 
         await orig_leaf_run(self, report, write_roles, component_ids)
 
@@ -373,21 +374,23 @@ def _install_progress_tap() -> None:
             (c.get("error") if isinstance(c, dict) else getattr(c, "error", None))
             for c in delta["calls"]
         )
+        leaf_key = "/".join(getattr(report, "leaf_path", ()) or ()) or str(report.page)
         if has_error:
-            logger.warning("叶子 %s 本次执行包含模型失败调用，不记入断点进度", report.page)
+            logger.warning("叶子 %s 本次执行包含模型失败调用，不记入断点进度", leaf_key)
             return
 
         delta["write_sets"] = {
             k: copy.deepcopy(v) for k, v in self.record.write_sets.items()
             if k not in prev_ws or prev_ws[k] != v
         }
-        after_md = set(_list_md_files(docs_dir))
-        written_rel = sorted(after_md - before_md)
-        # edit 模式就地修改的基线页即使已在 before_md 里，也在 keep 集合（base_pages）中，无需重复记录。
+        after_md = _md_hashes(root)
+        changed_rel = sorted(rel for rel, h in after_md.items() if before_md.get(rel) != h)
+        removed_rel = sorted(rel for rel in before_md if rel not in after_md)
         _append_jsonl(progress_path(docs_dir), {
-            "page": str(report.page),
+            "key": leaf_key,
             "delta": delta,
-            "written_rel_paths": written_rel,
+            "changed_rel": changed_rel,
+            "removed_rel": removed_rel,
         })
 
     LeafAgentRunner.run = tapped_run
