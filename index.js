@@ -2184,7 +2184,7 @@ export function createJobService(config) {
 
   const list = (opts) => { mergeFromDisk(); return jobs.map((j) => jobSummary(j, opts)) }
   const listActiveCwds = () => { mergeFromDisk(); return jobs.filter((j) => !JOB_TERMINAL.has(j.stage)).map((j) => String(j.cwd ?? '')) }
-  const listRaw = () => { mergeFromDisk(); return jobs.map((j) => ({ cwd: j.cwd, stage: j.stage, createdAt: j.createdAt, finishedAt: j.finishedAt, changeSet: j.changeSet ?? null, configFingerprint: j.configFingerprint ?? '' })) }
+  const listRaw = () => { mergeFromDisk(); return jobs.map((j) => ({ cwd: j.cwd, stage: j.stage, createdAt: j.createdAt, finishedAt: j.finishedAt, blockers: j.blockers ?? [], changeSet: j.changeSet ?? null, configFingerprint: j.configFingerprint ?? '' })) }
   const findSummary = (id) => { mergeFromDisk(); const j = jobs.find((x) => x.id === id); return j ? jobSummary(j) : null }
   const findActive = (cwd) => {
     mergeFromDisk()
@@ -3448,6 +3448,21 @@ const commitHintCache = new Map() // cwd -> { at, text }
 //     合并冲突/失败 → 中止合并、保留主题分支，绝不强合、绝不丢产物
 // 返回值：{ committed, sha?, message?, noChanges?, reason?, mode?, branch?, fallback? }
 // ---------------------------------------------------------------------------
+function hasUncommittedSource(cwd) {
+  const opts = { cwd, encoding: 'utf8', timeout: 10000, windowsHide: true }
+  const diff = spawnSync('git', withQuotepathOff(['diff', '--name-only', 'HEAD']), opts)
+  if (diff.status !== 0) return false
+  const untracked = spawnSync('git', withQuotepathOff(['ls-files', '--others', '--exclude-standard']), opts)
+  const lines = [
+    ...String(diff.stdout || '').split(/\r?\n/),
+    ...(untracked.status === 0 ? String(untracked.stdout || '').split(/\r?\n/) : []),
+  ].map((s) => s.trim()).filter(Boolean)
+  return lines.some((p) => {
+    const norm = p.replace(/\\/g, '/')
+    return norm !== '.codewiki' && !norm.startsWith('.codewiki/') && norm !== 'CodeWiki.md'
+  })
+}
+
 export function autoCommitWiki(cwd, { jobId = null } = {}) {
   const opts = { cwd, encoding: 'utf8', timeout: 20000, windowsHide: true }
   // 统一关掉 core.quotepath：中文页名在默认设置下会被 git 输出成八进制转义串，
@@ -3488,9 +3503,10 @@ export function autoCommitWiki(cwd, { jobId = null } = {}) {
       return { committed: false, reason: '仓库未配置 git user.name/user.email' }
     }
     const commitOn = () => {
-      // pathspec 形式：改动被限定在这两个路径内，与 -A 无关（注释与文档都按此描述）
-      const add = run('add', '--', ...paths, ':(exclude).codewiki/temp/dsh-leaf-checkpoint', ':(exclude).codewiki/temp/dsh-leaf-checkpoint.lock')
-      if (add.status !== 0) return { committed: false, reason: `git add 失败：${(add.stderr || add.stdout || '').trim().slice(0, 200)}` }
+      // 不在 pathspec 里显式写 checkpoint 的 :(exclude)：Git 遇到显式点名（含 exclude）的
+      // ignored 路径会直接报「paths are ignored」退出 1；.gitignore 本身已忽略该目录与 .lock。
+      const add = run('add', '--', ...paths)
+      if (add.status !== 0) return { committed: false, reason: `git add 失败：${(add.stderr || add.stdout || '').trim().slice(0, 600)}` }
       const stagedOut = out(run('diff', '--cached', '--name-only', '--', ...paths))
       // add 后仍无暂存内容：路径被 .gitignore 忽略（.codewiki 常被忽略）
       if (!stagedOut) {
@@ -3909,6 +3925,7 @@ export function apply(ctx, config) {
           curBaseCommit: String(readCompiledBaseline(path.join(cwd, '.codewiki')) || ''),
           configFp: configFingerprintOf(c),
           maxStreak: DEFAULT_PARTIAL_PAUSE_STREAK,
+          sourceDirty: hasUncommittedSource(cwd),
         })
         if (pauseInfo.paused) {
           schedState.lastScanSkipped++
