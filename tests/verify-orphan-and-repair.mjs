@@ -5,14 +5,21 @@ import path from 'node:path'
 
 import { repairArticle } from '../lib/article-repair.js'
 import { parseFrontmatter } from '../lib/article-contract.js'
+import YAML from 'yaml'
 import { auditExistingArticles, healExistingArticles, isArticleProductPath } from '../lib/engine/apply-plan.js'
 
 let passed = 0
+const queue = []
 function test(name, fn) {
-  fn()
-  passed += 1
-  console.log(`  ok - ${name}`)
+  queue.push([name, fn])
 }
+async function runAll() {
+  for (const [name, fn] of queue) {
+    await fn()
+    passed += 1
+    console.log(`  ok - ${name}`)
+  }
+  }
 
 const realNoFm = [
   '# 变更采集与增量凭据',
@@ -231,4 +238,28 @@ test('repairArticle: 无 # 标题的导语 + 正文 Note:/Retry: 区间，导语
   assert.ok(out.text.includes('## 1. 设计动机'))
 })
 
-console.log(`\n${passed} tests passed`)
+
+test('repairArticle: 块标量内含缩进的 --- 行不被当作 frontmatter 闭合，正文不串第二段 YAML', () => {
+  const src = '---\ntitle: |\n  第一行\n  ---\n  第二行\ntype: module\nsource_files: []\ntags: []\n---\n\n# 正文\n正文内容'
+  const out = repairArticle(src, 'modules/x.md')
+  assert.notEqual(out.action, 'drop')
+  assert.ok(out.text.includes('  第二行') || out.text.includes('第二行'))
+  assert.equal(out.text.split('\n').filter((l) => l === '  第二行').length, 1)
+  assert.equal(out.text.includes('type: module\n---\n\n  第二行'), false)
+})
+
+test('repairArticle: 非标准目录 rel 遇坏 YAML 也不得原样保留坏 frontmatter', () => {
+  const out = repairArticle('---\ntitle: a: b\n---\n\n# 正文\n正文', 'root-x.md')
+  const lines = out.text.split('\n')
+  if (lines[0].trim() === '---') {
+    const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---')
+    assert.ok(end > 0)
+    const obj = YAML.parse(lines.slice(1, end).join('\n'))
+    assert.ok(obj && typeof obj === 'object')
+    assert.ok(!('title' in obj) || typeof obj.title !== 'string' || !obj.title.includes(': b'))
+  }
+  assert.ok(out.text.includes('# 正文') && out.text.includes('正文'))
+})
+
+await runAll()
+
