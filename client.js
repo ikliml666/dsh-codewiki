@@ -113,6 +113,11 @@ window.__ModuleLoader__.load({
       // 进行时与完成时必须是两套说法：`✓ done` 的行挂「思考中」读起来像还在跑或卡住了，
       // 而 agentic 写作本来就是把整轮推理写在 reasoning 里、正文由工具调用落盘。
       secCompile: '编译模型',
+      fallbackModelPick: '选择模型',
+      tauGroupTitle: 'Tau 阈值',
+      tauGroupHint: '留空使用上游默认值（标签右侧角标即默认值）；各项方向含义不同，悬停可查看完整说明。',
+      secRunHint: '插件开关、索引、并发与文章语言。',
+      secScheduleHint: '定时自动增量编译与排除目录。',
       secCompileHint: '写文章与校对共用这一个模型，全部在插件内完成。',
       requestLimit: '单模块请求上限',
       requestLimitHint: '单个模块写作的 LLM 请求上限（1–1000）。写不完时引擎会续发补写提醒，每次提醒各吃一份预算；大模块撞上限会让整轮从完成掉成部分完成。',
@@ -346,6 +351,11 @@ window.__ModuleLoader__.load({
       runTimeLabel: 'running',
       queueAheadLabel: 'waiting for',
       secCompile: 'Compile model',
+      fallbackModelPick: 'Select a model',
+      tauGroupTitle: 'Tau thresholds',
+      tauGroupHint: 'Leave blank for upstream defaults (shown as the badge). Directions differ per threshold — hover for details.',
+      secRunHint: 'Plugin switches, index, concurrency and article language.',
+      secScheduleHint: 'Scheduled incremental compilation and excluded directories.',
       secCompileHint: 'Articles and proofreading share this model; all inside the plugin.',
       requestLimit: 'Per-module request cap',
       requestLimitHint: 'LLM request budget for one module (1–1000). Unfinished modules get continuation reminders, each with its own budget; hitting the cap turns a whole run from complete into partial.',
@@ -554,58 +564,73 @@ window.__ModuleLoader__.load({
     const style = document.createElement('style')
     style.dataset.plugin = '@ikliml666/dsh-codewiki'
     style.textContent = [
-      '[data-dscw-page] { display: flex; flex-direction: column; gap: 16px; max-width: 1280px; padding-bottom: 28px; color: var(--dsw-alias-label-primary); }',
-      // 分类卡片：五个分组各成一张卡，横向按可用宽度自动排 1–3 列。
-      // 原来是单列长表 + 132px 标签列，宽面板里右侧大半是空白；卡片化之后
-      // 同样的字段占更少的纵向高度，分组边界也从「一条细线」变成实物边界。
-      '[data-dscw-cards] { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: start; gap: 12px; }',
-      '[data-dscw-col] { display: flex; flex-direction: column; gap: 12px; min-width: 0; }',
-      '@media (max-width: 1020px) { [data-dscw-cards] { grid-template-columns: minmax(0, 1fr); } }',
-      // 分组：一条标签 + 一行细线把它和下面的字段切开。之前五个分组之间只靠 24px 空白
-      // 分隔，滚动时看不出「哪几行属于同一件事」；细线比再加一个描边盒子轻得多。
-      '[data-dscw-sec] { display: flex; flex-direction: column; gap: 6px; padding: 11px 13px 13px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, transparent); box-sizing: border-box; }',
-      '[data-dscw-head] { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }',
-      '[data-dscw-head] h4 { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 18px; letter-spacing: .01em; text-transform: none; }',
-      '[data-dscw-hint] { font-size: 11px; line-height: 15.5px; color: var(--dsw-alias-label-tertiary); text-wrap: pretty; }',
-      // 卡片内一列到底：标签一行、控件一行。卡片最窄 340px，再切 132px 标签列会把
-      // 输入框压到 200px 以下，长 placeholder 直接被截掉。
-      '[data-dscw-grid] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }',
-      '[data-dscw-grid] > label { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); margin-top: 8px; }',
-      '[data-dscw-grid] > label:first-child { margin-top: 0; }',
-      '[data-dscw-pair] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; margin-top: 6px; }',
-      '[data-dscw-pair] > [data-dscw-field] > label { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
-      '[data-dscw-taus] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-top: 6px; }',
-      '[data-dscw-taus] > [data-dscw-field] > label { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
-      '[data-dscw-divider] { height: 0; margin-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l3); }',
-      // 按环节设档位：每个环节一行「名字 + 下拉」，名字定宽让四个下拉左边对齐。
-      '[data-dscw-stages] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }',
-      '[data-dscw-stage] { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px; }',
-      '[data-dscw-stagelabel] { font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary); white-space: nowrap; }',
-      // 开关类字段：控件只有一行高，再按「标签一行 + 控件一行 + 说明三行」堆，
-      // 卡片里就会连续出现一片只有右边有个小圆点的空白带。改成标签与开关同行。
-      '[data-dscw-toggle] { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; min-width: 0; }',
-      '[data-dscw-toggle]:first-child { margin-top: 0; }',
-      '[data-dscw-toggle] > label { font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary); min-width: 0; }',
-      '[data-dscw-toggle] > * { flex: none; }',
-      '[data-dscw-field] { display: flex; flex-direction: column; gap: 3px; min-width: 0; }',
-      '[data-dscw-select] { width: 100%; font: inherit; font-size: 12px; line-height: 18px; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-sizing: border-box; transition: border-color .14s ease; }',
-      '[data-dscw-select]:hover { border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, var(--dsw-alias-border-l2)); }',
-      '[data-dscw-select]:focus-visible { outline: none; border-color: var(--dsw-alias-brand-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent); }',
-      // 保存条钉在底部：设置页比一屏高，滚到一半想保存时不该再滚回去找按钮。
-      // 自动保存状态行：粘底但不抢注意力——它报的是「已经处理好了」，
-      // 所以用 tertiary 色的小字，只有出错/保存中才升级成色块 + 重试按钮。
-      '[data-dscw-bar] { position: sticky; bottom: -1px; display: flex; align-items: center; gap: 7px; padding: 7px 10px; margin-top: 2px; border-radius: 8px; border: 0.5px solid var(--dsw-alias-border-l3); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #fff) 88%, transparent); backdrop-filter: blur(6px); font-size: 11.5px; line-height: 16px; }',
-      '[data-dscw-bar]::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-border-l3); }',
-      '[data-dscw-bar][data-state="saving"]::before { background: var(--dsw-alias-brand-primary); animation: dscw-pulse 1.2s ease-in-out infinite; }',
-      '[data-dscw-bar][data-state="saved"]::before { background: var(--dsw-alias-state-success-primary, var(--dsw-alias-brand-primary)); }',
+      '[data-dscw-page] { --cw-accent: var(--dsw-alias-brand-primary); --cw-line: var(--dsw-alias-border-l3); --cw-line-strong: var(--dsw-alias-border-l2); display: flex; flex-direction: column; gap: 16px; max-width: 980px; padding-bottom: 36px; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }',
+      '[data-dscw-page] * { box-sizing: border-box; }',
+      // 顶部分类导航：吸顶 + 毛玻璃，切换分区不丢滚动上下文
+      '[data-dscw-nav] { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 10px 4px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #fff) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 0.5px solid var(--cw-line); }',
+      '[data-dscw-navitem] { appearance: none; border: 0.5px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; font-weight: 500; line-height: 18px; padding: 6px 13px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: background-color .18s ease, color .18s ease, border-color .18s ease; }',
+      '[data-dscw-navitem]:hover { background: color-mix(in srgb, var(--cw-accent) 7%, transparent); color: var(--dsw-alias-label-primary); }',
+      '[data-dscw-navitem][data-active="true"] { background: color-mix(in srgb, var(--cw-accent) 11%, transparent); color: var(--cw-accent); border-color: color-mix(in srgb, var(--cw-accent) 22%, transparent); font-weight: 600; }',
+      '[data-dscw-navitem]:focus-visible { outline: none; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--cw-accent) 24%, transparent); }',
+      '[data-dscw-navitem] svg { width: 14px; height: 14px; flex: none; opacity: .85; }',
+      '[data-dscw-intro] { font-size: 12px; line-height: 19px; color: var(--dsw-alias-label-tertiary); margin: -4px 0 0 2px; max-width: 72ch; text-wrap: pretty; }',
+      // 分区面板：低饱和单层卡片，标题区与内容区用发丝线分层
+      '[data-dscw-sec] { display: flex; flex-direction: column; scroll-margin-top: 68px; border: 0.5px solid var(--cw-line); border-radius: 14px; background: var(--dsw-alias-bg-layer-1, transparent); box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent); overflow: hidden; animation: dscw-fadein .24s cubic-bezier(.22,.61,.36,1); }',
+      '@keyframes dscw-fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }',
+      '@media (prefers-reduced-motion: reduce) { [data-dscw-sec] { animation: none; } }',
+      '[data-dscw-head] { display: flex; flex-direction: column; gap: 5px; padding: 18px 22px 14px; border-bottom: 0.5px solid color-mix(in srgb, var(--cw-line) 75%, transparent); background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 28%, transparent); }',
+      '[data-dscw-head] h4 { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: -0.01em; color: var(--dsw-alias-label-primary); }',
+      '[data-dscw-headsub] { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); max-width: 76ch; text-wrap: pretty; }',
+      '[data-dscw-secbody] { display: flex; flex-direction: column; padding: 4px 22px 10px; }',
+      // 行式字段：左列标签+说明，右列控件，纵向节奏稳定
+      '[data-dscw-row] { display: grid; grid-template-columns: minmax(170px, 240px) minmax(0, 1fr); gap: 28px; align-items: start; padding: 13px 0; }',
+      '[data-dscw-row] + [data-dscw-row] { border-top: 0.5px solid color-mix(in srgb, var(--cw-line) 55%, transparent); }',
+      '[data-dscw-row][data-wide] { grid-template-columns: minmax(0, 1fr); gap: 10px; }',
+      '[data-dscw-row][data-switchrow] { display: flex; align-items: center; justify-content: space-between; gap: 24px; }',
+      '[data-dscw-row][data-switchrow] [data-dscw-rl] { flex: 1 1 auto; min-width: 0; }',
+      '[data-dscw-rt] { font-size: 12.5px; font-weight: 500; line-height: 18px; color: var(--dsw-alias-label-primary); text-wrap: pretty; }',
+      '[data-dscw-rh] { font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); margin-top: 3px; max-width: 68ch; text-wrap: pretty; }',
+      '[data-dscw-rl] { display: flex; flex-direction: column; gap: 0; padding-top: 1px; min-width: 0; }',
+      '[data-dscw-ctl] { display: flex; flex-direction: column; gap: 5px; min-width: 0; width: 100%; }',
+      '[data-dscw-ctl] input, [data-dscw-control] input { width: 100%; }',
+      '[data-dscw-sec] input, [data-dscw-sec] select, [data-dscw-sec] textarea { appearance: auto; width: 100%; font: inherit; font-size: 12.5px; line-height: 20px; padding: 5px 10px; min-height: 32px; border: 0.5px solid var(--cw-line-strong); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }',
+      '[data-dscw-sec] input:hover:not(:disabled), [data-dscw-sec] select:hover:not(:disabled), [data-dscw-sec] textarea:hover { border-color: color-mix(in srgb, var(--cw-accent) 38%, var(--cw-line-strong)); }',
+      '[data-dscw-sec] input:focus, [data-dscw-sec] select:focus, [data-dscw-sec] textarea:focus { outline: none; border-color: var(--cw-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cw-accent) 14%, transparent); }',
+      '[data-dscw-sec] input:disabled { opacity: .5; cursor: not-allowed; }',
+      '[data-dscw-sec] textarea { min-height: 108px; resize: vertical; line-height: 1.65; font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 12px; }',
+      '[data-dscw-select] { width: 100%; }',
+      '[data-dscw-field] { display: flex; flex-direction: column; gap: 5px; min-width: 0; }',
+      '[data-dscw-field] > label { font-size: 12px; font-weight: 500; line-height: 17px; color: var(--dsw-alias-label-secondary); display: flex; align-items: center; justify-content: space-between; gap: 6px; }',
+      '[data-dscw-hint] { font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); text-wrap: pretty; }',
+      // 子分组容器（备选模型、按环节设档位）
+      '[data-dscw-subbox] { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 15px; border-radius: 10px; border: 0.5px solid color-mix(in srgb, var(--cw-line) 80%, transparent); background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 52%, transparent); margin: 4px 0; }',
+      '[data-dscw-subhead] { display: flex; flex-direction: column; gap: 3px; }',
+      '[data-dscw-subtitle] { font-size: 12.5px; font-weight: 600; line-height: 18px; color: var(--dsw-alias-label-primary); }',
+      '[data-dscw-2col] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; align-items: start; }',
+      '[data-dscw-4col] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }',
+      '[data-dscw-mono] { font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 11.5px; font-weight: 600; letter-spacing: .01em; }',
+      '[data-dscw-defchip] { font-size: 10.5px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-tertiary); background: color-mix(in srgb, var(--cw-line) 45%, transparent); padding: 0 5px; border-radius: 4px; line-height: 16px; }',
+      // 按环节设档位：2×2 卡片网格，默认档直接写在占位文案里
+      '[data-dscw-stages] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }',
+      '[data-dscw-stage] { display: flex; flex-direction: column; gap: 5px; min-width: 0; }',
+      '[data-dscw-stagelabel] { font-size: 11.5px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
+      '[data-dscw-divider] { height: 0.5px; background: color-mix(in srgb, var(--cw-line) 75%, transparent); margin: 8px 0; }',
+      // 吸底自动保存状态条
+      '[data-dscw-bar] { position: sticky; bottom: 10px; z-index: 5; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 13px; border-radius: 999px; border: 0.5px solid var(--cw-line-strong); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #fff) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); font-size: 11.5px; line-height: 16px; }',
+      '[data-dscw-bar]::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--cw-line-strong); transition: background-color .2s ease; }',
+      '[data-dscw-bar][data-state="saving"]::before { background: var(--cw-accent); animation: dscw-pulse 1.1s ease-in-out infinite; }',
+      '[data-dscw-bar][data-state="saved"]::before { background: var(--dsw-alias-state-success-primary, #2e9e5b); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary, #2e9e5b) 16%, transparent); }',
       '[data-dscw-bar][data-state="error"]::before { background: var(--dsw-alias-state-error-primary, var(--dsw-alias-warn, #c33)); }',
       '@media (prefers-reduced-motion: reduce) { [data-dscw-bar][data-state="saving"]::before { animation: none; } }',
-      '[data-dscw-savestate] { color: var(--dsw-alias-label-tertiary); }',
-      '[data-dscw-bar][data-state="saving"] [data-dscw-savestate] { color: var(--dsw-alias-label-secondary); }',
+      '[data-dscw-savestate] { color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; }',
+      '[data-dscw-bar][data-state="saving"] [data-dscw-savestate] { color: var(--cw-accent); }',
       '[data-dscw-bar][data-state="saved"] [data-dscw-savestate] { color: var(--dsw-alias-state-success-primary, var(--dsw-alias-label-secondary)); }',
-      '[data-dscw-bar][data-state="error"] { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, var(--dsw-alias-warn, #c33)) 45%, var(--dsw-alias-border-l3)); }',
+      '[data-dscw-bar][data-state="error"] { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c33) 45%, var(--cw-line)); }',
       '[data-dscw-bar][data-state="error"] [data-dscw-savestate] { color: var(--dsw-alias-state-error-primary, var(--dsw-alias-label-primary)); }',
       '[data-dscw-notice] { font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-secondary); }',
+      '[data-dscw-warn] { color: var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)); font-size: 11.5px; line-height: 17px; }',
+      '@media (max-width: 760px) { [data-dscw-row] { grid-template-columns: minmax(0, 1fr); gap: 7px; } [data-dscw-4col], [data-dscw-2col], [data-dscw-stages] { grid-template-columns: repeat(2, minmax(0, 1fr)); } [data-dscw-head], [data-dscw-secbody] { padding-left: 15px; padding-right: 15px; } }',
+      '@media (max-width: 480px) { [data-dscw-4col], [data-dscw-2col], [data-dscw-stages] { grid-template-columns: minmax(0, 1fr); } }',
       '[data-dscw-warn] { color: var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)); font-size: 11.5px; line-height: 17px; }',
       // 侧边栏面板
       // 侧边栏面板：一层是「进行中」的活卡（总百分比 + 分阶段百分比），一层是历史。
@@ -843,7 +868,9 @@ window.__ModuleLoader__.load({
       '@keyframes dscw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }',
     ].join('\n')
     // HMR/重复加载时避免堆叠重复样式表
-    if (!document.head.querySelector('style[data-plugin="@ikliml666/dsh-codewiki"]')) document.head.appendChild(style)
+    const prevStyle = document.head.querySelector('style[data-plugin="@ikliml666/dsh-codewiki"]')
+    if (prevStyle) prevStyle.remove()
+    document.head.appendChild(style)
 
     function el(tag, props, ...children) {
       return React.createElement(tag, props, ...children)
@@ -1215,6 +1242,31 @@ window.__ModuleLoader__.load({
             ]
           }
 
+          const [activeSec, setActiveSec] = React.useState('model')
+          const secRefs = React.useRef({})
+
+          React.useEffect(() => {
+            const onScroll = () => {
+              const tops = [
+                ['model', secRefs.current.model],
+                ['incremental', secRefs.current.incremental],
+                ['run', secRefs.current.run],
+                ['schedule', secRefs.current.schedule],
+                ['engine', secRefs.current.engine],
+              ]
+              let best = 'model'
+              let bestTop = -Infinity
+              for (const [id, node] of tops) {
+                if (!node) continue
+                const top = node.getBoundingClientRect().top
+                if (top <= 120 && top > bestTop) { best = id; bestTop = top }
+              }
+              setActiveSec((prev) => (prev === best ? prev : best))
+            }
+            window.addEventListener('scroll', onScroll, { passive: true, capture: true })
+            return () => window.removeEventListener('scroll', onScroll, { capture: true })
+          }, [])
+
           // 自动保存：字段改动后 500ms 提交一次，界面上不再有「保存 / 放弃更改」。
           // 保存条上的按钮只在两种情况下有意义——「忘了按」「按错了」——而两者都是
           // 因为存在一个需要人记住的手动步骤。改成自动后这类失误结构性消失。
@@ -1294,333 +1346,307 @@ window.__ModuleLoader__.load({
             return el('div', { 'data-dscw-page': '' }, el('div', { 'data-dscw-notice': '' }, t('loadingLabel')))
           }
 
-          return el('div', { 'data-dscw-page': '' },
-            el('div', { 'data-dscw-hint': '' }, t('intro')),
-            // 运行
-            el('div', { 'data-dscw-cards': '' },
-              el('div', { 'data-dscw-col': '' },
-              // 编译模型（唯一通道：模型设置里已注册的 provider/model）
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secCompile'))),
-                el('div', { 'data-dscw-hint': '' }, t('secCompileHint')),
-                el('div', { 'data-dscw-grid': '' },
-                  ...modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', providerPlaceholder: 'workbuddy' }),
-                  el('div', { 'data-dscw-divider': '' }),
-                  el('div', { 'data-dscw-pair': '' }, ...fallbackPair()),
-                  el('div', { 'data-dscw-pair': '' },
-                    el('div', { 'data-dscw-field': '' },
-                      el('label', null, t('requestLimit')),
-                      el(Input, {
-                        type: 'number', min: 1, max: 1000, step: 50,
-                        value: String(draft.requestLimit ?? 100),
-                        onChange: (e) => setPath('requestLimit', e.target.value === '' ? 0 : Number(e.target.value)),
-                      }),
-                      el('div', { 'data-dscw-hint': '' }, t('requestLimitHint')),
-                    ),
-                    el('div', { 'data-dscw-field': '' },
-                      el('label', null, t('emptyStreakLimit')),
-                      el(Input, {
-                        type: 'number', min: 0, max: 20, step: 1,
-                        value: String(draft.emptyStreakLimit ?? 3),
-                        onChange: (e) => setPath('emptyStreakLimit', e.target.value === '' ? 3 : Number(e.target.value)),
-                      }),
-                      el('div', { 'data-dscw-hint': '' }, t('emptyStreakLimitHint')),
-                    ),
+          // 顶部分区导航：一次聚焦一个分区，避免多张长卡片同时铺开
+          const SECTIONS = [
+            { id: 'model', label: t('secCompile'), icon: 'M4 7h16M4 17h16M8 4v6M16 14v6' },
+            { id: 'incremental', label: t('secIncremental'), icon: 'M5 6h14M5 12h9M5 18h14M17 10l3 2-3 2' },
+            { id: 'run', label: t('secRun'), icon: 'M5 6h9M18 6h1M5 12h2M11 12h8M5 18h9M18 18h1' },
+            { id: 'schedule', label: t('secSchedule'), icon: 'M12 3a9 9 0 1 0 9 9M12 7v5l3 2M17 3v4h4' },
+            { id: 'engine', label: t('secNative'), icon: 'm8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14' },
+          ]
+
+
+          const jumpTo = (id) => {
+            setActiveSec(id)
+            secRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
+
+          const row = (title, hint, control, opts = {}) => el('div', {
+            key: opts.key || title,
+            'data-dscw-row': '',
+            ...(opts.wide ? { 'data-wide': '' } : {}),
+            ...(opts.switchRow ? { 'data-switchrow': '' } : {}),
+          },
+            el('div', { 'data-dscw-rl': '' },
+              el('div', { 'data-dscw-rt': '' }, title),
+              hint ? el('div', { 'data-dscw-rh': '' }, hint) : null,
+            ),
+            el('div', { 'data-dscw-ctl': '' }, control),
+          )
+          const switchRow = (title, hint, checked, onChange) =>
+            row(title, hint, el(Switch, { checked, onChange, label: title }), { switchRow: true })
+
+          const sectionShell = (id, title, subtitle, children) =>
+            el('section', {
+              key: id,
+              'data-dscw-sec': '',
+              ref: (n) => { secRefs.current[id] = n },
+            },
+              el('div', { 'data-dscw-head': '' },
+                el('h4', null, title),
+                subtitle ? el('div', { 'data-dscw-headsub': '' }, subtitle) : null,
+              ),
+              el('div', { 'data-dscw-secbody': '' }, ...children),
+            )
+
+          // 从 modelTrio / effortField 提取纯控件，标签统一交给 row 渲染
+          const pickControl = (node) => {
+            const kids = React.Children.toArray(node?.props?.children)
+            return el('div', { 'data-dscw-ctl': '' }, ...kids.filter((c) => c?.type !== 'label' && !(c?.props && 'data-dscw-hint' in c.props)))
+          }
+          const trio = modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', providerPlaceholder: 'workbuddy' })
+          // trio 结构：[label, div(p), label, div(m), label, div(e)]
+          const providerCtl = pickControl(trio[1])
+          const modelCtl = pickControl(trio[3])
+          const effortCtl = (() => {
+            const fld = effortField({ pKey: 'batchProvider', eKey: 'batchReasoningEffort', st: effortsState, showLabel: false })[0]
+            return pickControl(fld)
+          })()
+
+          const fbHint = t('fallbackModelHint')
+          const fbPairNodes = fallbackPair()
+          const fbModelCtl = (() => {
+            const kids = React.Children.toArray(fbPairNodes[0].props.children)
+            return el('div', { 'data-dscw-ctl': '' }, kids.find((c) => c?.type === 'select'))
+          })()
+          const fbEffortCtl = (() => {
+            const kids = React.Children.toArray(fbPairNodes[1].props.children)
+            return el('div', { 'data-dscw-ctl': '' }, ...kids.filter((c) => c?.type !== 'label'))
+          })()
+
+          const providerEntry = Array.isArray(catalog) ? catalog.find((p) => p?.id === String(draft.batchProvider || '').trim()) : null
+          const modelHint = providerEntry && Array.isArray(providerEntry.models) && !providerEntry.models.length
+            ? t('catalogEmptyModels') : t('batchModelHint')
+          const mainEffortChoices = choicesFrom(draft.batchProvider, effortsState)
+          const mainEffortHint = (mainEffortChoices.status !== 'catalog' && mainEffortChoices.status !== 'generic')
+            ? effortHint(mainEffortChoices.status)
+            : (mainEffortChoices.status === 'generic' ? t('batchReasoningEffortGeneric') : t('batchReasoningEffortHint'))
+
+          // 按环节设档位
+          const stageControl = (() => {
+            if (effortChoices.status !== 'catalog' && effortChoices.status !== 'generic') {
+              return el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
+            }
+            const efforts = effortChoices.efforts
+            const toId = (e) => (typeof e === 'string' ? e : String(e?.id ?? ''))
+            const knownIds = efforts.map(toId).filter(Boolean)
+            return el('div', { 'data-dscw-stages': '' },
+              ...[
+                [['graph', 'cluster'], 'effortByStageGraph'],
+                [['articles'], 'effortByStageArticles'],
+                [['proofread'], 'effortByStageProofread'],
+                [['validate'], 'effortByStageValidate'],
+              ].map(([stages, labelKey]) => {
+                const stage = stages[0]
+                const current = String(
+                  stages.map((k) => draft.effortByStage?.[k]).find((v) => v != null && v !== '') ?? '')
+                const extra = current && !knownIds.includes(current) ? [current] : []
+                const toOption = (e) => {
+                  const id = toId(e)
+                  const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
+                  return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
+                }
+                const defLabel = effortsState.defaultEffort
+                  ? `${t('effortByStageFallback')}（${effortsState.defaultEffort}）`
+                  : t('effortByStageFallback')
+                return el('div', { key: stage, 'data-dscw-stage': '' },
+                  el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
+                  el('select', {
+                    'data-dscw-select': '',
+                    value: current,
+                    onChange: (e) => {
+                      const next = e.target.value
+                      setDraft((prev) => {
+                        if (!prev) return prev
+                        const out = structuredClone(prev)
+                        const map = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
+                        for (const k of stages) {
+                          if (next) map[k] = next
+                          else delete map[k]
+                        }
+                        out.effortByStage = map
+                        return out
+                      })
+                    },
+                  },
+                    el('option', { key: '__fallback', value: '' }, defLabel),
+                    ...[...extra, ...efforts].map(toOption),
                   ),
-                  // 按环节设档位：每个环节一个下拉，选项来自当前模型的思考档位（与上面的思考程度同一份）。
-                  // 留空 = 用上面的 batchReasoningEffort 兜底；整组都留空时配置里就是空对象。
-                  el('label', null, t('effortByStage')),
-                  el('div', { 'data-dscw-field': '' },
-                    effortChoices.status !== 'catalog' && effortChoices.status !== 'generic'
-                      ? el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
-                      : (() => {
-                              // 目录声明了档位就只列目录档位；未声明（efforts 为空）才退回通用档位，
-                              // 与上面的「思考程度」下拉保持同一套选项，不再无条件追加通用档位。
-                              // 目录档位是 { id, name, description } 对象（见 index.js resolveModelEfforts），
-                              // 通用档位是裸字符串；两种都要能进下拉，所以先统一取 id。
-                              const efforts = effortChoices.status === 'catalog' ? effortChoices.efforts : GENERIC_EFFORTS
-                              const toId = (e) => (typeof e === 'string' ? e : String(e?.id ?? ''))
-                              const knownIds = efforts.map(toId).filter(Boolean)
-                              return el('div', { 'data-dscw-stages': '' },
-                                ...[
-                                  // 一格管多个引擎阶段用数组表示。graph 与 cluster 都归「依赖图 / 模块聚类」：
-                                  // graph 不调 LLM，真正吃档位的是 cluster；只写 graph 会让这一格对聚类
-                                  // 完全无效（引擎上报的 stage 是 cluster，桥按 effortOf(currentStage) 取）。
-                                  [['graph', 'cluster'], 'effortByStageGraph'],
-                                  [['articles'], 'effortByStageArticles'],
-                                  [['proofread'], 'effortByStageProofread'],
-                                  [['validate'], 'effortByStageValidate'],
-                                ].map(([stages, labelKey]) => {
-                                  const stage = stages[0]
-                                  // 组内任一阶段有值就用它显示；两个都没值才显示兜底。
-                                  const current = String(
-                                    stages.map((k) => draft.effortByStage?.[k]).find((v) => v != null && v !== '') ?? '')
-                                  // 用了当前模型档位表里没有的值（模型换了、目录改了、旧配置）：保留成选项，避免静默丢掉配置
-                                  const extra = current && !knownIds.includes(current) ? [current] : []
-                                  const toOption = (e) => {
-                                    const id = toId(e)
-                                    const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
-                                    return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
-                                  }
-                                  return el('div', { key: stage, 'data-dscw-stage': '' },
-                                    el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
-                                    el('select', {
-                                      'data-dscw-select': '',
-                                      value: current,
-                                      onChange: (e) => {
-                                        const next = e.target.value
-                                        setDraft((prev) => {
-                                          if (!prev) return prev
-                                          const out = structuredClone(prev)
-                                          const map = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
-                                          // 一组阶段一起写/一起删，避免同格内两个 key 分叉成不同档位。
-                                          for (const k of stages) {
-                                            if (next) map[k] = next
-                                            else delete map[k]
-                                          }
-                                          out.effortByStage = map
-                                          return out
-                                        })
-                                      },
-                                    },
-                                    el('option', { key: '__fallback', value: '' }, t('effortByStageFallback')),
-                                    ...[...extra, ...efforts].map(toOption),
-                                    ),
-                                  )
-                                }),
-                              )
-                            })(),
-                    el('div', { 'data-dscw-hint': '' }, t('effortByStageHint')),
+                )
+              }),
+            )
+          })()
+
+          const tauDefaults = { updateTauNb: '0.5', updateTauGrow: '0.33', updateTauFull: '0.5', updateTauTree: '0.3' }
+
+          return el('div', { 'data-dscw-page': '' },
+            el('nav', { 'data-dscw-nav': '', 'aria-label': t('title') },
+              ...SECTIONS.map((s) =>
+                el('button', {
+                  key: s.id,
+                  type: 'button',
+                  'data-dscw-navitem': '',
+                  'data-active': activeSec === s.id ? 'true' : 'false',
+                  onClick: () => jumpTo(s.id),
+                },
+                  el('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                    el('path', { d: s.icon })),
+                  el('span', null, s.label),
+                )),
+            ),
+            el('div', { 'data-dscw-intro': '' }, t('intro')),
+
+            // 1. 编译模型
+            sectionShell('model', t('secCompile'), t('secCompileHint'), [
+              row(t('batchProvider'), catalogError ? t('catalogUnavailable').replace('{error}', catalogError) : t('batchProviderHint'), providerCtl),
+              row(t('batchModel'), modelHint, modelCtl),
+              row(t('batchReasoningEffort'), mainEffortHint, effortCtl),
+
+              el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'fb' },
+                el('div', { 'data-dscw-subbox': '' },
+                  el('div', { 'data-dscw-subhead': '' },
+                    el('div', { 'data-dscw-subtitle': '' }, t('fallbackModel')),
+                    el('div', { 'data-dscw-hint': '' }, fbHint),
+                  ),
+                  el('div', { 'data-dscw-2col': '' },
+                    el('div', { 'data-dscw-field': '' },
+                      el('label', null, t('fallbackModel')),
+                      fbModelCtl,
+                    ),
+                    el('div', { 'data-dscw-field': '' },
+                      el('label', null, t('fallbackReasoningEffort')),
+                      fbEffortCtl,
+                    ),
                   ),
                 ),
               ),
-              // 因此这里不写默认值到配置里，避免把上游默认「焊死」在插件侧。
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secIncremental'))),
-                el('div', { 'data-dscw-hint': '' }, t('secIncrementalHint')),
-                el('div', { 'data-dscw-grid': '' },
-                  el('label', null, t('updateRung')),
-                  el('div', { 'data-dscw-field': '' },
-                    el('select', {
-                      'data-dscw-select': '',
-                      value: String(draft.updateRung ?? ''),
-                      onChange: (e) => setPath('updateRung', e.target.value),
-                    },
-                      el('option', { key: '__default', value: '' }, t('updateRungDefault')),
-                      ...['3', '3b', '2', '1', '0'].map((r) => el('option', { key: r, value: r }, `rung ${r}`)),
-                    ),
-                    el('div', { 'data-dscw-hint': '' }, t('updateRungHint')),
+
+              row(t('requestLimit'), t('requestLimitHint'), el(Input, {
+                type: 'number', min: 1, max: 1000, step: 50,
+                value: String(draft.requestLimit ?? 100),
+                onChange: (e) => setPath('requestLimit', e.target.value === '' ? 0 : Number(e.target.value)),
+              })),
+              row(t('emptyStreakLimit'), t('emptyStreakLimitHint'), el(Input, {
+                type: 'number', min: 0, max: 20, step: 1,
+                value: String(draft.emptyStreakLimit ?? 3),
+                onChange: (e) => setPath('emptyStreakLimit', e.target.value === '' ? 3 : Number(e.target.value)),
+              })),
+
+              el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'stages' },
+                el('div', { 'data-dscw-rl': '' },
+                  el('div', { 'data-dscw-rt': '' }, t('effortByStage')),
+                  el('div', { 'data-dscw-rh': '' }, t('effortByStageHint')),
+                ),
+                el('div', { 'data-dscw-ctl': '', style: { marginTop: 4 } }, stageControl),
+              ),
+            ]),
+
+            // 2. 增量策略
+            sectionShell('incremental', t('secIncremental'), t('secIncrementalHint'), [
+              row(t('updateRung'), t('updateRungHint'), el('select', {
+                'data-dscw-select': '',
+                value: String(draft.updateRung ?? ''),
+                onChange: (e) => setPath('updateRung', e.target.value),
+              },
+                el('option', { key: '__default', value: '' }, t('updateRungDefault')),
+                ...['3', '3b', '2', '1', '0'].map((r) => el('option', { key: r, value: r }, `rung ${r}`)),
+              )),
+              el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'taus' },
+                el('div', { 'data-dscw-subbox': '' },
+                  el('div', { 'data-dscw-subhead': '' },
+                    el('div', { 'data-dscw-subtitle': '' }, t('tauGroupTitle')),
+                    el('div', { 'data-dscw-hint': '' }, t('tauGroupHint')),
                   ),
-                  el('div', { 'data-dscw-taus': '' },
+                  el('div', { 'data-dscw-4col': '' },
                     ...['updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree'].map((k) => (
                       el('div', { key: k, 'data-dscw-field': '' },
-                        el('label', null, t(k)),
+                        el('label', null,
+                          el('span', { 'data-dscw-mono': '', title: t(k) }, `tau_${k.replace('updateTau', '').toLowerCase()}`),
+                          el('span', { 'data-dscw-defchip': '' }, tauDefaults[k]),
+                        ),
                         el(Input, {
                           type: 'number', min: 0, max: 1, step: 0.05,
                           value: String(draft[k] ?? ''),
                           onChange: (e) => setPath(k, e.target.value),
-                          placeholder: t('updateTauDefault'),
+                          placeholder: tauDefaults[k],
                         }),
-                        el('div', { 'data-dscw-hint': '' }, t(`${k}Hint`)),
+                        el('div', { 'data-dscw-hint': '', title: t(`${k}Hint`) }, t(`${k}Hint`)),
                       )
                     )),
                   ),
                 ),
               ),
-              ),
-              el('div', { 'data-dscw-col': '' },
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secRun'))),
-                el('div', { 'data-dscw-grid': '' },
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('enabled')),
-                    el(Switch, {
-                      checked: draft.enabled !== false,
-                      onChange: (v) => setPath('enabled', v),
-                      label: t('enabled'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('enabledHint')),
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('updateReminder')),
-                    el(Switch, {
-                      checked: draft.updateReminder !== false,
-                      onChange: (v) => setPath('updateReminder', v),
-                      label: t('updateReminder'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('updateReminderHint')),
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('autoCommit')),
-                    el(Switch, {
-                      checked: draft.autoCommit !== false,
-                      onChange: (v) => setPath('autoCommit', v),
-                      label: t('autoCommit'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('autoCommitHint')),
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('workspaceOnly')),
-                    el(Switch, {
-                      checked: draft.workspaceOnly !== false,
-                      onChange: (v) => setPath('workspaceOnly', v),
-                      label: t('workspaceOnly'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('workspaceOnlyHint')),
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('techdocs')),
-                    el(Switch, {
-                      checked: draft.techdocs === true,
-                      onChange: (v) => setPath('techdocs', v),
-                      label: t('techdocs'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('techdocsHint')),
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('searchEnabled')),
-                    el(Switch, {
-                      checked: draft.searchEnabled !== false,
-                      onChange: (v) => setPath('searchEnabled', v),
-                      label: t('searchEnabled'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('searchEnabledHint')),
-                  el('label', null, t('searchIndexWaitMs')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: 1, step: 100,
-                      value: String(draft.searchIndexWaitMs ?? 5000),
-                      onChange: (e) => setPath('searchIndexWaitMs', Number(e.target.value)),
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('searchIndexWaitMsHint')),
-                  ),
-                ),
-              ),
-              // 并发与语言：决定同时推进几个仓库、写什么语言的文章。
-              // 和上面的行为开关分开放——它们是「怎么跑」，开关是「要不要跑」。
-              // 和上面的行为开关分开放——它们是「怎么跑」，开关是「要不要跑」。
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secScale'))),
-                el('div', { 'data-dscw-grid': '' },
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('serialProjects')),
-                    el(Switch, {
-                      checked: draft.serialProjects !== false,
-                      onChange: (v) => setPath('serialProjects', v),
-                      label: t('serialProjects'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('serialProjectsHint')),
-                  el('label', null, t('parallelProjects')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: 1, max: 4, step: 1,
-                      disabled: draft.serialProjects !== false,
-                      value: String(draft.parallelProjects ?? 2),
-                      onChange: (e) => setPath('parallelProjects', Math.max(1, Math.min(4, Number(e.target.value) || 2))),
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('parallelProjectsHint')),
-                  ),
-                  el('label', null, t('articleLanguage')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      value: String(draft.articleLanguage ?? ''),
-                      onChange: (e) => setPath('articleLanguage', e.target.value),
-                      placeholder: '中文',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('articleLanguageHint')),
-                  ),
-                  el('label', null, t('binaryPath')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      value: String(draft.binaryPath ?? ''),
-                      onChange: (e) => setPath('binaryPath', e.target.value),
-                      placeholder: 'C:\\…\\cw.exe',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('binaryPathHint')),
-                  ),
-                ),
-              ),
-              // 调度与排除
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secSchedule'))),
-                el('div', { 'data-dscw-grid': '' },
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('autoUpdateLabel')),
-                    el(Switch, {
-                      checked: draft.autoUpdate === true,
-                      onChange: (v) => setPath('autoUpdate', v),
-                      label: t('autoUpdateLabel'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('autoUpdateHint')),
-                  el('label', null, t('autoUpdateMinLabel')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      value: String(draft.autoUpdateMin ?? 30),
-                      onChange: (e) => setPath('autoUpdateMin', Number(e.target.value)),
-                      placeholder: '30',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('autoUpdateMinHint')),
-                  ),
-                  el('label', null, t('excludePathsLabel')),
-                  el('div', { 'data-dscw-field': '' },
-                    el('textarea', {
-                      'data-dscw-p-textarea': '',
-                      value: String(draft.excludePaths ?? ''),
-                      onChange: (e) => setPath('excludePaths', e.target.value),
-                      placeholder: 'E:\\path\\to\\excluded-repo',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('excludePathsHint')),
-                  ),
-                ),
-              ),
-              // 原生引擎：开关、Python 解释器、入口脚本与超时。
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secNative'))),
-                el('div', { 'data-dscw-hint': '' }, t('secNativeHint')),
-                el('div', { 'data-dscw-grid': '' },
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('nativeEngine')),
-                    el(Switch, {
-                      checked: draft.nativeEngine !== false,
-                      onChange: (v) => setPath('nativeEngine', v),
-                      label: t('nativeEngine'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('nativeEngineHint')),
-                  el('label', null, t('nativeEnginePython')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      value: String(draft.nativeEnginePython ?? ''),
-                      onChange: (e) => setPath('nativeEnginePython', e.target.value),
-                      placeholder: 'C:\\\\…\\\\python.exe',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('nativeEnginePythonHint')),
-                  ),
-                  el('label', null, t('nativeEngineEntry')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      value: String(draft.nativeEngineEntry ?? ''),
-                      onChange: (e) => setPath('nativeEngineEntry', e.target.value),
-                      placeholder: 'lib/engine/python/entry.py',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('nativeEngineEntryHint')),
-                  ),
-                  el('label', null, t('nativeEngineTimeoutMs')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: 0, step: 60000,
-                      value: String(draft.nativeEngineTimeoutMs ?? 0),
-                      onChange: (e) => setPath('nativeEngineTimeoutMs', e.target.value === '' ? 0 : Number(e.target.value)),
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('nativeEngineTimeoutMsHint')),
-                  ),
-                ),
-              ),
-              ),
-            ),
+            ]),
+
+            // 3. 运行与并发
+            sectionShell('run', t('secRun'), t('secRunHint'), [
+              switchRow(t('enabled'), t('enabledHint'), draft.enabled !== false, (v) => setPath('enabled', v)),
+              switchRow(t('updateReminder'), t('updateReminderHint'), draft.updateReminder !== false, (v) => setPath('updateReminder', v)),
+              switchRow(t('autoCommit'), t('autoCommitHint'), draft.autoCommit !== false, (v) => setPath('autoCommit', v)),
+              switchRow(t('workspaceOnly'), t('workspaceOnlyHint'), draft.workspaceOnly !== false, (v) => setPath('workspaceOnly', v)),
+              switchRow(t('techdocs'), t('techdocsHint'), draft.techdocs === true, (v) => setPath('techdocs', v)),
+              switchRow(t('searchEnabled'), t('searchEnabledHint'), draft.searchEnabled !== false, (v) => setPath('searchEnabled', v)),
+              row(t('searchIndexWaitMs'), t('searchIndexWaitMsHint'), el(Input, {
+                type: 'number', min: 1, step: 100,
+                value: String(draft.searchIndexWaitMs ?? 5000),
+                onChange: (e) => setPath('searchIndexWaitMs', Number(e.target.value)),
+              })),
+              switchRow(t('serialProjects'), t('serialProjectsHint'), draft.serialProjects !== false, (v) => setPath('serialProjects', v)),
+              row(t('parallelProjects'), t('parallelProjectsHint'), el(Input, {
+                type: 'number', min: 1, max: 4, step: 1,
+                disabled: draft.serialProjects !== false,
+                value: String(draft.parallelProjects ?? 2),
+                onChange: (e) => setPath('parallelProjects', Math.max(1, Math.min(4, Number(e.target.value) || 2))),
+              })),
+              row(t('articleLanguage'), t('articleLanguageHint'), el(Input, {
+                value: String(draft.articleLanguage ?? ''),
+                onChange: (e) => setPath('articleLanguage', e.target.value),
+                placeholder: '中文',
+              })),
+              row(t('binaryPath'), t('binaryPathHint'), el(Input, {
+                value: String(draft.binaryPath ?? ''),
+                onChange: (e) => setPath('binaryPath', e.target.value),
+                placeholder: 'C:\\…\\cw.exe',
+              })),
+            ]),
+
+            // 4. 调度与排除
+            sectionShell('schedule', t('secSchedule'), t('secScheduleHint'), [
+              switchRow(t('autoUpdateLabel'), t('autoUpdateHint'), draft.autoUpdate === true, (v) => setPath('autoUpdate', v)),
+              row(t('autoUpdateMinLabel'), t('autoUpdateMinHint'), el(Input, {
+                type: 'number', min: 5, step: 5,
+                value: String(draft.autoUpdateMin ?? 30),
+                onChange: (e) => setPath('autoUpdateMin', Number(e.target.value)),
+                placeholder: '60',
+              })),
+              row(t('excludePathsLabel'), t('excludePathsHint'), el('textarea', {
+                'data-dscw-p-textarea': '',
+                value: String(draft.excludePaths ?? ''),
+                onChange: (e) => setPath('excludePaths', e.target.value),
+                placeholder: 'E:\\path\\to\\excluded-repo',
+              })),
+            ]),
+
+            // 5. 原生引擎
+            sectionShell('engine', t('secNative'), t('secNativeHint'), [
+              switchRow(t('nativeEngine'), t('nativeEngineHint'), draft.nativeEngine !== false, (v) => setPath('nativeEngine', v)),
+              row(t('nativeEnginePython'), t('nativeEnginePythonHint'), el(Input, {
+                value: String(draft.nativeEnginePython ?? ''),
+                onChange: (e) => setPath('nativeEnginePython', e.target.value),
+                placeholder: 'C:\\…\\python.exe',
+              })),
+              row(t('nativeEngineEntry'), t('nativeEngineEntryHint'), el(Input, {
+                value: String(draft.nativeEngineEntry ?? ''),
+                onChange: (e) => setPath('nativeEngineEntry', e.target.value),
+                placeholder: 'lib/engine/python/entry.py',
+              })),
+              row(t('nativeEngineTimeoutMs'), t('nativeEngineTimeoutMsHint'), el(Input, {
+                type: 'number', min: 0, step: 60000,
+                value: String(draft.nativeEngineTimeoutMs ?? 0),
+                onChange: (e) => setPath('nativeEngineTimeoutMs', e.target.value === '' ? 0 : Number(e.target.value)),
+              })),
+            ]),
+
             el('div', { 'data-dscw-bar': '', 'data-state': error ? 'error' : saveState, title: t('autoSaveHint') },
               el('span', { 'data-dscw-savestate': '' },
                 error
