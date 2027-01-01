@@ -662,3 +662,38 @@ def _install_progress_tap() -> None:
 
     LeafAgentRunner.run = tapped_run
     LeafAgentRunner._dsh_progress_tap_installed = True
+
+
+def install_module_budget_retry() -> None:
+    """对模块写作 agent（全量 Step 6 与增量 Step 6.1 缺页生成共用）包预算扩容重试。
+
+    撞 `UsageLimitExceeded`（request_limit 上限）时把该次调用的 request_limit 放大到
+    2 倍 / 4 倍（封顶 MAX_REQUEST_LIMIT）重跑，避免存量较小 requestLimit 让大模块反复
+    撞死在固定页上造成顽固 partial。
+    """
+    from codewiki.src.be.pydantic_ai_backend import PydanticAIBackend
+    if getattr(PydanticAIBackend, "_dsh_module_budget_retry_installed", False):
+        return
+    orig_run = PydanticAIBackend.run_module_agent
+
+    async def wrapped(self, module_name, components, core_component_ids, module_path, working_dir):
+        cfg = getattr(self, "_config", None)
+        orig_limit = getattr(cfg, "request_limit", None)
+        for attempt in range(MAX_LIMIT_RETRIES + 1):
+            try:
+                if attempt > 0 and orig_limit is not None:
+                    cfg.request_limit = min(MAX_REQUEST_LIMIT, int(orig_limit) * (2 ** (attempt + 1)))
+                    logger.warning(
+                        "模块 %s 撞 request_limit 预算上限，第 %d 次扩容至 %s 重试",
+                        module_name, attempt, cfg.request_limit,
+                    )
+                return await orig_run(self, module_name, components, core_component_ids, module_path, working_dir)
+            except Exception as exc:  # noqa: BLE001
+                if attempt >= MAX_LIMIT_RETRIES or not _is_limit_error_text(str(exc)):
+                    raise
+            finally:
+                if orig_limit is not None:
+                    cfg.request_limit = orig_limit
+
+    PydanticAIBackend.run_module_agent = wrapped
+    PydanticAIBackend._dsh_module_budget_retry_installed = True

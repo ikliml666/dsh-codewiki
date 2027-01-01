@@ -4,6 +4,17 @@
 
 ### Fixed
 
+- 清理 `partial` 残余根因与双引擎并发互踩：
+  1. **产物目录跨进程排他锁**：同一 `docsDir` 在 `<docsDir>.engine.lock` 上持有 OS 级文件锁（持有者 PID 记于旁路 `.pid` 文件）；后来者拿不到锁且持锁旧引擎进程仍存活时，先终止旧进程树再接管。跨窗口接管任务或超时未死透的旧引擎不会再与新引擎并发写同一目录、互调 `_move_docs_aside` 把 `first_module_tree.json` 挪走。
+  2. **非 done 重放保留现场，不再误删目录**：`startNativeRun` 的 `finally` 只在 `nativeRuns.get(job.id) === run` 时删除 Map 句柄；非取消、未终态且非 done/cancelled 的运行保留 `docsDir` 与 `.dsh-leaf-base` 供重放续跑（原实现每轮结束即物理删除，导致重放永远丢掉现场与冻结计划）；任务进入 `done/partial/failed` 终态时统一兜底清理临时目录。
+  3. **模块文件归属自动收敛**：新增 `reconcile_module_file_ownership`，在 Step 6.1 生成前后把跨叶重复文件收敛到单一 owner、把图中漏出模块树的文件补进合适叶子（同目录优先，否则最轻叶），使全图 coverage 校验收敛通过而不是抛 `Invalid module file coverage` 记为 `article-failed` partial；子模块 `run_module_agent` 不再对全图做中途硬 coverage 校验。
+  4. **模块拆分/改名不再 KeyError**：`_generate_modules_in_order` 改为动态队列，路径被拆分/改名时按唯一同名模块解析、已删除/合并的模块直接跳过（不记 `failures`），并把子 agent 新拆出的未处理叶子补入处理队列。
+  5. **全量与 Step 6.1 模块写作也有预算扩容重试**：新增 `install_module_budget_retry` 包装 `PydanticAIBackend.run_module_agent`，撞 `request_limit` / `UsageLimitExceeded` 时自动扩容重试（封顶 1000），不再只有增量叶子享受扩容（覆盖存量 settings 中 `requestLimit=200` 的大模块）。
+  6. **slug 冲突不再丢两篇页导致 `unmapped-page` partial**：`A_B` 与 `A-B` 规范化同名时，后一篇分配唯一后缀（如 `a-b-2.md`），两篇都保留并加 warning，不再双双塞进 `unmapped`。
+  7. **commit-mismatch 诊断区分「编译期间 HEAD 前进」与「分支切换」**：产物 commit 是当前 HEAD 祖先时，报错明确写出「编译期间 HEAD 从 X 前进到 Y（期间产生了新的源码提交）」，避免把用户中途合并源码分支误判成工具对不上账。
+
+### Fixed
+
 - 根治「增量编译每轮都在重复写同一批文章、一直 partial 永不推进基线」的死循环（三处根因一起修）：
   1. **断点跨任务持久化**：原先把冻结计划 `dsh_leaf_plan.json` 与进度放在按 `job.id` 命名的临时目录 `%TEMP%/dsh-codewiki-native-<jobId>`，下一轮新任务换了 `jobId` 根本读不到；且 `wrapped_run` 在 partial 返回末尾也调 `clear_checkpoint` 把断点删掉。现改为固定仓库 `<repo>/.codewiki/temp/dsh-leaf-checkpoint/`（已加入插件根 `.gitignore`（`.codewiki/temp/dsh-leaf-checkpoint/` 及 `.lock`）与 `git add` 显式排除 pathspec 双保险，`isStateDocPath` 同步排除保证不入受管状态），每完成一片叶子立即把账本 delta 追加到 `progress.jsonl` 并把改写的页面同步进 `pages/`，基线快照存 `base/`；仅当全部 active 叶子都完成才清理断点。下一轮（即使是新 jobId）先标准基线水合，只要 `graph_hash` 与 `_meta.yaml` 的 `last_compiled_commit` 一致（不用 git HEAD，避免 partial 提交 wiki 让 HEAD 前移误判），就从断点仓库精确叠加已完成页面/删页并跳过已完成叶子、不重算 Step 0–4。
   2. **撞 request_limit 叶子自动扩容补全**：默认 `requestLimit` 由 100 提高到 300（同步 schema、`DEFAULT_REQUEST_LIMIT`、`entry.py` 回退与设置页默认显示）；`_run_leaf_with_budget_retry` 检测叶子增量 `CallCost.error` 中的 `UsageLimitExceeded`/`request_limit`，自动把 `backend._config.request_limit` ×2/×4（封顶 1000）重试最多 2 次。每次失败尝试在重试前/最终失败时回滚 `record` 的 calls/verdicts 等账本列表（token 用量在 `usage_ledger` 独立保留），避免 `entry.py` 的 `_failed_calls_of` 因残留首次失败 call 把补全成功的整轮误判为 partial；最终仍失败的叶子不记入断点进度、半成品页面回滚到基线/前序已完成状态，同时把失败 `CallCost` 与 `errors` 写回 `record` 使 `_failed_calls_of` 如实报 partial，下次续跑只重试失败叶子。自动更新防死循环守卫按「最近一次 partial 的基线 commit / 配置指纹」比对当前值，放行后若再次连续 3 轮 partial 且基线未推进会重新自动暂停。

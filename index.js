@@ -1357,6 +1357,13 @@ export function createJobService(config) {
     }
   }
 
+  function cleanupNativeTempDirs(jobId) {
+    const docsDir = path.join(os.tmpdir(), `dsh-codewiki-native-${jobId}`)
+    for (const p of [docsDir, `${docsDir}.dsh-leaf-base`, path.join(os.tmpdir(), `dsh-codewiki-techdocs-${jobId}`)]) {
+      try { fs.rmSync(p, { recursive: true, force: true }) } catch { /* 清理失败不影响终态 */ }
+    }
+  }
+
   function fail(job, msg) {
     setStage(job, 'failed')
     job.error = msg
@@ -1364,6 +1371,7 @@ export function createJobService(config) {
     job.canAdvanceBaseline = false
     job.blockers = [...(job.blockers ?? []), { kind: 'failed', detail: String(msg).slice(0, 300) }]
     job.finishedAt = new Date().toISOString()
+    if (!nativeRuns.has(job.id)) cleanupNativeTempDirs(job.id)
     note(job, `任务失败：${msg}`)
     touch(job)
   }
@@ -1386,6 +1394,7 @@ export function createJobService(config) {
     }
     setStage(job, stage)
     job.finishedAt = new Date().toISOString()
+    if (!nativeRuns.has(job.id)) cleanupNativeTempDirs(job.id)
     note(job, `任务终态：${describeOutcome(stage, blockers)}`)
     touch(job)
   }
@@ -1691,16 +1700,22 @@ export function createJobService(config) {
         },
       )
       .finally(() => {
-        nativeRuns.delete(job.id); nativeAborters.delete(job.id)
-        // 引擎原始产物是临时件（落地后就不再需要）：留着只会在系统临时目录里堆垃圾。
-        // 注意：这里清的是 `docsDir`（被消费的工作副本），**不清** rawTreeRoot 下那份
-        // 留档 —— 留档存在的意义正是「消费之后还能回看引擎原样」。
-        try { fs.rmSync(docsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
-        // 续跑基线快照在 docsDir 同级，Python 未清理（如首轮未完成正常收尾）时一并清掉，防临时目录泄漏。
-        try { fs.rmSync(`${docsDir}.dsh-leaf-base`, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
-        // 站点同理：内容已被读成写集落进 `.codewiki/_techdocs/`，临时目录不再需要。
-        if (techdocsDir) {
-          try { fs.rmSync(techdocsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
+        // 只有 Map 里仍是本轮 run 时才删句柄：避免迟到的旧执行器删掉同 job 新执行器的句柄。
+        if (nativeRuns.get(job.id) === run) {
+          nativeRuns.delete(job.id)
+          nativeAborters.delete(job.id)
+        }
+        // 非 done 且可能重放续跑时保留 docsDir / .dsh-leaf-base（里面有冻结的增量计划与已完成叶子现场），
+        // 删掉会让 planNativeReplay 的 resume 永远退回全量重写。done、取消或任务已到终态时清理。
+        const settledRes = nativeResults.get(job.id)
+        const keepForResume = !job.cancelRequested && !JOB_TERMINAL.has(job.stage)
+          && settledRes?.outcome !== 'done' && settledRes?.outcome !== 'cancelled'
+        if (!keepForResume) {
+          try { fs.rmSync(docsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
+          try { fs.rmSync(`${docsDir}.dsh-leaf-base`, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
+          if (techdocsDir) {
+            try { fs.rmSync(techdocsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
+          }
         }
         touch(job)
       })

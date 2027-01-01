@@ -221,7 +221,11 @@ class PydanticAIBackend(LLMBackend):
                     # Keep agent-inserted children resumable even if its own
                     # required page is still missing after reminders.
                     file_manager.save_json(deps.module_tree, module_tree_path)
-            validate_module_file_coverage(deps.module_tree, components)
+            # Global file coverage is reconciled and enforced once after all modules
+            # finish (Step 6.1). Sibling sub-agents may concurrently insert or split
+            # leaves, so a single child agent must not hard-fail on global coverage.
+            if not module_path:
+                validate_module_file_coverage(deps.module_tree, components)
             file_manager.save_json(deps.module_tree, module_tree_path)
             return deps.module_tree
         except Exception as e:
