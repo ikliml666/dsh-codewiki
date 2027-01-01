@@ -973,6 +973,8 @@ def action_generate(request_id, payload, is_update=False):
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     config = dict(cfg)
     config["update"] = bool(is_update)
+    # 单次输出上限保持 32768：聚类 JSON 与仓库总览需要足够输出预算，不能为压叶子输出而截断它们；
+    # 叶子输出量通过 prompts 约束「只写本叶页 + 小步局部替换」来控制。
     config["max_tokens"] = 32768
     config["max_token_per_module"] = 36369
     config["max_token_per_leaf_module"] = 16000
@@ -989,14 +991,13 @@ def action_generate(request_id, payload, is_update=False):
     # 经 _classify_exception 翻成 article-missing，整轮从 done 掉成 partial——语义是
     # 对的（失败必须显式），但预算是错的：同一轮已写好的 31 篇白写。
     #
-    # 由插件设置 requestLimit 下发（默认 300，硬顶 1000）；未下发时用 300 而不是
-    # 上游的 100，避免「插件没传就退回旧坑」。非正值一律忽略：0 会让 agent 循环一开
-    # 就撞上限。
+    # 由插件设置 requestLimit 下发（硬顶 1000）；未下发默认 120——单叶只写自己那一篇页
+    # 后 120 次模型请求绰绰有余，不再给 300 的宽裕预算让模型在一篇页上反复整篇重读。
     try:
         request_limit = int(payload.get("requestLimit") or 0)
     except (TypeError, ValueError):
         request_limit = 0
-    config["request_limit"] = max(1, min(request_limit, 1000)) if request_limit > 0 else 300
+    config["request_limit"] = max(1, min(request_limit, 1000)) if request_limit > 0 else 120
     config["agent_retries"] = 1
     config["use_gitignore"] = True
     config["prompt_caching"] = True

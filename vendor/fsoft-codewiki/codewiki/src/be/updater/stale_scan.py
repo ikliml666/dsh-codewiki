@@ -54,6 +54,17 @@ def find_stale_items(
             name = old_graph[cid].name if cid in old_graph else None
             if name and name in unique_gone and re.search(rf"`{re.escape(name)}`", text):
                 items.append({"kind": "deleted", "old": name})
+    # Interface changes (signature / parameters / base classes) do not rename or
+    # delete the component id, so find them by id or unique backticked short name
+    # and hand the stale-fix agent the new signature to verify prose/signatures.
+    for cid in sorted(diff.interface):
+        if cid in diff.deleted or cid in diff.renamed:
+            continue
+        node = old_graph.get(cid) or None
+        name = node.name if node is not None else cid.split("::", 1)[-1]
+        mentioned = cid in text or (name and name in unique_names_of(old_graph, {cid}) and f"`{name}`" in text)
+        if mentioned:
+            items.append({"kind": "interface_changed", "old": cid, "name": name})
     for m in _LINK_RE.finditer(text):
         stem = os.path.splitext(os.path.basename(m.group(1)))[0]
         if stem in removed_pages or (stem not in existing_pages and "/" not in m.group(1)):

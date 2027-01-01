@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- **单叶会话写多页与上下文无限膨胀导致的写文慢/烧 token**：① **叶子写集只留当前叶子自身页面**（`orchestrator._write_roles` 不再把祖先、`overview.md`、dependent、referrer 全塞给单个叶子会话），每个叶子在独立新会话里只维护自己那一篇文档；② **受影响父页与 `overview.md` 统一轻量汇总刷新**（Step 6.2b 对本轮变更/删除叶子涉及的父链自底向上调 `generate_parent_module_docs(..., force=True)` 及根 `overview.md`，单次 `complete` 不带工具循环，父页准确性有保障且不混进子页编辑会话）；③ **会话内历史预算管理（`lib/engine/python/context_budget.py`）**：通过 pydantic-ai `ProcessHistory` 在每轮请求前原位压缩超窗的大工具返回（`view`/`read_code_components`）与已落盘的超大 `str_replace` 参数（保留 `tool_call_id` 配对不断链），并在历史估算超 90k tokens 时保首保尾压至目标水位；④ **提示词收口与单叶请求预算收敛**：单次输出 `max_tokens` 保持 32768（避免截断长聚类 JSON 与仓库总览），默认单叶 `request_limit` 由 300 收敛至 120（显式 `requestLimit` 仍生效），增量提示词明确小步局部 `str_replace`、只写本叶页；历史裁剪保留 `old_str` 定位锚点并给折叠的 `view` 返回附行数/行段提示，避免模型因上下文丢失反复重读整页；⑤ **重聚类退化不再拍平子树**：`_recluster` 切不出 ≥2 个有效子模块时保留原有 `children` 归属与旧页面（原先会清空子树并删页压成巨型叶子），`_regenerate_leaf` 补记 `rec.pages_written` 使重写页能触发父总览刷新；⑥ **跨页签名契约与同名页定位收口**：`stale_scan` 补扫 `diff.interface`（签名/参数/基类变化但未改名的组件），父总览 `force=True` 刷新严格按完整 `module_path` 与布局落盘（不再按裸名命中其他分支同名文件），祖先链按新/旧 `module_tree` 精确匹配并覆盖已删叶子的存活父链，只刷新仍存在的祖先。
+
 - **额度浪费全链路收口（基线不推进 → diff 膨胀 → full_fallback 全量重写 → 重试放大循环）**：
   1. **删除模块预算扩容重跑**：`entry.py` `agent_retries` 固定为 1，移除 `install_module_budget_retry`；`fsoft_runtime.py` 移除 `_run_leaf_once` 外层预算撞限扩容重跑包装（Python 侧单叶重试放大链路彻底断掉）。
   2. **编译期间新提交/工作区改动不再把整轮打成 partial 卡死基线**：质量门开启 `allowLateChanges`（并把 `consumedInputCommit` 快照 commit 与分支提交严格区分——要求 `parent === inputCommit` 且未挂任何 ref，杜绝旁支 commit 冒充快照绕过校验）；推进基线只写分支上真实的起点提交 `inputCommit`（不挂 ref 的临时快照 sha 不进 `_meta.yaml`），并同步对齐落盘 `metadata.json` 的 `generation_info.commit_id`，防止下一轮 updater 读错 `old_commit` 或触发 `full_fallback` 全量重写。
