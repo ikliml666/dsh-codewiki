@@ -86,6 +86,116 @@ def _pages_dir(store: Path) -> Path:
     return store / "pages"
 
 
+import contextlib
+
+
+@contextlib.contextmanager
+def _store_lock(repo_path: str | os.PathLike[str]):
+    """跨进程文件锁：锁文件放在 checkpoint 目录外面，防止 clear_store(rmtree) 把锁 inode 删掉。"""
+    lock_file = Path(repo_path) / ".codewiki" / "temp" / f"{CHECKPOINT_DIRNAME}.lock"
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    f = lock_file.open("a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        yield True
+    finally:
+        try:
+            f.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        f.close()
+
+
+@contextlib.contextmanager
+def _try_store_lock(repo_path: str | os.PathLike[str]):
+    """非阻塞尝试锁：已有其他进程正在操作断点时立即返回 False（本轮独立执行，不碰共享断点）。"""
+    lock_file = Path(repo_path) / ".codewiki" / "temp" / f"{CHECKPOINT_DIRNAME}.lock"
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    f = lock_file.open("a+b")
+    got = False
+    try:
+        f.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                got = True
+            except OSError:
+                got = False
+        else:
+            import fcntl
+            try:
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                got = True
+            except OSError:
+                got = False
+        yield got
+    finally:
+        if got:
+            try:
+                f.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        f.close()
+
+
+def _load_saved_plan(store: Path, repo_root: str, docs_dir: Path, graph_hash: str, allow_resume: bool):
+    """在短锁内读取冻结计划、校验哈希/基线并还原 docsDir 现场。返回 (plan, skip_pages, effective_old_graph_path)。"""
+    if not allow_resume:
+        return None
+    with _try_store_lock(repo_root) as got:
+        if not got or not _plan_file(store).is_file():
+            return None
+        try:
+            raw = json.loads(_plan_file(store).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        base_commit_now = _baseline_commit(repo_root, docs_dir)
+        base_commit_saved = str(raw.get("base_commit") or "") if isinstance(raw, dict) else ""
+        if not (
+            isinstance(raw, dict)
+            and raw.get("version") == ADAPTER_VERSION
+            and raw.get("graph_hash") == graph_hash
+            and isinstance(raw.get("plan"), dict)
+            and isinstance(raw.get("base_pages"), list)
+            and _base_dir(store).is_dir()
+            and (not base_commit_saved or not base_commit_now or base_commit_saved == base_commit_now)
+        ):
+            logger.info("断点仓库与当前源码图/基线不匹配，清理后按全新增量计划执行")
+            clear_store(store)
+            return None
+        plan = raw["plan"]
+        base_pages = list(raw["base_pages"])
+        skip_pages = {str(r["key"]) for r in _read_progress_rows(_progress_file(store))}
+        _restore_base(docs_dir, store)
+        _apply_done_overlay(docs_dir, store, base_pages)
+        return (plan, skip_pages, base_pages)
+
+
+def _replay_progress_into(rec: Any, store: Path, repo_root: str) -> None:
+    with _try_store_lock(repo_root) as got:
+        if got:
+            _replay_progress(rec, _progress_file(store))
+
+
 def clear_store(store: Path) -> None:
     if store.is_dir():
         shutil.rmtree(store, ignore_errors=True)
@@ -206,10 +316,10 @@ def _snapshot_base(docs_dir: Path, base_dst: Path) -> list[str]:
 
 
 def _restore_base(docs_dir: Path, store: Path) -> None:
+    """只把 docsDir 的 .md 清回基线并从 base/ 快照还原；不动 _meta.yaml / engine-lock.json 等其它文件。"""
     root = Path(docs_dir)
-    for p in list(root.rglob("*")):
-        if p.is_file():
-            p.unlink(missing_ok=True)
+    for rel in list(_md_hashes(root)):
+        (root / rel).unlink(missing_ok=True)
     snap = _base_dir(store)
     if snap.is_dir():
         for src in snap.rglob("*"):
@@ -349,48 +459,30 @@ def install_incremental_adapters(resume: bool = True, repo_path: str | None = No
         skip_pages: set[str] = set()
 
         effective_old_graph_path = old_graph_path
-        if _ALLOW_RESUME and _plan_file(store).is_file():
-            try:
-                raw = json.loads(_plan_file(store).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                raw = None
-            base_commit_now = ""
-            try:
-                base_commit_now = _baseline_commit(repo_root, docs_dir) if repo_root else ""
-            except Exception:
-                base_commit_now = ""
-            base_commit_saved = str(raw.get("base_commit") or "") if isinstance(raw, dict) else ""
-            if (
-                isinstance(raw, dict)
-                and raw.get("version") == ADAPTER_VERSION
-                and raw.get("graph_hash") == graph_hash
-                and isinstance(raw.get("plan"), dict)
-                and isinstance(raw.get("base_pages"), list)
-                and _base_dir(store).is_dir()
-                and (not base_commit_saved or not base_commit_now or base_commit_saved == base_commit_now)
-            ):
-                plan = raw["plan"]
-                base_pages = list(raw["base_pages"])
-                rows = _read_progress_rows(_progress_file(store))
-                skip_pages = {str(r["key"]) for r in rows}
-                _restore_base(docs_dir, store)
-                _apply_done_overlay(docs_dir, store, base_pages)
-                effective_old_graph_path = _restore_prev_graph_from_store(docs_dir, store, old_graph_path) or old_graph_path
-                _replay_progress(rec, _progress_file(store))
-                logger.info(
-                    "跨任务续跑生效：跳过 %d 个已完成叶子，剩余叶子按冻结计划执行",
-                    len(skip_pages),
-                )
-            else:
-                logger.info("断点仓库与当前源码图/基线不匹配，清理后按全新增量计划执行")
-                clear_store(store)
-
-        if plan is None:
-            clear_store(store)
-            base_pages = _snapshot_base(docs_dir, _base_dir(store))
+        plan_path_owned = False
+        base_pages: list[str] = []
+        got_init = False
+        saved = _load_saved_plan(store, repo_root, docs_dir, graph_hash, _ALLOW_RESUME)
+        if saved is not None:
+            plan_path_owned = True
+            plan, skip_pages, _ = saved
+            _replay_progress_into(rec, store, repo_root)
+            effective_old_graph_path = _restore_prev_graph_from_store(docs_dir, store, old_graph_path) or old_graph_path
+            logger.info(
+                "跨任务续跑生效：跳过 %d 个已完成叶子，剩余叶子按冻结计划执行",
+                len(skip_pages),
+            )
+        else:
+            with _try_store_lock(repo_root) as got_init:
+                if got_init:
+                    clear_store(store)
+                    base_pages = _snapshot_base(docs_dir, _base_dir(store))
             planned = await self._plan(effective_old_graph_path, new_graph, leaf_nodes)
             if "early_outcome" in planned:
-                clear_store(store)
+                if got_init:
+                    with _try_store_lock(repo_root) as clr_init:
+                        if clr_init:
+                            clear_store(store)
                 return planned["early_outcome"]
             plan = planned["plan"]
             tree = plan.get("new_tree")
@@ -400,16 +492,21 @@ def install_incremental_adapters(resume: bool = True, repo_path: str | None = No
                     rec.detector_notes.append(
                         f"补齐 {len(adopted)} 个未归属文件到已有叶子：{', '.join(adopted[:3])}"
                     )
-            _atomic_write_json(_plan_file(store), {
-                "version": ADAPTER_VERSION,
-                "graph_hash": graph_hash,
-                "base_commit": _baseline_commit(repo_root, docs_dir) if repo_root else "",
-                "base_pages": base_pages,
-                "plan": plan,
-            })
+            if got_init:
+                with _try_store_lock(repo_root) as write_ok:
+                    if write_ok:
+                        _atomic_write_json(_plan_file(store), {
+                            "version": ADAPTER_VERSION,
+                            "graph_hash": graph_hash,
+                            "base_commit": _baseline_commit(repo_root, docs_dir) if repo_root else "",
+                            "base_pages": base_pages,
+                            "plan": plan,
+                        })
+                        plan_path_owned = True
 
         # 叶子包装从这里拿 store 路径与 docs_dir，逐叶落盘，进程强杀也不丢已完成叶子
-        token_store = _CURRENT_STORE.set(str(store))
+        tap_store = str(store) if plan_path_owned else ""
+        token_store = _CURRENT_STORE.set(tap_store)
         try:
             record = await orig_run(
                 self, effective_old_graph_path, new_graph, leaf_nodes, revision,
@@ -420,15 +517,17 @@ def install_incremental_adapters(resume: bool = True, repo_path: str | None = No
 
         # 只有冻结计划里的全部 active 叶子都成功记入进度才清断点；
         # 否则保留断点，让下一次任务（无论新 jobId 与否）接着写剩余叶子。
-        active_keys = {"/".join(str(k).split("/")) for k in (plan.get("active_keys") or [])}
-        done_keys = {str(r.get("key")) for r in _read_progress_rows(_progress_file(store))}
-        if not active_keys or active_keys.issubset(done_keys):
-            clear_store(store)
-        else:
-            logger.info(
-                "本轮仍有 %d 个叶子未完成，断点已保留供下次续跑",
-                len(active_keys - done_keys),
-            )
+        if plan_path_owned:
+            with _try_store_lock(repo_root) as clr_ok:
+                active_keys = {str(k) for k in (plan.get("active_keys") or []) if str(k)}
+                done_keys = {str(r.get("key")) for r in _read_progress_rows(_progress_file(store))} if clr_ok else set()
+                if clr_ok and (not active_keys or active_keys.issubset(done_keys)):
+                    clear_store(store)
+                elif clr_ok and active_keys:
+                    logger.info(
+                        "本轮仍有 %d 个叶子未完成，断点已保留供下次续跑",
+                        len(active_keys - done_keys),
+                    )
         return record
 
     IncrementalUpdater.run = wrapped_run
@@ -445,17 +544,13 @@ async def _run_leaf_with_budget_retry(self: Any, report: Any, write_roles: dict[
     cfg = getattr(self.backend, "_config", None)
     orig_limit = getattr(cfg, "request_limit", None) if cfg is not None else None
 
-    # 重试成功前把每次尝试的临时账本回滚，避免 entry.py 的 _failed_calls_of 因残留的
-    # 首次失败 call（或失败产生的 no-op verdict）把已经补全成功的整轮误判为 partial。
-    # token 用量在 backend.usage_ledger 独立记账，回滚 record.calls 不会丢成本统计。
+    # 相对整叶起点的账本与页面哈希：失败尝试在准备重试前回滚账本，避免污染 _failed_calls_of；
+    # 若最终仍失败则把失败 call 写回 record.calls 如实报 partial。token 用量在 usage_ledger 独立保留。
+    leaf_start_md = _md_hashes(root)
     snap_lists = {name: list(getattr(self.record, name)) for name in _RECORD_LISTS}
     snap_ws = copy.deepcopy(self.record.write_sets)
 
     for attempt in range(MAX_LIMIT_RETRIES + 1):
-        before_lists = {name: len(getattr(self.record, name)) for name in _RECORD_LISTS}
-        prev_ws = copy.deepcopy(self.record.write_sets)
-        before_md = _md_hashes(root)
-
         if attempt > 0 and orig_limit is not None:
             boosted = min(MAX_REQUEST_LIMIT, int(orig_limit) * (2 ** attempt))
             logger.warning(
@@ -470,27 +565,54 @@ async def _run_leaf_with_budget_retry(self: Any, report: Any, write_roles: dict[
             if cfg is not None and orig_limit is not None:
                 cfg.request_limit = orig_limit
 
-        delta = {name: copy.deepcopy(getattr(self.record, name)[before_lists[name]:]) for name in _RECORD_LISTS}
+        delta = {name: copy.deepcopy(getattr(self.record, name)[len(snap_lists[name]):]) for name in _RECORD_LISTS}
         after_md = _md_hashes(root)
-        changed_rel = {rel: h for rel, h in after_md.items() if before_md.get(rel) != h}
-        removed_rel = sorted(rel for rel in before_md if rel not in after_md)
+        changed_rel = {rel: h for rel, h in after_md.items() if leaf_start_md.get(rel) != h}
+        removed_rel = sorted(rel for rel in leaf_start_md if rel not in after_md)
 
         if _delta_has_error(delta):
-            # 失败尝试一律回滚账本：不污染 _failed_calls_of，也不让半成品 verdict 留下
+            if _delta_has_limit_error(delta) and attempt < MAX_LIMIT_RETRIES:
+                for name in _RECORD_LISTS:
+                    setattr(self.record, name, list(snap_lists[name]))
+                self.record.write_sets = copy.deepcopy(snap_ws)
+                continue
+            failed_calls = [
+                c for c in delta["calls"]
+                if (c.get("error") if isinstance(c, dict) else getattr(c, "error", None))
+            ]
             for name in _RECORD_LISTS:
                 setattr(self.record, name, list(snap_lists[name]))
             self.record.write_sets = copy.deepcopy(snap_ws)
-            if _delta_has_limit_error(delta) and attempt < MAX_LIMIT_RETRIES:
-                continue
-            return {}, {}, {}
+            self.record.calls = list(snap_lists["calls"]) + failed_calls
+            store_str = _CURRENT_STORE.get("")
+            store = Path(store_str) if store_str else None
+            for rel in set(leaf_start_md) | set(after_md):
+                if leaf_start_md.get(rel) == after_md.get(rel):
+                    continue
+                dst = root / rel
+                prev_src = None
+                if store is not None:
+                    for cand in (_pages_dir(store) / rel, _base_dir(store) / rel):
+                        if cand.is_file():
+                            prev_src = cand
+                            break
+                if prev_src is not None:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(prev_src, dst)
+                else:
+                    dst.unlink(missing_ok=True)
+            self.record.errors = list(snap_lists["errors"]) + [
+                f"leaf {report.page} failed after {MAX_LIMIT_RETRIES + 1} attempts"
+            ]
+            return None
 
         delta["write_sets"] = {
             k: copy.deepcopy(v) for k, v in self.record.write_sets.items()
-            if k not in prev_ws or prev_ws[k] != v
+            if k not in snap_ws or snap_ws[k] != v
         }
         return delta, changed_rel, {r: "" for r in removed_rel}
 
-    return {}, {}, {}
+    return None
 
 
 def _install_progress_tap() -> None:
@@ -506,31 +628,37 @@ def _install_progress_tap() -> None:
             return await orig_leaf_run(self, report, write_roles, component_ids)
         store = Path(store_str)
 
-        delta, changed_map, removed_map = await _run_leaf_with_budget_retry(
+        outcome = await _run_leaf_with_budget_retry(
             self, report, write_roles, component_ids, orig_leaf_run
         )
         leaf_key = "/".join(getattr(report, "leaf_path", ()) or ()) or str(report.page)
-        if not delta:
+        if outcome is None:
             logger.warning("叶子 %s 本次执行仍含失败调用，不记入断点进度（续跑时仅重试该叶）", leaf_key)
             return
+        delta, changed_map, removed_map = outcome
 
-        # 把本片叶子改写的 .md 立即同步进断点仓库 pages/，删除页从 pages/ 移除
-        pages_store = _pages_dir(store)
-        for rel in changed_map:
-            src = Path(str(self.docs_dir)) / rel
-            if src.is_file():
-                dst = pages_store / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, dst)
-        for rel in removed_map:
-            (pages_store / rel).unlink(missing_ok=True)
+        repo_root = str(getattr(self.config, "repo_path", "") or "") or str(store.parent.parent)
+        with _try_store_lock(repo_root) as _tap_ok:
+            if not _tap_ok:
+                return
+            pages_store = _pages_dir(store)
+            for rel in changed_map:
+                src = Path(str(self.docs_dir)) / rel
+                if src.is_file():
+                    dst = pages_store / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    tmp_dst = dst.with_name(dst.name + f".{os.getpid()}.{time.time_ns()}.tmp")
+                    shutil.copyfile(src, tmp_dst)
+                    os.replace(tmp_dst, dst)
+            for rel in removed_map:
+                (pages_store / rel).unlink(missing_ok=True)
 
-        _append_jsonl(_progress_file(store), {
-            "key": leaf_key,
-            "delta": delta,
-            "changed_rel": sorted(changed_map),
-            "removed_rel": sorted(removed_map),
-        })
+            _append_jsonl(_progress_file(store), {
+                "key": leaf_key,
+                "delta": delta,
+                "changed_rel": sorted(changed_map),
+                "removed_rel": sorted(removed_map),
+            })
 
     LeafAgentRunner.run = tapped_run
     LeafAgentRunner._dsh_progress_tap_installed = True

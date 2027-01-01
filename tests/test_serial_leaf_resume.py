@@ -30,6 +30,7 @@ REPO = Path(os.environ["TEST_REPO"])
 MARKER = DOCS / "trace.jsonl"
 FAIL_ON = os.environ.get("FAIL_ON", "")
 LIMIT_ON = os.environ.get("LIMIT_ON", "")
+ALWAYS_LIMIT_ON = os.environ.get("ALWAYS_LIMIT_ON", "")
 REPORTS_SPEC = json.loads(os.environ.get("REPORTS_SPEC") or "null") or {
     "A": {"leaf_path": ["A"], "mode": "edit", "own": ["a.py::C1"]},
     "B": {"leaf_path": ["B"], "mode": "create", "own": ["b.py::C2"]},
@@ -73,6 +74,12 @@ async def fake_leaf_run(self, report, write_roles, component_ids):
         if key == FAIL_ON or report.page == FAIL_ON:
             trace("leaf_crash_exit", key)
             os._exit(9)
+        if key == ALWAYS_LIMIT_ON or report.page == ALWAYS_LIMIT_ON:
+            from codewiki.src.be.updater.record import CallCost
+            limit = self.backend._config.request_limit
+            trace("leaf_always_limit_fail", f"{key}@{limit}")
+            self.record.add_call(CallCost("leaf_agent", report.page, 0.01, None, "UsageLimitExceeded: The next request would exceed the request_limit."))
+            return
         if key == LIMIT_ON or report.page == LIMIT_ON:
             # 模拟预算扩容：只有 request_limit >= 400 才写完，否则记 UsageLimitExceeded 错误
             from codewiki.src.be.updater.record import CallCost
@@ -108,7 +115,7 @@ graph = {
 """
 
 
-def _run_phase(docs: Path, repo: Path, resume: bool, fail_on: str = "", limit_on: str = "", reports_spec: dict | None = None) -> subprocess.CompletedProcess:
+def _run_phase(docs: Path, repo: Path, resume: bool, fail_on: str = "", limit_on: str = "", reports_spec: dict | None = None, always_limit_on: str = "") -> subprocess.CompletedProcess:
     env = dict(
         os.environ,
         PYTHONPATH=os.pathsep.join([PY_LIB, VENDOR]),
@@ -116,6 +123,7 @@ def _run_phase(docs: Path, repo: Path, resume: bool, fail_on: str = "", limit_on
         TEST_REPO=str(repo),
         FAIL_ON=fail_on,
         LIMIT_ON=limit_on,
+        ALWAYS_LIMIT_ON=always_limit_on,
         REPORTS_SPEC=json.dumps(reports_spec) if reports_spec else "",
         PYTHONIOENCODING="utf-8",
     )
@@ -213,6 +221,32 @@ print("STORE_LEFT", (fr.checkpoint_root(r"{self.repo}") / "plan.json").is_file()
         self.assertFalse(fr.checkpoint_root(self.repo).exists(), "扩容补全后全部完成，断点仓库清空")
         # 关键回归断言：扩容重试成功后 record.calls 里绝不能残留 error 非空的 call（否则 entry.py _failed_calls_of 会把整轮误判 partial）
         self.assertIn("ERRCALLS 0", p1.stdout, f"补全成功后账本不得残留失败调用：{p1.stdout}")
+
+    def test_persistent_limit_failure_keeps_errors_rolls_back_half_page_and_resumes_only_failed_leaf(self):
+        # 首轮基线 B.md 写入标记，以便断言失败叶半成品页被回滚
+        (self.docs1 / "B.md").write_text("BASELINE_B\n", encoding="utf-8")
+        p1 = _run_phase(self.docs1, self.repo, resume=True, always_limit_on="B")
+        self.assertEqual(p1.returncode, 0, f"{p1.stdout}\n{p1.stderr}")
+        # 1) 尝试 200 → 400 → 800 三次后放弃
+        traces = [json.loads(l) for l in (self.docs1 / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([x["val"] for x in traces if x["kind"] == "leaf_always_limit_fail"], ["B@200", "B@400", "B@800"])
+        # 2) record.calls 保留 error，entry._failed_calls_of 读得到（不被洗白成 done）
+        self.assertIn("ERRCALLS 1", p1.stdout, p1.stdout)
+        # 3) B.md 已回滚到基线内容（而非半成品 "# partial B"），且断点未清
+        self.assertEqual((self.docs1 / "B.md").read_text(encoding="utf-8"), "BASELINE_B\n")
+        store = fr.checkpoint_root(self.repo)
+        self.assertTrue((store / "plan.json").is_file(), "最终失败的叶子必须保留断点供下轮续跑")
+
+        # 第二轮恢复上限（不再 LIMIT），新 docsDir：A 被跳过，仅重试 B，完成后断点清空
+        self.docs2 = self.docs1.parent / "native-job-2"
+        self._seed_baseline(self.docs2)
+        p2 = _run_phase(self.docs2, self.repo, resume=True)
+        self.assertEqual(p2.returncode, 0, f"{p2.stdout}\n{p2.stderr}")
+        traces2 = [json.loads(l) for l in (self.docs2 / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+        leaf_starts = [x["val"] for x in traces2 if x["kind"] == "leaf_start"]
+        self.assertTrue(all(not x.startswith("A@") for x in leaf_starts), f"续跑不得重写已完成的 A：{leaf_starts}")
+        self.assertTrue(any(x.startswith("B@") for x in leaf_starts), f"续跑必须重试失败的 B：{leaf_starts}")
+        self.assertFalse(store.exists(), "全部叶子完成后断点清空")
 
     def test_graph_change_invalidates_checkpoint(self):
         p1 = _run_phase(self.docs1, self.repo, resume=True, fail_on="B")

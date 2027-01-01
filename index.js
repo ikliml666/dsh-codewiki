@@ -3451,7 +3451,7 @@ export function autoCommitWiki(cwd, { jobId = null } = {}) {
     }
     const commitOn = () => {
       // pathspec 形式：改动被限定在这两个路径内，与 -A 无关（注释与文档都按此描述）
-      const add = run('add', '--', ...paths)
+      const add = run('add', '--', ...paths, ':(exclude).codewiki/temp/dsh-leaf-checkpoint', ':(exclude).codewiki/temp/dsh-leaf-checkpoint.lock')
       if (add.status !== 0) return { committed: false, reason: `git add 失败：${(add.stderr || add.stdout || '').trim().slice(0, 200)}` }
       const stagedOut = out(run('diff', '--cached', '--name-only', '--', ...paths))
       // add 后仍无暂存内容：路径被 .gitignore 忽略（.codewiki 常被忽略）
@@ -3794,12 +3794,6 @@ export function apply(ctx, config) {
   // 不会再被登记——持久化反而会留下「确认过但任务被清理」的悬挂条目。
   let scanning = false
   const autoScanNotified = new Map()
-  const readHeadCommitSync = (dir) => {
-    try {
-      const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8', timeout: 5000, windowsHide: true })
-      return r.status === 0 ? String(r.stdout || '').trim() : ''
-    } catch { return '' }
-  }
   const noteAutoScanOnce = (cwd, reason) => {
     const key = normPathKey(cwd)
     const prev = autoScanNotified.get(key)
@@ -3874,7 +3868,7 @@ export function apply(ctx, config) {
         const pauseInfo = evaluateAutoUpdatePause({
           cwd,
           jobs: typeof service.listRaw === 'function' ? service.listRaw() : jobList,
-          head: readHeadCommitSync(cwd),
+          curBaseCommit: String(readCompiledBaseline(path.join(cwd, '.codewiki')) || ''),
           configFp: configFingerprintOf(c),
           maxStreak: DEFAULT_PARTIAL_PAUSE_STREAK,
         })
