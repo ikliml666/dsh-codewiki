@@ -128,7 +128,7 @@ window.__ModuleLoader__.load({
       fallbackProviderOff: '不启用备选模型',
       fallbackProviderHint: '可选：主模型不可用时自动切到该提供商下的模型；留空「不启用」即关闭备选。',
       fallbackModel: '备选模型',
-      fallbackModelHint: '主模型遇到限流、渠道拒绝、鉴权失败、持续超时/5xx 或连续空产出时自动切换，本轮后续请求继续用它。',
+      fallbackModelHint: '可选。主模型遇到限流、渠道拒绝、鉴权失败、持续超时/5xx 或连续空产出时自动切换，本轮后续请求继续用它；选「不启用备选模型」即关闭。',
       fallbackReasoningEffort: '备选模型思考程度',
       fallbackReasoningEffortHint: '留空使用备选模型自身的默认思考档位；切换后按环节设的档位不再作用于备选模型。',
       catalogLoading: '正在读取模型目录…',
@@ -361,7 +361,7 @@ window.__ModuleLoader__.load({
       fallbackProviderOff: 'Off (no alternate model)',
       fallbackProviderHint: 'Optional: switch to a model from this provider when the primary is unavailable. Choose "Off" to disable.',
       fallbackModel: 'Alternate model',
-      fallbackModelHint: 'Used automatically on rate limits, channel rejections, auth failures, repeated timeouts/5xx, or repeated empty responses for the rest of this run.',
+      fallbackModelHint: 'Optional. Used on rate limits, channel rejections, auth failures, repeated timeouts/5xx, or repeated empty responses for the rest of this run. Choose "Off" to disable.',
       fallbackReasoningEffort: 'Alternate reasoning effort',
       fallbackReasoningEffortHint: 'Blank uses the alternate model default effort; per-stage efforts apply to the primary model only.',
       catalogLoading: 'Reading the model catalog…',
@@ -1044,7 +1044,7 @@ window.__ModuleLoader__.load({
 
           // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型
           // 与旧档位、目录里的模型下拉、档位来自 model-efforts 端点。
-          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder, optional = false, effortsState: st = effortsState }) => {
+          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder, optional = false, flatModelSelect = false, effortsState: st = effortsState }) => {
             const activeChoices = choicesFrom(draft[pKey], st)
             const activeDefault = st.defaultEffort
             const activeEffortHint = (status) => effortHintFor(status, st)
@@ -1052,7 +1052,41 @@ window.__ModuleLoader__.load({
             const entry = Array.isArray(catalog) ? catalog.find((p) => p?.id === currentProvider) : null
             const models = entry?.models
             const current = String(draft[eKey] ?? '')
-            return [
+            const pairValue = draft[pKey] && draft[mKey] ? JSON.stringify([String(draft[pKey]), String(draft[mKey])]) : ''
+            const flatModelSelectEl = el('select', {
+              'data-dscw-select': '',
+              value: pairValue,
+              onChange: (e) => {
+                const v = e.target.value
+                if (!v) {
+                  setPath(pKey, '')
+                  setPath(mKey, '')
+                  setPath(eKey, '')
+                  return
+                }
+                try {
+                  const [pid, mid] = JSON.parse(v)
+                  setPath(pKey, String(pid || ''))
+                  setPath(mKey, String(mid || ''))
+                  setPath(eKey, '')
+                } catch { /* 非法选项忽略 */ }
+              },
+            },
+              el('option', { value: '' }, t('fallbackProviderOff')),
+              (pairValue && !(Array.isArray(catalog) ? catalog : []).some((pr) => (pr.models || []).some((m) => JSON.stringify([pr.id, m.id]) === pairValue)))
+                ? el('option', { value: pairValue }, `${draft[pKey]} / ${draft[mKey]}`)
+                : null,
+              (Array.isArray(catalog) ? catalog : [])
+                .filter((pr) => Array.isArray(pr.models) && pr.models.length)
+                .map((pr) => el('optgroup', {
+                  key: pr.id,
+                  label: pr.name && pr.name !== pr.id ? `${pr.name}（${pr.id}）` : pr.id,
+                },
+                  pr.models.map((m) => el('option', { key: `${pr.id}/${m.id}`, value: JSON.stringify([pr.id, m.id]) },
+                    m.name && m.name !== m.id ? `${m.name}（${m.id}）` : m.id)),
+                )),
+            )
+            const rows = [
               el('label', null, t(pKey)),
               el('div', { 'data-dscw-field': '' },
                 catalogError
@@ -1159,6 +1193,13 @@ window.__ModuleLoader__.load({
                   )
                 })(),
               ),
+            ]
+            if (!flatModelSelect) return rows
+            return [
+              el('label', null, t(mKey)),
+              el('div', { 'data-dscw-field': '' }, flatModelSelectEl, el('div', { 'data-dscw-hint': '' }, t(`${mKey}Hint`))),
+              rows[4],
+              rows[5],
             ]
           }
 
@@ -1442,7 +1483,7 @@ window.__ModuleLoader__.load({
                   ...modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', providerPlaceholder: 'workbuddy' }),
                   ...modelTrio({
                     pKey: 'fallbackProvider', mKey: 'fallbackModel', eKey: 'fallbackReasoningEffort',
-                    providerPlaceholder: 'workbuddy', optional: true,
+                    providerPlaceholder: 'workbuddy', optional: true, flatModelSelect: true,
                     effortsState: fallbackEffortsState,
                   }),
                   el('label', null, t('requestLimit')),

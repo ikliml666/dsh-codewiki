@@ -1534,3 +1534,4 @@ GET /api/codewiki/sessions?jobId=job-bench-00
 - **上游 `_execute_plan` 账本与字段修复**：补传 `old_graph_path`（修复 Step 6.2 `old_graph` 未定义 `NameError`）、序列化回填 `ownership`/`fallback`/`detector_notes`，续跑账本无缺失。
 - **其他**：断点基线快照目录在 `index.js` 收尾清理中一并删除；`install_incremental_adapters(resume=...)` 重复调用可更新开关；并发在途的主模型请求遇到 429/渠道拒绝等模型不可用时直接改打备选；切换模型时清空旧思考档位选择。
 - **基线元数据与旧图同步还原**：基线快照在 `_plan` 之前采集，除 `.md` 外还包含 `module_tree.json`、`metadata.json`、引用索引与基线依赖图；计划失效回退或现场续跑时一并还原，并用快照里的基线依赖图覆盖 `*.prev.json`，避免把首轮半成品图当旧图 diff 漏掉首轮改动；快照目录缺失时 Node 不再跳过重水合。续跑账本回填 `rec.reports`。
+- **备选模型改为下拉直选**：去掉单独的备选提供商下拉与模型手填框，合并为一个「备选模型」下拉（首项「不启用备选模型」，其余按提供商分组列出目录内全部模型），选中自动配对提供商与模型并联动思考档位。
