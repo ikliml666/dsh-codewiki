@@ -299,6 +299,36 @@ class RealAgentTripsTests(unittest.TestCase):
         self.assertTrue(all(sup for sup, _ in seen), f"_fix 期间必须处于抑制状态：{seen}")
         self.assertTrue(all(st is None for _, st in seen), f"抑制期间不得建立叶子守卫作用域：{seen}")
 
+    def test_guarded_wrapper_skips_scope_when_suppressed(self):
+        """真实包装路径：_SUPPRESSED 期间 guarded 必须直接透传且不建叶子作用域。"""
+        from codewiki.src.be import pydantic_ai_backend as pab
+
+        orig = pab.PydanticAIBackend.run_update_agent
+        seen = {}
+
+        async def probe(self, sp, up, deps):
+            seen["state"] = guard.current_state()
+            return "ok"
+
+        try:
+            pab.PydanticAIBackend.run_update_agent = probe
+            guard.install_runtime(6)
+            with tempfile.TemporaryDirectory(prefix="cw-lpg-sup-") as tmp:
+                page = Path(tmp) / "A.md"
+                page.write_text("x\n", encoding="utf-8")
+                deps = SimpleNamespace(allowed_write_paths={str(page)})
+                bk = object.__new__(pab.PydanticAIBackend)
+                token = guard._SUPPRESSED.set(True)
+                try:
+                    r = asyncio.run(pab.PydanticAIBackend.run_update_agent(bk, "s", "u", deps))
+                finally:
+                    guard._SUPPRESSED.reset(token)
+            self.assertEqual(r, "ok")
+            self.assertIsNone(seen.get("state"), "抑制期间真实包装不得建立叶子作用域")
+            self.assertIsNone(guard.current_state(), "抑制结束后不得残留叶子上下文")
+        finally:
+            pab.PydanticAIBackend.run_update_agent = orig
+
     def test_action_generate_without_limit_key_fails_loudly(self):
         """协议不一致必须当场暴露：payload 缺 leafNoProgressLimit 时 action_generate
         不得用默认值静默继续，而是以 failed 终态点名该字段（与 emptyStreakLimit 同纪律）。"""
