@@ -75,7 +75,7 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 
 ### 变更采集：不只看提交
 
-过期判定不只跑 `git diff <last_compiled_commit>..HEAD`——那样改完源码没 commit 就编译，wiki 会报「最新」并把这些改动永久漏掉。`lib/change-set.js` 一次采集四路：已提交、已暂存、未暂存、未跟踪，并识别删除与改名。规范化成仓库相对 POSIX 路径，`.codewiki/` 自身产物不计入源码变更（但 `README.md` / `CHANGELOG.md` / `CodeWiki.md` 这些被文章引用的文档仍是合法 source）。
+过期判定不只跑 `git diff <last_compiled_commit>..HEAD`——那样改完源码没 commit 就编译，wiki 会报「最新」并把这些改动永久漏掉。`lib/change-set.js` 一次采集四路：已提交、已暂存、未暂存、未跟踪，并识别删除与改名。规范化成仓库相对 POSIX 路径，`.codewiki/` 自身产物与 `CodeWiki.md` 入口产物不计入源码变更（它们由插件自身生成并提交，计入会让增量永远 dirty；`README.md` / `CHANGELOG.md` 这类被文章引用的文档仍是合法 source）。
 
 取不到基线（非 git 仓库、基线 commit 不可达、git 出错）时明确退回全量并记原因，不会假装「干净」。
 

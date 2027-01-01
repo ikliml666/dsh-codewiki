@@ -863,7 +863,7 @@ function readSourceFiles(articlePath) {
 // 「自上次编译以来代码发生了什么」。读不到就返回 null，由 collectChangeSet 明确
 // 退回 full（不假装 clean）。
 // 判「这一轮没有任何可做的事」：工作区与已提交范围里都没有源码变化，受管状态齐备，
-// 且受管状态记录的消费范围已经覆盖当前 cw 基线。
+// 且消费范围与基线之间的区间也没有未消费的源码变化（见下安全闸）。
 //
 // 为什么需要这道判定：原生通道要接住 clean（cw status 只看 committed，看不见工作区变化），
 // 结果 AutoScan 每小时把每个仓库都提交成一条任务，真跑起来仍要 3 分钟以上的依赖分析，
@@ -872,10 +872,12 @@ function readSourceFiles(articlePath) {
 // 判据必须乐观（宁可漏跳也不许丢变化），任何一项判不准都返回 null（=照常提交）：
 //   · 变更采集失败 → 不知道有没有变化，不跳；
 //   · 受管状态缺件 → 引擎会转全量，不跳；
-//   · 记录的 headCommit ≠ 当前 cw 基线 → 有别的任务前移过基线，范围对不上，不跳。
-//
-// 导出是给 test-batch.mjs 直接测的：它只是「读磁盘 + 比集合」的纯判定，不需要跑完整
-// generate 链路就能把「该跳 / 不该跳」两个方向都钉住。
+//   · 上轮留下强制全量凭据（forceFullReason）或待补缺页/陈链 → 引擎有活儿要干，不跳；
+//   · state.consumedRange.headCommit 与 cw 基线不等、且从 recordedHead 到 HEAD 存在源码变化
+//     → 范围里有未消费源码变化，不跳。
+// 注意不能硬要求 consumedRange.headCommit === baseline：每次成功编译都会先 cw meta update 推进
+// 基线、再 autoCommitWiki 产生一个纯 .codewiki 提交（甚至 update_record/状态文件又让 HEAD 变化），
+// 纯 wiki 提交会让 SHA 永远错位，结果每个仓库每小时都被提交一次空转任务（真机 InfinityNikki 复现）。
 export function idleNativeReason({ cwd, wikiPath }) {
   const baseline = readCompiledBaseline(wikiPath)
   if (!baseline) return null
@@ -884,13 +886,10 @@ export function idleNativeReason({ cwd, wikiPath }) {
   const st = readState(NATIVE_STATE_DIR, cwd)
   if (!st.ok) return null
   const state = st.state
-  // 用 headCommit 而不是 baseCommit 对基线：cw meta update 写在基线阶段，取的是那
-  // 一刻的 HEAD，也就是本轮跑完时的 headCommit；baseCommit 是本轮开始时的旧基线，
-  // 天然落后（这是「基线永远落后一个产物提交」的另一面）。
-  // 两者相等只能说明「受管状态与 cw 基线出自同一轮」，有没有新变化仍由下面的
-  // effectiveChanges 判——之后 HEAD 前进了的话，changeSet 里就有 committed 变化。
-  const recordedHead = String(state?.consumedRange?.headCommit ?? '')
-  if (recordedHead !== baseline) return null
+  if (String(state?.forceFullReason ?? '').trim()) return null
+  const repair = state?.missingRepair
+  if (repair && ((Array.isArray(repair.modules) && repair.modules.length > 0)
+    || (Array.isArray(repair.overviewLinks) && repair.overviewLinks.length > 0))) return null
   const docs = stateDocsDir(path.join(cwd, NATIVE_STATE_DIR))
   for (const rel of STATE_REQUIRED_DOCS) {
     if (!fs.existsSync(path.join(docs, ...rel.split('/')))) return null
@@ -898,7 +897,17 @@ export function idleNativeReason({ cwd, wikiPath }) {
   if (!fs.existsSync(path.join(docs, 'temp/dependency_graphs', graphFileName(cwd)))) return null
   const merged = mergeUnconsumed({ changeSet: cs, prevUnconsumed: Array.isArray(state?.unconsumed) ? state.unconsumed : [] })
   if (merged.effectiveChanges.length) return null
-  return `工作区与已提交范围都没有源码变化，受管状态齐备且已覆盖基线 ${baseline.slice(0, 7)}——跳过本轮，不提交任务`
+  const recordedHead = String(state?.consumedRange?.headCommit ?? '')
+  // consumedRange 落后于 cw 基线时（如 partial/手动提交移动过基线），额外确认 recordedHead..HEAD
+  // 区间里同样没有源码变化，避免跳掉引擎还没消费的那一段提交。
+  if (recordedHead && recordedHead !== baseline) {
+    const sinceRecorded = collectChangeSet(cwd, recordedHead)
+    if (!sinceRecorded.ok || sinceRecorded.sourceChanges.length) return null
+  }
+  const covered = recordedHead === baseline
+    ? `受管状态已覆盖基线 ${baseline.slice(0, 7)}`
+    : `自基线 ${baseline.slice(0, 7)} 以来无源码变化`
+  return `工作区与已提交范围都没有源码变化，受管状态齐备（${covered}）——跳过本轮`
 }
 
 function readCompiledBaseline(wikiPath) {
@@ -1803,6 +1812,22 @@ export function createJobService(config) {
       return true
     }
     if (nativeRuns.has(job.id)) return true // 在跑，等下轮
+    // 开跑前二次判空闲：增量任务可能排队几十分钟（前面的大仓库在跑），轮到它时源码早已无变化；
+    // 此刻直接收尾，不再为它跑一次注定 no_change 的原生引擎，也不产生无效状态/基线差异。
+    // 仅针对首次启动执行器前（非重放、非强制全量、非取消）的增量任务。
+    if (job.nativeStarted !== true && !job.nativeResumeDocsDir
+      && !job.cancelRequested && job.scope !== 'full' && job.kind !== 'full') {
+      const idle = idleNativeReason({ cwd: job.cwd, wikiPath: job.wikiPath })
+      if (idle) {
+        job.baselineAdvanced = false
+        job.baselineEligible = false
+        job.autoCommit = { committed: false, noChanges: true }
+        note(job, `${idle}（开跑前核对通过，不启动引擎）`)
+        finishJob(job, 'done', [])
+        flush()
+        return true
+      }
+    }
     if (job.nativeStarted === true) {
       if (job.cancelRequested) return false
       const replay = planNativeReplay(job)

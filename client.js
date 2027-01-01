@@ -310,6 +310,9 @@ window.__ModuleLoader__.load({
       submittedLabel: '提交',
       skippedLabel: '工作区外跳过',
       pendingLabel: '待确认',
+      busyScanLabel: '已有任务',
+      noopScanLabel: '无变化跳过',
+      cleanQueuedHint: '源码无新变化 · 排队任务放行时将自动核对跳过',
       needConfirmTag: '待确认',
       confirmCompile: '确认编译',
       confirmHint: '这个仓库还没有 wiki。自动调度不会替你做这个决定——确认后才会开始首次编译；不想要就点排除，之后不再扫到它。',
@@ -546,6 +549,9 @@ window.__ModuleLoader__.load({
       submittedLabel: 'submitted',
       skippedLabel: 'skipped (outside workspace)',
       pendingLabel: 'awaiting confirmation',
+      busyScanLabel: 'already active',
+      noopScanLabel: 'skipped (no changes)',
+      cleanQueuedHint: 'No source changes · queued task re-checks and skips on start',
       needConfirmTag: 'needs OK',
       confirmCompile: 'Compile',
       confirmHint: 'This repo has no wiki yet. The scheduler will not decide that for you — the first compile starts only after you confirm. Not interested? Exclude it and it will no longer be scanned.',
@@ -2273,6 +2279,8 @@ window.__ModuleLoader__.load({
                     const remain = next - Date.now()
                     const stats = sched.lastScanRepos != null
                       ? ` · ${t('scannedLabel')} ${sched.lastScanRepos} · ${t('submittedLabel')} ${sched.lastScanSubmitted ?? 0}`
+                        + (sched.lastScanNoop ? ` · ${t('noopScanLabel')} ${sched.lastScanNoop}` : '')
+                        + (sched.lastScanBusy ? ` · ${t('busyScanLabel')} ${sched.lastScanBusy}` : '')
                         + (sched.lastScanSkipped ? ` · ${t('skippedLabel')} ${sched.lastScanSkipped}` : '')
                         + (sched.lastScanPending ? ` · ${t('pendingLabel')} ${sched.lastScanPending}` : '')
                       : ''
@@ -2325,7 +2333,14 @@ window.__ModuleLoader__.load({
                       if (st === 'stale') parts.push(`${t('stateStale')} ${r.staleArticles ?? 0} ${t('unitArticle')} · ${t('changedLabel')} ${r.changedFiles ?? 0}`)
                       if (r.articleCount) parts.push(`${r.articleCount} ${t('unitArticle')}`)
                       if (lj) {
-                        parts.push(`${kindLabelOf(t, lj.kind)} · ${stageLabel(lj.stage)}${lj.auto ? ` · ${t('autoTag')}` : ''}`)
+                        // cw status=clean（committed 已对齐）但还有排队中的增量任务时，不能并排出
+                        // 「最新」与「增量 · 排队中 · 自动」——那正是用户看不懂的「明明最新还更新」。
+                        // 排队任务放行前会再核对一次无源码变化并自动跳过。
+                        if (ljActive && st === 'clean' && lj.stage === 'queued') {
+                          parts.push(t('cleanQueuedHint'))
+                        } else {
+                          parts.push(`${kindLabelOf(t, lj.kind)} · ${stageLabel(lj.stage)}${lj.auto ? ` · ${t('autoTag')}` : ''}`)
+                        }
                         if (!ljActive && lj.finishedAt) parts.push(`${t('lastCompile')} ${fmtAgo(lj.finishedAt)}`)
                       }
                       if (ljActive && lj.batchProgress) parts.push(`${t('batchLabel')} ${lj.batchProgress.completed}/${lj.batchProgress.total}`)
