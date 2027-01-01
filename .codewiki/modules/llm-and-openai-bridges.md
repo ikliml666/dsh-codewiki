@@ -1,268 +1,359 @@
 ---
-title: LLM 桥与 OpenAI 协议转换层
+title: llm_and_openai_bridges：宿主模型 loopback 桥与 OpenAI 协议纯转换层
 type: module
 source_files:
   - lib/engine/llm-bridge.js
   - lib/engine/openai-bridge.js
 tags: []
 generated_by: fsoft-native
-fsoft_page: Documentation_Generation_and_Quality_Pipeline/engine_javascript_orchestration_and_quality/LLM_and_OpenAI_Bridges.md
+fsoft_page: Documentation_production_workflow/Engine_orchestration_and_quality_control/engine_execution_and_bridges/llm_and_openai_bridges.md
 ---
-# LLM 桥与 OpenAI 协议转换层
+# llm_and_openai_bridges：宿主模型 loopback 桥与 OpenAI 协议纯转换层
 
-本模块是插件与原生 Python 引擎之间的**模型通道**，由两个文件组成、职责严格分离：
+本模块由 `lib/engine/openai-bridge.js`（纯转换层）与 `lib/engine/llm-bridge.js`（进程内 HTTP loopback 桥）组成，承担「FSoft 原生引擎 ↔ 宿主 `llm` 服务」之间的唯一模型通道。
 
-- `lib/engine/openai-bridge.js`：无 I/O、无网络、无凭证的**纯转换层**，负责 OpenAI-compatible 请求体 ↔ DSH `GenerateOptions` / `StreamChunk` 双向翻译，使协议细节可被单元测试钉死。
-- `lib/engine/llm-bridge.js`：进程内 HTTP 服务（「阶段 1B 薄桥」），监听 `127.0.0.1` 随机端口，把引擎的 OpenAI-compatible 请求翻译成宿主 `llm.stream(GenerateOptions)`，并把 DSH chunk 流转回 OpenAI 响应；同时承载重试、熔断、备选模型切换与阶段思考档位等韧性策略。
+上游 FSoft 原生引擎只认 OpenAI-compatible 的 `base_url` + `api_key`，而真实凭证保存在宿主 provider 配置中，插件既不保存也不传递密钥（0.10.1 起的硬约束）。因此桥在 `127.0.0.1` 的随机端口上启一个进程内 HTTP 服务：引擎持占位 key 请求桥，桥把请求翻译成宿主的 `llm.stream(GenerateOptions)`，再把 DSH `StreamChunk` 流翻译回 OpenAI 响应（非流式 JSON 或流式 SSE）。
 
-**凭证边界（最核心的不变量）**：桥不读任何凭证文件、不接收真实 `api_key`、不转发 `Authorization` 头。真实凭证只存在于宿主 provider 内部，桥通过注入的 `llm` 对象间接触发调用。引擎侧只拿到 `http://127.0.0.1:<随机端口>/v1` 与一个每次启动随机生成、不落盘、不进日志的占位 key（`dsh-bridge-<64 位十六进制字符>`），其唯一作用是让引擎的 OpenAI 客户端肯发请求。绑定 `127.0.0.1`、随机端口与占位 key 校验三者共同构成「用宿主凭证换任意模型调用」开关的准入闸门，缺一即相当于把宿主凭证开放给本机任意进程。
+**凭证边界（不可破坏的第一约束）**：
 
-关于桥在整个编译裁决链中的位置，见 [Engine 执行编排](engine-execution-orchestration.md)；关于运行环境探测与锁校验，见 [清单、锁定与工作区快照](manifest-locking-and-workspace-snapshots.md)；关于桥熔断与引擎侧 `channel_breaker` 的配合，见 [Python 引擎分析运行时](engine-python-analysis-runtime.md)。
+- 桥不读任何凭证文件、不接收真实 `api_key`、不转发 `Authorization` 头，转换结果 `toLlmRequest()` 永不含 `apiKey` 字段；
+- 引擎侧只拿到 `http://127.0.0.1:<随机端口>/v1` 和每次启动随机生成的占位 key（`dsh-bridge-<64位hex>`），占位 key 只用于让引擎的 OpenAI 客户端肯发请求；
+- 真实凭证只存在于宿主 provider 内部，桥通过注入的 `llm` 对象（`llm.stream`）间接触发，全程看不见凭证；
+- 访问日志与错误日志只记 method/path/状态/耗时/请求 id/工具摘要/token 用量，绝不记 `Authorization`，错误体也不回显收到的 key（避免把用户误配的真实 key 写进日志）。
 
-## 1. 架构与组件关系
+绑定 `127.0.0.1`、随机端口、占位 key 校验三者缺一不可：桥等价于「用宿主凭证换任意模型调用」的开关，绑定阻断外网、随机端口防止同机猜测、占位 key 校验挡住误连与端口扫描。
+
+## 1. 在系统架构中的位置
+
+```mermaid
+flowchart TB
+  subgraph HOST["宿主与作业控制"]
+    IDX["index.js<br/>apply / nativeEnginePlan / JobService"]
+    LLMSVC["宿主 llm 服务<br/>llm.stream(GenerateOptions)"]
+    CFG["cordis.patch.yml / Config<br/>batchProvider / batchModel / effortByStage / fallback*"]
+  end
+  subgraph RUN["原生编译裁决链"]
+    NR["lib/engine/native-run.js<br/>runNativeJob"]
+    CL["lib/engine/client.js<br/>runEngine"]
+    EP["lib/engine/python/entry.py<br/>FSoft 引擎"]
+  end
+  subgraph BRIDGES["本模块：llm_and_openai_bridges"]
+    START["startLlmBridge<br/>127.0.0.1 随机端口 HTTP 服务"]
+    AUTH["准入闸门<br/>PLACEHOLDER_KEY_PATTERN + 随机 key"]
+    RETRY["退避重试 / 备选切换 / 熔断<br/>stats + onLog"]
+    PURE["openai-bridge.js 纯转换<br/>toLlmRequest / chunksToCompletion / streamChunkToSse / finishFailureToHttp"]
+  end
+  subgraph PY["引擎侧熔断"]
+    CB["channel_breaker.py<br/>ChannelBreaker / GuardedModel"]
+  end
+
+  CFG --> IDX
+  IDX -->|"注入 llmRef 与模型配置"| NR
+  NR -->|"bridge.setStage(p.stage)"| START
+  NR -->|"nativeEnginePlan 注入<br/>CODEWIKI_BASE_URL / CODEWIKI_API_KEY / CODEWIKI_MAIN_MODEL"| CL
+  CL -->|"spawn detached"| EP
+  EP -->|"POST /v1/chat/completions<br/>Bearer dsh-bridge-..."| AUTH
+  AUTH --> RETRY --> PURE
+  PURE -->|"llm.stream({...reqOptions, signal})"| LLMSVC
+  LLMSVC -->|"StreamChunk 流"| PURE
+  PURE -->|"OpenAI JSON / SSE / HTTP 错误"| EP
+  EP --> CB
+  CB -->|"BRIDGE_TRIP_CODE / 429 整轮判停"| EP
+  EP -->|"JSON-lines progress/result"| CL --> NR
+  NR -->|"bridge.stats() / bridge.close()"| START
+```
+
+**启动与关闭顺序**（`lib/engine/native-run.js` 第 2 段与 `finally` 段）：`runNativeJob` 在环境校验、增量决议与工作区快照之后启动桥，通过 `deps.engineFor` 把 `bridge.url` / `bridge.placeholderKey` 写进子进程环境；引擎启动后，`onProgress` 每收到一帧就把阶段名传给 `bridge.setStage(p.stage)` 以选择分阶段推理档位；引擎进程退出后才调用 `bridge.stats()` 取走统计并 `bridge.close()`——**先关桥会让仍在读流的引擎拿到 502**。桥启动失败时整轮以 `stage: 'cluster'`、`error.code: 'engine-model'` 直接失败。
+
+协议面只实现引擎真正用到的部分，不假装完整 OpenAI：
+
+| 路由 | 方法 | 语义 |
+| --- | --- | --- |
+| `/healthz` | `GET` | 桥自身存活，返回 `{ok: true, provider, model}`，不含任何模型凭据信息 |
+| `/v1/models` | `GET` | 引擎/探针连通性检查，返回 `{object: 'list', data: [{id: model, object: 'model', owned_by: provider}]}` |
+| `/v1/chat/completions` | `POST` | 非流式（`stream` 缺省/false）与流式（`stream: true`）模型调用 |
+| `/v1/*` 其他 | 任意 | 占位 key 校验后统一 `404`；未经 `/v1` 前缀的路径不做 key 校验 |
+
+## 2. 核心组件与依赖
+
+| 组件 | 文件 | 职责 |
+| --- | --- | --- |
+| `base` 常量与纯转换层 | `lib/engine/openai-bridge.js` | `PLACEHOLDER_KEY_PATTERN` 占位 key 格式基准；OpenAI ↔ DSH 的纯转换（无 I/O、无网络、无密钥），让最易出错的协议映射可被 TDD 钉死 |
+| `startLlmBridge` | `lib/engine/llm-bridge.js` | 启动 loopback HTTP 服务，处理准入、重试、备选切换、熔断、取消、统计与日志；返回 `{url, placeholderKey, port, stats(), setStage(), close()}` |
+| `setStage` | `lib/engine/llm-bridge.js` | 由 `native-run.js` 的 `onProgress` 同步当前引擎阶段，按 `effortByStage[stage]` 选择 `reasoningEffort`，缺省回落 `reasoningEffort` |
+| `onClientGone` | `lib/engine/llm-bridge.js` | `res.on('close')` 回调：响应未写完时中止请求级 `AbortController`（`reqAc`），取消覆盖整个请求周期含重试退避，记 `499` 与 `client disconnected` |
+| `onReqAbort` | `lib/engine/llm-bridge.js` | 每次上游尝试的 `reqAc.signal → ac.abort()` 转发器，把客户端断连传递到当次 `llm.stream({signal: ac.signal})`；尝试结束即 `removeEventListener` |
+
+上下游协作模块：[engine_execution_client.md](engine-execution-client.md)（`runEngine` 启动引擎并注入桥地址）、[native_process_execution.md](native-process-execution.md)（进程树终止）、[engine_result_contract_and_quality_gate.md](engine-result-contract-and-quality-gate.md)（结果契约）、[Extension_entry_point_and_job_controls.md](extension-entry-point-and-job-controls.md)（429 接力与日志落盘）、[Python_engine_runtime_and_analyzers.md](python-engine-runtime-and-analyzers.md)（Python 入口与 `ChannelBreaker`）。
+
+## 3. `openai-bridge.js`：纯转换层
+
+本文件没有网络与文件系统 I/O，只有纯函数；`provider` / `model` 由桥的路由决定，不来自请求体。
+
+### 3.1 请求方向：OpenAI 请求体 → `GenerateOptions`
 
 ```mermaid
 flowchart LR
-  subgraph Host["宿主进程"]
-    LLM["宿主 llm 服务<br/>llm.stream(GenerateOptions)<br/>持有真实凭证"]
-    NR["native-run.js<br/>runNativeJob"]
-    BR["llm-bridge.js<br/>startLlmBridge<br/>127.0.0.1 随机端口"]
-    TR["openai-bridge.js<br/>纯转换层"]
-    CFG["cordis.patch.yml / index.js Config<br/>provider / model / fallback / effortByStage"]
-  end
-  subgraph Engine["Python 引擎子进程"]
-    PY["lib/engine/python/entry.py<br/>OpenAI-compatible 客户端"]
-    CB["channel_breaker.py<br/>进程级空产出压力计数"]
-  end
-  CFG --> NR
-  NR -->|"创建桥，注入 llm"| BR
-  NR -->|"nativeEnginePlan 注入<br/>CODEWIKI_BASE_URL / API_KEY / MAIN_MODEL"| PY
-  NR -->|"onProgress 同步 p.stage<br/>bridge.setStage()"| BR
-  BR -->|"toLlmRequest / streamChunkToSse<br/>finishFailureToHttp"| TR
-  TR -->|"GenerateOptions + signal"| LLM
-  LLM -->|"StreamChunk 异步迭代"| BR
-  PY -->|"POST /v1/chat/completions<br/>Bearer 占位 key"| BR
-  BR -->|"OpenAI JSON 或 SSE"| PY
-  PY --> CB
-  BR -->|"400 empty_response_breaker<br/>429 限流 立即不重试"| CB
+  REQ["OpenAI chat.completion body"] --> CTB["contentToBlocks<br/>string 或 parts 数组 → ContentBlock[]"]
+  REQ --> MTD["messageToDsh(msg, route)"]
+  CTB --> MTD
+  REQ --> TTS["toolsToSchemas<br/>tools[].function → ToolSchema"]
+  MTD --> SYS["system / developer 消息<br/>抽到 system 槽并按换行拼接"]
+  MTD --> USR["user 消息 → RequestMessage"]
+  MTD --> AST["assistant 消息<br/>tool_calls → tool-call 块<br/>arguments 保持原始 JSON 字符串"]
+  MTD --> TOOL["tool 消息<br/>tool_call_id → toolCallId / isError"]
+  SYS --> TOL["toLlmRequest"]
+  USR --> TOL
+  AST --> TOL
+  TOOL --> TOL
+  TTS --> TOL
+  TOL --> OUT["GenerateOptions 子集<br/>provider / model / messages / system<br/>reasoningEffort / tools / temperature / maxTokens / stop"]
 ```
 
-桥的生命周期由 `native-run.js` 的 `runNativeJob` 严格管理：
+关键语义与陷阱：
 
-1. 环境与锁校验通过、增量决议与水合完成后，调用 `startLlmBridge`（依赖注入为 `deps.bridge`），失败即以 `engine-model` 结束本轮。
-2. 以 `deps.engineFor({ requestId, bridge })` 生成引擎子进程描述；`index.js` 的 `nativeEnginePlan` 把 `bridge.url`、`bridge.placeholderKey` 与显式传入的 `model` 写入 `CODEWIKI_BASE_URL`、`CODEWIKI_API_KEY`、`CODEWIKI_MAIN_MODEL`、`CODEWIKI_CLUSTER_MODEL`，并设 `CODEWIKI_NO_KEYRING=1` 禁止引擎自己翻凭证库。
-3. 引擎每帧 `onProgress` 都调用 `bridge?.setStage?.(p.stage)`，把当前契约阶段同步给桥用于选取思考档位。
-4. `finally` 中先 `bridge.stats()` 再 `await bridge.close()`：必须在引擎退出后关桥，否则仍在读流的引擎会拿到 502；取不到统计或关不掉视为异常，不吞掉「空产出」的成因。
+- `PLACEHOLDER_KEY_PATTERN = /^dsh-bridge-[a-z0-9-]+$/` 是占位 key 的格式基准；每次 `startLlmBridge` 以 `randomBytes(32).toString('hex')` 生成并不复用、不落盘、不进日志。
+- `system`、`developer` 角色统一抽到 `system` 槽（DSH 的 one-shot 语义）；除 system 外没有任何消息时 `toLlmRequest` 抛 `messages 必须是非空数组` / `除 system 外没有任何消息`。
+- `assistant.tool_calls` 的 `arguments` 保持**原始 JSON 字符串**：DSH 的 `ToolCallBlock.arguments` 就是 raw JSON string，提前 `JSON.parse` 会破坏增量拼接；`assistant` 带 tool_calls 且 `content` 为 `null` 时消息本身仍必须保留，否则工具调用链断。
+- `assistant` 消息必须带 `source: {kind: 'model', provider, model}`：宿主 `LlmRuntime.forAdapter()` 会无条件读 `message.source.replayState`，缺 `source` 会抛 `Cannot read properties of undefined (reading 'replayState')` 使整轮判 error；桥无 replay 能力，因此只填 provider/model，**不伪造** `replayState`。
+- `tool` 消息必须保留 `tool_call_id` 映射为 `toolCallId`，否则工具循环断链；`is_error === true` 映射为 `isError: true`。
+- `tools[].function` 才转成 `ToolSchema`（缺 `name` 的项被跳过，空数组返回 `undefined`）；缺这一步 agentic 工具循环会退化成空谈。
+- `image_url` 等非文本 part 显式跳过（引擎只发文本），不造块。
 
-## 2. 纯转换层 `openai-bridge.js`
-
-`openai-bridge.js` 导出 `PLACEHOLDER_KEY_PATTERN` 与一组纯函数，不执行任何网络调用，也不接触凭证。
-
-### 2.1 请求方向：OpenAI 请求体 → `GenerateOptions`
-
-`toLlmRequest({ provider, model, reasoningEffort, body })` 返回不含 `signal` / `sessionId` / `apiKey` 的 `GenerateOptions` 子集；`signal` 由桥层附加。
-
-| 转换点 | 规则与原因 |
-| --- | --- |
-| `system` / `developer` 消息 | 抽到顶层 `system` 槽并以 `\n` 拼接，符合 DSH 的 one-shot 语义；除 system 外无消息时抛错 |
-| `user` 消息 | `contentToBlocks` 摊平 `string` 或 `parts` 数组；`image_url` 等非文本部分显式跳过（引擎只发文本） |
-| `assistant` 消息 | `tool_calls` → `content` 中的 `tool-call` 块，`arguments` 保持原始 JSON **字符串**（DSH 的 `ToolCallBlock.arguments` 即 raw JSON string，提前 parse 会破坏增量拼接）；即使 `content` 为 `null` 也必须保留消息，否则工具调用链断 |
-| `assistant.source` | 必须填 `{ kind: 'model', provider, model }`：宿主 `LlmRuntime.forAdapter()` 无条件读 `message.source.replayState`，缺 `source` 会抛 `Cannot read properties of undefined (reading 'replayState')` 使整轮判错；桥无 replay 能力，**不伪造** `replayState` |
-| `tool` 消息 | → `ToolResultMessage`，`tool_call_id` → `toolCallId`，`is_error === true` → `isError`，`callId` 必须对上否则工具循环断链 |
-| `tools[].function` | → `ToolSchema`（`name` / `description` / `parameters`），缺这一步 agentic 工具循环退化成空谈 |
-| 其它参数 | `temperature` → `temperature`、`max_tokens` → `maxTokens`、`stop` 数组逐项转字符串、`reasoningEffort` 原样透传 |
-
-`PLACEHOLDER_KEY_PATTERN = /^dsh-bridge-[a-z0-9-]+$/` 是占位键的格式约束；桥层除格式校验外还做与本次生成 key 的严格相等比较。
-
-### 2.2 响应方向：DSH `StreamChunk` → OpenAI 响应
-
-`foldChunks(chunks)` 把整条流折叠为 `{ text, finish, usage, toolCalls }`，非流式与流式共用同一套语义：
-
-- `text-delta` 拼接正文；`tool-call-delta` 按 `index` 聚合并拼接 `argumentsDelta`，**只保留带 `name` 的调用**（无 `name` 的调用引擎无法执行），`id` 缺失时生成 `call_xxx` 兜底。
-- `reasoning-delta` / `block-start` / `block-end` 不进正文，避免思考内容污染文章。
-- `usage` 字段映射：DSH 的 `inputTokens` 是**不含缓存**的净输入，而 OpenAI 的 `prompt_tokens` 含缓存，故 `prompt_tokens = inputTokens + cacheReadTokens + cacheWriteTokens`，`prompt_tokens_details.cached_tokens = cacheReadTokens`。
-- `chunksToCompletion({ id, model, chunks })` 输出非流式 `chat.completion`；纯工具调用时 `content: null` 而非空串。
-- `finishReasonToOpenAI(reason)` 仅接受 `tool-calls` / `max-tokens` / `stop` / 空值，映射为 `tool_calls` / `length` / `stop`；`error` / `aborted` 等非终止型 reason 必须先经 `finishFailureToHttp` 转为错误响应，绝不允许把非标准 `finish_reason` 发给 OpenAI 客户端（pydantic-ai 校验会失败）。
-
-### 2.3 错误语义映射 `finishFailureToHttp`
-
-DSH 适配器把上游零正文（`EMPTY_RESPONSE`）、限流（`RATE_LIMIT`）、5xx（`SERVER`）、超时/断流（`TIMEOUT` / `TRANSPORT`）统一以 `finish { reason: { kind: 'error', failure } }` 终止流，而不是抛异常。若桥把它折成 HTTP 200 + 空 `content`，客户端不会重试，Python 还会把它记成「模型空产出」累计触发整轮熔断。
-
-`finishFailureToHttp(reason)` 对 `kind === 'error' | 'aborted'` 返回 `{ status, message, code, retryable, retryAfterMs?, type }`：
-
-- 状态码优先取 `failure.status`（400–599 整数），否则按 `code` 推断：`RATE_LIMIT` / `ACCOUNT_QUOTA` / `QUOTA` → 429；`AUTH` / `INVALID_CREDENTIAL` / `MISSING_CREDENTIAL` / `ACCOUNT_TOKEN_INVALID` → 401；`INVALID_REQUEST` / `UNSUPPORTED_OPTION` / `UNSUPPORTED_REASONING_EFFORT` / `CONTEXT_WINDOW_EXCEEDED` / `INVALID_MODEL_MAX_TOKENS` → 400；`TIMEOUT` → 504；其余 → 502。
-- `retryable`：`reason.kind === 'aborted'` 恒为不可重试；其余在 `EMPTY_RESPONSE` / `RATE_LIMIT` / `SERVER` / `TIMEOUT` / `TRANSPORT` / `STREAM_CLOSED` / `MALFORMED_RESPONSE` 或状态码 408 / 409 / 429 / ≥500 时为可重试。
-- `retryAfterMs` 取 `failure.providerRetryAfterMs`（正数才带出）。
-- `type`：429 → `rate_limit_error`，<500 → `invalid_request_error`，≥500 → `upstream_error`。
-
-### 2.4 流式逐帧转换 `streamChunkToSse`
-
-`streamChunkToSse(c, { id, model, created })` 把单个 chunk 映射为 SSE 帧数组（`sseFrame` 生成 `data: ...\n\n`）：
-
-- `text-delta` → `delta.content`，首帧带 `role: 'assistant'`；`finish_reason: null`。
-- `tool-call-delta` → `delta.tool_calls[0]`（含 `index`、`id`、`function.name`、`function.arguments`），`finish_reason: null`。
-- `usage` → `choices: []` 且带 `usage` 的帧。
-- `finish` → 带 `finish_reason` 的空 `delta` 帧。
-- 其余类型返回 `[]`。
-
-**逐帧转发绝不补 `finish_reason`，也不补 `[DONE]`**：`[DONE]` 由桥在整条流正常结束后单独写出。若在中间分片后提前补结束帧，OpenAI 客户端会认为「这一轮到此为止」，工具调用还没发完就被截断。
-
-## 3. HTTP 桥 `llm-bridge.js`
-
-### 3.1 启动契约与协议面
-
-`startLlmBridge(opts)` 校验 `llm.stream` 为函数、`provider` 与 `model` 非空，返回 Promise，解析为：
-
-```js
-{ url: 'http://127.0.0.1:<随机端口>/v1', placeholderKey, port, stats(), setStage(stage), close() }
-```
-
-`server.listen(0, '127.0.0.1')` 分配随机端口；`placeholderKey = 'dsh-bridge-' + randomBytes(32).toString('hex')` 每次启动随机生成。
-
-| 路由 | 准入 | 行为 |
-| --- | --- | --- |
-| `GET /healthz` | 无需 key | 200 `{ ok: true, provider, model }`，不含任何模型凭证信息 |
-| `GET /v1/models` | 占位 key | 200 `{ object: 'list', data: [{ id: model, object: 'model', owned_by: provider }] }`，供引擎/探针连通性检查 |
-| `POST /v1/chat/completions` | 占位 key | 主通道，支持 `stream` 缺省/false 的非流式与 `stream: true` 的 SSE；请求体上限 `MAX_BODY_BYTES = 32MB`（超限 413） |
-| 其它 `/v1*` 或其它路径 | `/v1*` 先校验 key | 404 `unsupported route` |
-
-`bearerOf(req)` 从 `Authorization: Bearer <token>` 中提取 token **仅用于校验占位 key**，取完即弃，绝不写入日志、不放入请求对象、不传给 `llm`；401 错误体固定为 `invalid bridge key`，不回显收到的 key，避免把用户误配的真实 key 写进日志。所有 `/v1` 请求在路由分发前统一过这道闸门。
-
-### 3.2 核心内部组件
-
-| 组件 | 职责 |
-| --- | --- |
-| `setStage(stage)` | 记录当前引擎阶段 `currentStage`，供 `effortOf(stage)` 从 `effortByStage[stage]` 选思考档位，缺省回落 `reasoningEffort`；由 `native-run.js` 在 `onProgress` 中同步调用 |
-| `onClientGone()` | 监听 `res.on('close')`，响应未写完时触发请求级 `reqAc.abort()`；取消信号覆盖整个请求周期（含重试退避），以 499 `client disconnected` 收尾 |
-| `onReqAbort()` | 把 `reqAc.signal` 的取消转发给单次尝试的 `AbortController`，其 `signal` 直接传入 `llm.stream({ ...reqOptions, signal })`；同时由 `timeoutMs`（默认 10 分钟）定时器触发 `ac.abort()` 并标记 `timedOut` → 504 `TIMEOUT` |
-| `sleep(ms, signal)` | 可被 `reqAc.signal` 立即打断的退避等待，避免取消/客户端断连时悬挂在退避里 |
-| `retryDelayMs(err, attempt, baseMs)` | 优先用上游 `retryAfterMs`（上限 60s），否则指数退避 `baseMs * 2^attempt`（上限 15s）+ 抖动 |
-| `summarizeToolCalls(chunks)` | 仅用于日志：按 `index` 聚合工具调用摘要（工具名与 `command` / `path` / `file_path` / `name` / `query` / `component_ids` 等参数前 40 字符），不含正文，最多 4 条、240 字符 |
-| `noteOutcome(produced)` | 空产出衰减计数（见 3.4），仅在「上游正常结束」出口调用；中途失败不计数也不清零 |
-| `noteUpstreamFailure(err)` | 累加 `upstreamErrors` / `upstreamErrorStreak`，记录 `lastError`，连续达 `upstreamBreakerLimit` 即熔断本轮 |
-| `switchToFallback(reason)` | 粘滞切到备选模型：置 `activeTarget = 'fallback'`，累加 `switchesToFallback`，清零空产出与上游失败游程，写 `model-switch` 日志 |
-
-### 3.3 请求处理与失败决策流程
+### 3.2 响应方向：DSH `StreamChunk` 流 → OpenAI 响应
 
 ```mermaid
-flowchart TD
-  A["收到请求"] --> B{"GET /healthz?"}
-  B -->|是| Z["200 ok"]
-  B -->|否| C{"/v1 路径?"}
-  C -->|是| D{"Bearer 等于 placeholderKey?"}
-  D -->|否| E["401 invalid_api_key<br/>authRejected++"]
-  D -->|是| F{"GET /v1/models?"}
-  C -->|否| G["404"]
-  F -->|是| H["200 模型列表"]
-  F -->|否| I{"POST /v1/chat/completions?"}
-  I -->|否| G
-  I -->|是| J{"stats.tripped?"}
-  J -->|是| K["400 empty_response_breaker<br/>rejectedAfterBreak++"]
-  J -->|否| L["readBody 32MB + JSON.parse<br/>toLlmRequest({provider, model, reasoningEffort: effortOf(currentStage)})"]
-  L --> M["重试循环 attempt = 0..upstreamRetries"]
-  M --> N["llm.stream({...reqOptions, signal: ac.signal})<br/>逐 chunk 分类计数"]
-  N --> O{"出现 failure?"}
-  O -->|否| P["200 成功<br/>upstreamErrorStreak = 0<br/>noteOutcome(produced)"]
-  P --> Q{"空产出达阈值且主模型有备选<br/>且未开流?"}
-  Q -->|是| R["switchToFallback<br/>attempt = -1 重发"]
-  Q -->|否| S["非流式回 JSON / 流式回 [DONE]"]
-  O -->|是| T{"主模型不可用且有备选<br/>未开流且命中 401/403/404/429/重试耗尽?"}
-  T -->|是| R
-  T -->|否| U{"isRateLimitFailure?"}
-  U -->|是| V["记录 lastRateLimit<br/>立即回 429，不重试不等待"]
-  U -->|否| W{"流式已写出正文?"}
-  W -->|是| X["发流内 error 帧 + [DONE]"]
-  W -->|否| Y{"retryable 且 attempt < retryBudget<br/>且未熔断?"}
-  Y -->|是| AA["sleep(retryDelayMs)<br/>attempt++ 重发"]
-  Y -->|否| AB["noteUpstreamFailure<br/>sendHttpError"]
+flowchart LR
+  CH["DSH StreamChunk 流"] --> FC["foldChunks<br/>text-delta / tool-call-delta / usage / finish"]
+  FC --> TC["chunksToCompletion<br/>非流式 chat.completion"]
+  FC --> SC["streamChunkToSse<br/>逐帧 SSE，不补 finish / [DONE]"]
+  FC --> FR["finishReasonToOpenAI"]
+  FC --> FF["finishFailureToHttp"]
+  CH --> US["usageToOpenAI<br/>prompt_tokens = inputTokens + cacheRead + cacheWrite"]
+  US --> TC
+  US --> SC
+  FF --> ERR["桥层 HTTP 错误 / 流内 error 帧"]
 ```
 
-关于 `429` 的关键设计：`isRateLimitFailure(failure)` 对 `code === 'RATE_LIMIT'` 或 `status === 429` 返回 true，但显式排除 `ACCOUNT_QUOTA` / `QUOTA`（额度耗尽重提只会白撞上游）。命中后桥**不等待也不重试**，立刻把 429 回给引擎并记录 `lastRateLimit`（含 `status`、`code`、`message`、`retryAfterMs`、`channelRejection`、`at`）；引擎侧 `channel_breaker` 判整轮结束，再由 `index.js` 的 `afterRateLimitOutcome` / `decideRateLimitRelay` 自动重新提交任务接力。参见 [扩展宿主接口与作业控制](extension-host-interface-and-job-control.md)。
+| 导出函数 | 作用与关键约束 |
+| --- | --- |
+| `finishReasonToOpenAI(reason)` | `tool-calls → tool_calls`、`max-tokens → length`、`stop/null/undefined → stop`；其他（如 `error`/`aborted`）必须抛出，不允许把非标准 `error` 折成正常结束（会让 OpenAI 客户端的 pydantic-ai 校验失败） |
+| `finishFailureToHttp(reason)` | 把 `finish { reason: {kind:'error' \| 'aborted', failure} }` 转为 `{status, message, code, retryable, retryAfterMs?, type}`。DSH 适配器把 `EMPTY_RESPONSE` / `RATE_LIMIT` / 5xx / 超时 / 断流统一以 `finish` 错误终止流而非抛异常；若桥把它折成 HTTP 200 + 空 content，客户端不会重试，Python 还会把空产出累计 3 次触发整轮熔断。无显式 status 时按 code 推断：`RATE_LIMIT`/`ACCOUNT_QUOTA`/`QUOTA` → 429，鉴权类 → 401，请求/模型参数类 → 400，`TIMEOUT` → 504，其余 → 502；`retryable` 覆盖 `EMPTY_RESPONSE`/`RATE_LIMIT`/`SERVER`/`TIMEOUT`/`TRANSPORT`/`STREAM_CLOSED`/`MALFORMED_RESPONSE` 与 408/409/429/5xx，`aborted` 明确不可重试 |
+| `usageToOpenAI(usage)` | DSH `TokenUsage` 是**互斥**计数（`inputTokens` 不含缓存），OpenAI 的 `prompt_tokens` 含缓存：故 `prompt_tokens = inputTokens + cacheRead + cacheWrite`，`prompt_tokens_details.cached_tokens = cacheRead`，`completion_tokens = outputTokens` |
+| `foldChunks(chunks)` | fold 文本、`tool-call-delta` 按 `index` 拼接 `arguments`、usage、finish；**只保留带 `name` 的调用**（无 name 的调用引擎无法执行）；`reasoning-delta` / `block-start` / `block-end` 不进正文 |
+| `chunksToCompletion({id, model, chunks})` | 非流式响应体：纯工具调用时 `content` 为 `null` 而不是空串；`finish_reason` 取 `finishReasonToOpenAI`，无 finish 且含工具调用时取 `tool_calls`，否则 `stop` |
+| `sseFrame(payload)` | 生成 `data: <JSON>\n\n` 帧 |
+| `streamChunkToSse(c, {id, model, created})` | 单 chunk → SSE 帧数组：`text-delta`、`tool-call-delta`、`usage`（`choices: []`）、`finish`；`reasoning-delta` 等返回空数组。**逐帧转发绝不补 `finish_reason` 或 `[DONE]`**，否则引擎会把中间分片当成一轮结束（工具调用未发完就被截断） |
 
-`isChannelRejectionFailure(failure)` 识别 `access_rejected` / `[U002]` / `4011` 等渠道级访问拒绝（常被映射成 429），在 `lastRateLimit` 中标记 `channelRejection: true`，使上层停止自动接力，避免密集重提连续撞墙。
+非流式与流式共用 `foldChunks` 的折叠语义，区别只在「这条流是否已经结束」。
 
-### 3.4 熔断与备选模型策略
+## 4. `llm-bridge.js`：loopback HTTP 桥
 
-**空产出定义**：一次调用既无正文（`text-delta`）也无工具调用（`tool-call-delta`），只吃 `reasoning` / `usage` / `finish` 也算空产出——它既不能让引擎写文章，也已在计费，正是要熔断的调用。
+### 4.1 `startLlmBridge` 契约
 
-**衰减计数语义**（与 Python 侧 `ChannelBreaker` 一致）：有产出时 `emptyStreak = max(0, emptyStreak - 1)`，无产出时 `emptyStreak++` 并更新 `emptyStreakMax`。不用「有产出即清零」是因为多个环节共享通道时，健康叶子流量会不断把故障计数冲回 0，熔断永不触发；衰减语义下空产出与正常产出 1:1 交替时计数持平，故障占比过半才持续上涨，通道真恢复时照样归零。
+```javascript
+startLlmBridge({
+  llm,                       // 必填：宿主 llm 服务，只使用 llm.stream
+  provider,                  // 必填：宿主 provider id（如 volces-ark）
+  model,                     // 必填：模型 id（如 glm-5.3-flash）
+  reasoningEffort,           // 兜底思考档位
+  fallbackProvider = '',     // 与 fallbackModel 同时非空才启用备选
+  fallbackModel = '',
+  fallbackReasoningEffort = '',
+  effortByStage = {},        // {[stage]: effort}，stage 来自 setStage
+  timeoutMs = 600000,        // 单次模型调用超时（native-run 传 min(timeoutMs, 10min)）
+  emptyStreakLimit = 3,      // 连续空产出熔断阈值，0 = 关闭
+  upstreamRetries = 4,       // 可恢复上游错误在桥内的最大重试次数
+  upstreamBreakerLimit = 12, // 连续上游失败熔断阈值
+  onLog                      // 结构化日志回调，不含 Authorization
+})
+```
 
-| 参数 | 默认值 | 语义 |
-| --- | --- | --- |
-| `emptyStreakLimit` | `3` | 连续空产出熔断阈值（0 = 关闭）。真机实测正常任务最大游程 1、故障任务 27，中间无过渡带，阈值 3 在第 4 次请求时停手；主模型有备选时先切换备选再试 |
-| `upstreamRetries` | `4` | 单次引擎请求内的桥内退避重试预算（最多 `1 + retryBudget` 次尝试），覆盖短暂 5xx / `EMPTY_RESPONSE`；429 例外不重试 |
-| `upstreamBreakerLimit` | `12` | 持续上游失败熔断阈值，避免每个叶子各自烧完重试预算（单次最多 5 次尝试，12 次即至少 60 次上游请求仍全败） |
-| `timeoutMs` | `10 * 60 * 1000` | 单次模型调用超时（`native-run.js` 传入 `Math.min(timeoutMs, 10 * 60 * 1000)`） |
+返回 `{url: 'http://127.0.0.1:<port>/v1', placeholderKey, port, stats(), setStage, close()}`。`server.listen(0, '127.0.0.1')` 由系统分配随机端口；`server.once('error', reject)` 把端口冲突等启动错误交给调用方转成 `engine-model`。
 
-**熔断响应为何选 400**：openai SDK 只对 408/409/429/≥500 自动重试，且 ≥500 会被 pydantic-ai 归成 `ModelUnavailableError` 命中 `FallbackModel` 的 `fallback_on`；400 是唯一「既不自动重试、也不进 fallback 分类」的拒绝码。桥在 `stats.tripped` 时直接回 `400` + `error.code = 'empty_response_breaker'`，引擎侧 `channel_breaker` 据此判整轮停止，已写文章照常落盘；被挡下的请求计入 `rejectedAfterBreak`，不进 `emptyResponses`，也不转发上游计费。
+**统计字段 `stats()`**：`requests`、`streamRequests`、`authRejected`、`failures`、`emptyResponses`、`emptyStreak`、`emptyStreakMax`、`rejectedAfterBreak`、`tripped`、`lastError`、`upstreamErrors`、`upstreamRetries`、`upstreamErrorStreak`、`rateLimitFailures`、`lastRateLimit`、`switchesToFallback`、`fallbackRequests`、`usedFallback`。引擎退出后 `native-run.js` 把 `rateLimitFailures`、`lastRateLimit.message/retryAfterMs/channelRejection` 写进 `EngineResult` 的 `rateLimited` 等字段，供上层 429 接力判定。
 
-**备选模型**：`fallbackProvider` 与 `fallbackModel` 同时非空才启用。触发条件包括主模型限流（429）、渠道拒绝、401/403/404 与重试耗尽的上游故障，以及空产出达到阈值。切换是**本轮内粘滞**的（`activeTarget = 'fallback'`），不回跳主模型，避免两个模型在故障期来回抖动；流已写出正文/工具分片后不能切换重发，否则会拼接两份正文。并发场景下，若其它请求已切换备选，本请求即使拿到的是主模型 429 也会改打备选而非透传给引擎判整轮限流停。
-
-### 3.5 流式缓冲与响应写出
-
-流式请求在首个正文/工具分片到达前把 chunk 暂存在 `buffered` 中：若失败只带 `reasoning` / `usage` / `finish`，此时尚未写 200 头，可直接回 HTTP 状态码让 OpenAI SDK 按状态重试。首个产出型分片到达时 `flushBufferedSse` 才写 200 头（`text/event-stream`、`cache-control: no-store`、`connection: keep-alive`、`x-accel-buffering: no`）并逐帧转发；正常结束时写 `data: [DONE]\n\n`。流已写出正文后若失败，不能再改 HTTP 状态码，改发 OpenAI 标准流内 error 对象（`code` 用十进制状态码，便于 pydantic-ai `stream_error` 还原状态）后接 `[DONE]`。
-
-上游流被 `signal` 中止后可能不抛错而直接结束迭代：桥在 `!failure && ac.signal.aborted` 时显式补 `TIMEOUT`（504）或走 `finishClientGone`，绝不把异常退出折成 200 成功出口。
-
-### 3.6 可观测性与日志安全
-
-`stats()` 返回快照：
-
-`requests`、`streamRequests`、`authRejected`、`failures`、`emptyResponses`、`emptyStreak`、`emptyStreakMax`、`rejectedAfterBreak`、`tripped`、`lastError`、`upstreamErrors`、`upstreamRetries`、`upstreamErrorStreak`、`rateLimitFailures`、`lastRateLimit`、`switchesToFallback`、`fallbackRequests`、`usedFallback`。
-
-`onLog` 结构化日志分两类：
-
-- 请求完成日志（`finish(status)`）：`at`、`method`、`path`、`status`、`ms`，可选 `tools`（工具调用摘要）、`ttftMs` / `decodeMs`（`firstProduceAt` 区分首 token 等待与生成耗时）、`chunks`（chunk 类型计数）与 `chunkTotal`、`usage`。
-- 事件日志：`upstream-error`、`upstream-retry`、`model-switch`、`empty-breaker`。
-
-**日志只记 method/path/状态/耗时/请求 id 与 chunk 类型计数**，`Authorization`、正文与工具参数原文一律不落日志（正文可能含源码与文章内容）。`native-run.js` 在 `settle` 中把 `bridgeStats` 的 `rateLimitFailures` / `lastRateLimit` / `rateLimitChannelRejection` 透出为 `rateLimited` 等字段，供作业层判 429 接力；`emptyResponses` 是「上游 200 却什么也没产出」的唯一可量化源头。
+### 4.2 请求生命周期
 
 ```mermaid
 sequenceDiagram
-  participant NR as native-run.js
-  participant PY as Python 引擎
-  participant BR as llm-bridge.js
-  participant TR as openai-bridge.js
-  participant LLM as 宿主 llm.stream
-  NR->>BR: startLlmBridge({llm, provider, model, fallback*, effortByStage, emptyStreakLimit, onLog})
-  BR-->>NR: {url, placeholderKey, port, stats, setStage, close}
-  NR->>PY: nativeEnginePlan 注入 CODEWIKI_BASE_URL / CODEWIKI_API_KEY / CODEWIKI_MAIN_MODEL
-  PY->>BR: POST /v1/chat/completions (Bearer placeholderKey, stream=true)
-  BR->>BR: bearerOf 校验 / stats.tripped 检查 / readBody
-  BR->>TR: toLlmRequest({provider, model, reasoningEffort: effortOf(currentStage), body})
-  TR-->>BR: GenerateOptions（无 apiKey）
-  loop 重试循环 attempt = 0..retryBudget
-    BR->>LLM: llm.stream({...reqOptions, signal: ac.signal})
-    alt 产出型 chunk
-      LLM-->>BR: text-delta / tool-call-delta / usage / finish
-      BR->>TR: streamChunkToSse(chunk, {id, model, created})
-      TR-->>BR: SSE 帧数组
-      BR-->>PY: 200 SSE 帧（首分片前先缓冲）
-    else finish.reason.kind = error/aborted
-      LLM-->>BR: finish {reason: {kind, failure}}
-      BR->>TR: finishFailureToHttp(reason)
-      TR-->>BR: {status, code, retryable, retryAfterMs}
+  autonumber
+  participant EP as FSoft 引擎 (OpenAI 客户端)
+  participant B as llm-bridge.js
+  participant P as openai-bridge.js
+  participant L as 宿主 llm.stream
+
+  EP->>B: POST /v1/chat/completions, Bearer dsh-bridge-...
+  B->>B: bearerOf + PLACEHOLDER_KEY_PATTERN + 精确匹配 placeholderKey
+  alt key 无效
+    B-->>EP: 401 invalid_api_key（不回显收到的 key）
+  else stats.tripped 已熔断
+    B-->>EP: 400 empty_response_breaker（不读 body、不打上游、不记请求）
+  else 准入通过
+    B->>B: readBody（上限 32 MiB）+ JSON.parse
+    B->>P: toLlmRequest({provider, model, reasoningEffort: effortOf(stage), body})
+    P-->>B: GenerateOptions
+    loop 桥内退避重试 / 备选切换
+      B->>L: llm.stream({...reqOptions, signal: ac.signal})
+      L-->>B: StreamChunk（text-delta / tool-call-delta / usage / finish / reasoning-delta）
+      B->>B: 统计 chunkKinds / chunkTotal / usageSeen / ttftMs / decodeMs / produced
+      alt 流已产出分片
+        B->>P: streamChunkToSse(chunk)
+        P-->>B: SSE 帧
+        B-->>EP: 实时写 200 SSE 帧
+      else 仅 reasoning / usage / finish，尚未写 200 头
+        B->>B: 暂存 buffered（失败时可直接回 HTTP 状态码）
+      end
+    end
+    alt 成功
+      B->>P: chunksToCompletion（非流式）或 flushBufferedSse + [DONE]（流式）
+      P-->>B: 响应体 / SSE
+      B-->>EP: 200 JSON / SSE
+    else 失败
+      B-->>EP: HTTP 错误体，或流已写出正文后的流内 error 帧 + [DONE]
     end
   end
-  BR-->>PY: data: [DONE] 或错误响应 / 流内 error 帧
-  NR->>BR: onProgress 中 setStage(p.stage)
-  NR->>BR: finally 中 stats() 后 close()
 ```
 
-## 4. 配置与集成
+- `readBody` 上限 `MAX_BODY_BYTES = 32 * 1024 * 1024`，超限返回 `413` 并 `req.destroy()`；非法 JSON 返回 `400`。
+- `toLlmRequest` 抛错（缺 provider/model、messages 非法等）返回 `400 invalid_request_error`。
+- 流式路径在首个**产出型** chunk（`text-delta` 或 `tool-call-delta`）到达前先攒 `buffered`：若失败只带 reasoning/usage/finish 且尚未写 `200` 头，就能直接回 HTTP 状态码，让 OpenAI SDK 按状态重试；一旦 `streamLive`，失败不能再改 HTTP 状态码或重发（会重复拼接正文/参数），改发 OpenAI 标准流内 error 对象，其 `error.code` 用十进制状态码让 pydantic-ai 的 `stream_error` 还原状态。
+- 每次请求独立记录 `chunkKinds`（只记类型名与条数，正文不落日志，可能含源码与文章内容）、`chunkTotal`、`usageSeen`、`ttftMs`（首 token 等待）、`decodeMs`（从首个产出版分片到收尾的生成时间）、`tools`（`summarizeToolCalls` 只含工具名与参数前 40 字符，最多 4 项、总长 240 字符）。`finish(status)` 统一输出结构化日志，日志回调异常被吞掉不影响请求。
 
-桥的行为由插件配置驱动（定义于 `index.js` 的 `Config` / `liveConfig`，部署说明见 [cordis.patch.yml](build-deployment-configuration.md)）：
+### 4.3 取消、超时与客户端断连
 
-| 配置项 | 默认值 | 与桥的关系 |
+请求级 `AbortController`（`reqAc`）贯穿整个请求周期（含重试退避）；每次上游尝试再建一个子 `ac`，由 `onReqAbort = () => ac.abort()` 把 `reqAc` 的 abort 转发给 `llm.stream({signal: ac.signal})`。
+
+- `onClientGone`：响应未写完时 `res.on('close')` 触发 `reqAc.abort()`；`finishClientGone()` 记 `failures++`、`lastError = 'client disconnected'`、`finish(499)`，并在未写头时回 `499`。
+- 超时：`setTimeout(() => { timedOut = true; ac.abort() }, timeoutMs)` 把超时转成 `{status: 504, code: 'TIMEOUT', retryable: true}`；`sleep(delay, reqAc.signal)` 在退避期间监听 abort，取消时立即结束等待。
+- 上游流被 `signal` 中止后可能不抛错而直接结束迭代：出口显式检查 `!failure && ac.signal.aborted`，绝不把超时/取消落进 `200` 成功分支。
+- 请求结束时清理 `timer`、移除 `onReqAbort` 与 `res.off('close', onClientGone)`，避免监听器泄漏。
+
+### 4.4 重试、备选切换与熔断决策
+
+```mermaid
+flowchart TD
+  A["收到上游 chunk 或失败"] --> B{"得到 failure?"}
+  B -->|否| OK["成功出口<br/>upstreamErrorStreak = 0<br/>noteOutcome(produced)"]
+  OK --> OK1{"空产出达阈值且主模型 + 有备选?"}
+  OK1 -->|是| SW["switchToFallback<br/>attempt = -1 重发当前请求"]
+  OK1 -->|否| RET["200 JSON / SSE 返回引擎"]
+  B -->|是| C{"主模型 + 有备选<br/>且未开流<br/>且 modelUnavailable?"}
+  C -->|"429 / 401 / 403 / 404 / 重试耗尽"| SW
+  C -->|否| D{"isRateLimitFailure?"}
+  D -->|是| RL["rateLimitFailures++ / lastRateLimit<br/>noteUpstreamFailure<br/>立即回 429，不等待不重试"]
+  D -->|否| E{"wantsStream 且 streamLive?"}
+  E -->|是| SE["noteUpstreamFailure<br/>流内 error 帧，不重试"]
+  E -->|否| F{"retryable 且 attempt &lt; retryBudget<br/>且未熔断?"}
+  F -->|是| RT["upstreamRetries++<br/>指数退避 retryDelayMs<br/>await sleep(delay, reqAc.signal)"]
+  RT --> A
+  F -->|否| EF["noteUpstreamFailure<br/>sendHttpError"]
+```
+
+**连续空产出熔断**（`emptyStreakLimit`，默认 3）：
+
+- 「产出」定义为出现 `text-delta` 或 `tool-call-delta`；只有 `reasoning-delta` / `usage` / `finish` 的调用算空——既不能让引擎写文章，也已在计费。
+- 计数采用**衰减**而非「有产出即清零」：有产出时 `emptyStreak = max(0, emptyStreak - 1)`，空产出时 `+1`；空产出与正常产出 1:1 交替时计数持平，故障占比过半才持续上涨，通道真恢复时照样归零。该语义与 Python 侧 `ChannelBreaker.note()` 完全一致。
+- 依据真机数据：正常任务最大游程 1，故障任务（`job-mw80h05t-2`）连续 27 次，中间无过渡带，阈值 3 既不误伤又能在第 4 次请求时停手。
+- 达到阈值时：若当前为主模型且配置了备选，先 `switchToFallback()` 再试一次；否则 `stats.tripped = true`，后续请求在**读 body 与建立会话记录之前**直接回 `400` + `error.code = 'empty_response_breaker'`，`rejectedAfterBreak++`，不进 `emptyResponses`（未打上游）。选 `400` 是因为 openai SDK 只对 408/409/429/>=500 自动重试，且 >=500 会被 pydantic-ai 归成 `ModelUnavailableError` 命中 `FallbackModel` 实现同源二次烧额度；`400` 是唯一既不重试也不进 fallback 分类的拒绝码。
+- 仅在「上游正常结束」的出口调用 `noteOutcome(produced)`；中途失败已由 `failures`/`noteUpstreamFailure` 记账，不清零熔断游程。
+
+**持续上游失败熔断**（`upstreamBreakerLimit`，默认 12）：`noteUpstreamFailure` 累加 `upstreamErrors` 与 `upstreamErrorStreak`，成功后清零；连续失败达 12 次即置 `stats.tripped`，日志记 `empty-breaker`，避免每个叶子各自烧完重试预算（单次桥内重试最多 5 次，12 次即至少 60 次上游请求仍全败）。
+
+**429 与渠道拒绝例外**：
+
+| 判定函数 | 语义 |
+| --- | --- |
+| `isRateLimitFailure(failure)` | `code === 'RATE_LIMIT'` 或 `status === 429`；但 `ACCOUNT_QUOTA` / `QUOTA` 虽同样映射为 429，不算限流（重提只会白撞额度） |
+| `isChannelRejectionFailure(failure)` | 对 `code + message` 做不区分大小写正则匹配，命中 `access_rejected`、`[U002]` 或 `4011` 之一即为渠道级访问拒绝（如池化账号 `access_rejected [U002]`）；它映射为 429，但立即重提照样被拒，上层据此停止自动接力 |
+
+429 在桥内**不等待、不重试**：立即回 429 给引擎，由引擎侧 `channel_breaker.py` 判整轮结束、上层 `index.js` 自动重新提交任务接力（真机 `wb-cn-cooldown` 可达一小时，桥内退避只会把整轮拖死）。`retryAfterMs` 优先取上游 `providerRetryAfterMs`（上限 60000ms），否则指数退避 `min(baseMs * 2^attempt, 15000) + 随机抖动`。
+
+**备选模型切换**：`fallbackProvider` 与 `fallbackModel` 同时非空时启用；主模型遇 429、401/403/404、重试耗尽或空产出压力达阈值即切到备选，本轮内**粘滞使用**（`activeTarget = 'fallback'`），不再回跳，避免两个模型在故障期来回抖动；切换时重置 `emptyStreak` 与 `upstreamErrorStreak`，记 `kind: 'model-switch'` 日志。流式已写出正文后不能切换重发（会拼接两份正文）。
+
+### 4.5 日志事件类型
+
+`onLog` 输出结构化事件（全部不含 `Authorization` / 正文 / 占位 key）：
+
+| `kind` | 触发时机 | 主要字段 |
 | --- | --- | --- |
-| `batchProvider` / `batchModel` | 空（提交时必填） | `startLlmBridge` 的 `provider` / `model`，决定 `CODEWIKI_MAIN_MODEL` 与 `/v1/models` 返回；留空提交失败而非静默空跑 |
-| `batchReasoningEffort` | 空 | `effortOf(stage)` 的兜底档位 |
-| `effortByStage` | `{}` | 阶段名 → 思考档位映射，`setStage` 同步当前阶段后按阶段选档 |
-| `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` | 空 | 备选模型三元组；前两者同时非空启用粘滞切换 |
-| `emptyStreakLimit` | `3` | 桥与 Python 引擎**必须收同一个值**（由 `runNativeJob` 同时传给 `startLlmBridge` 与引擎 payload），阈值不同会出现「引擎认为通道健康、桥已全部拒绝」的窗口 |
-| `nativeEngineTimeoutMs` | `0`（→ 180 分钟） | 引擎单次超时上限；桥的单次模型调用超时取 `Math.min(timeoutMs, 10 * 60 * 1000)` |
-| `nativeEnginePython` / `nativeEngineEntry` | 空 / `lib/engine/python/entry.py` | 引擎解释器与入口，优先级见 `nativeChannelFor` 与 `resolveNativePython` |
+| 普通访问日志 | `finish(status)` | `at`、`method`、`path`、`status`、`ms`、`tools?`、`ttftMs?`、`decodeMs?`、`chunks?`、`chunkTotal?`、`usage?` |
+| `upstream-error` | `noteUpstreamFailure` | `at`、`detail`（code、HTTP status、消息前 200 字符） |
+| `upstream-retry` | 桥内退避重试前 | `at`、`detail`（code、第几次/预算、延迟毫秒） |
+| `model-switch` | 切换到备选模型 | `at`、`detail`（主/备 provider/model、原因） |
+| `empty-breaker` | 空产出或持续上游失败触发熔断 | `at`、`detail`（压力峰值/连续失败次数） |
 
-插件打包清单见 [package.json](build-deployment-configuration.md)：`"type": "module"`、`engines.node >= 24.9.0`，`files` 包含 `lib` 与 `tools/fsoft-engine/setup-env.sh`，桥所属 `lib/engine/` 随包发布。
+`native-run.js` 给每条日志加 `phase: 'bridge'`；`index.js` 的 `recordNativeLog` 从 `phase === 'bridge'` 且 `usage.output > 0 && ms > 0` 的条目采样 `outputTokens / durationMs / ttftMs`，形成面板的 `tok/s` 徽标与 `codewiki_progress` 吞吐行。
 
-相关模块：引擎调用与进程树终止见 [Engine 调用与原生运行器](engine-invocation-and-native-runner.md)；结果契约与质量门见 [契约校验、质量门与校对](contract-validation-quality-gate-and-proofreading.md)；文档计划落地见 [Wiki 计划应用、覆盖与文档状态](wiki-plan-application-coverage-and-document-state.md)；父级流水线概览见 [文档生成与质量流水线](documentation-generation-and-quality-pipeline.md)。
+## 5. 与引擎侧熔断和 429 接力的协同
+
+桥与引擎侧独立计数、共享同一阈值：`index.js` 的 `Config.emptyStreakLimit`（默认 3）经 `liveConfig` → `runNativeJob({emptyStreakLimit})` 同时传给 `startLlmBridge` 与 `runEngine` 的 `payload.emptyStreakLimit`，Python 侧 `channel_breaker.py::install(empty_streak_limit)` 用它构造进程级 `ChannelBreaker`。两侧阈值必须一致：否则会出现「引擎还认为通道健康、桥已全部拒绝」的窗口，那段每次请求都以 `APIError` 记账，看起来像上游故障。
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as llm-bridge.js
+  participant EP as entry.py / FSoft 引擎
+  participant CB as channel_breaker.py
+  participant NR as native-run.js
+  participant IDX as index.js JobService
+
+  B->>EP: 400 empty_response_breaker 或 429
+  EP->>CB: GuardedModel.request / guarded_call_llm 捕获 ModelHTTPError
+  alt code == BRIDGE_TRIP_CODE
+    CB->>CB: breaker.trip（置熔断位，抛 ChannelBreakerTripped(BaseException)）
+  else 429 且非 ACCOUNT_QUOTA/QUOTA
+    CB->>CB: breaker.trip（整轮判停）
+  else 空产出达阈值
+    CB->>CB: breaker.note(False) → ChannelBreakerTripped
+  end
+  CB-->>EP: ChannelBreakerTripped 穿透各叶子的 except Exception
+  EP-->>NR: JSON-lines result（带失败证据）
+  NR->>B: bridge.stats() / bridge.close()
+  NR-->>IDX: EngineResult（rateLimited / rateLimitRetryAfterMs / rateLimitChannelRejection）
+  alt 429 且非渠道拒绝
+    IDX->>IDX: decideRateLimitRelay → relay 立即重提 / wait 冷却后重提
+  else 渠道拒绝 access_rejected [U002]
+    IDX->>IDX: 停止自动接力并提示更换模型/渠道
+  end
+```
+
+设计要点：
+
+- `ChannelBreakerTripped` 继承 `BaseException` 而非 `Exception`：引擎中把失败吞成「这页无需改动」的位置写的都是 `except Exception`，只有非 `Exception` 能穿透到 `entry.py` 翻成契约终态。
+- `channel_breaker.py` 的 `install()` 把 `create_fallback_models` 与 `call_llm` 的所有 `sys.modules` 绑定换成熔断包装（`GuardedModel` 包在 `UsageModel` 外层以保留逐请求记账），同时通过 `_disable_openai_sdk_retries()` 把 `openai.OpenAI` / `AsyncOpenAI` 默认 `max_retries` 置 0，避免 SDK 对 429 自行退避。
+- 桥侧 `stats.tripped` 与引擎侧 `ChannelBreaker.tripped` 是两道独立闸门：桥先熔断时返回 `400 empty_response_breaker`，引擎据此升级本进程熔断位；引擎先熔断时后续请求在入口即抛，不再向桥发一个 token。
+
+## 6. 配置、构建与运行环境
+
+| 来源 | 键 / 字段 | 对桥的影响 |
+| --- | --- | --- |
+| `index.js` `Config` / `liveConfig` | `batchProvider`、`batchModel`、`batchReasoningEffort` | 决定 `startLlmBridge` 的 `provider`、`model`、`reasoningEffort`；二者留空会在提交任务时显式报错，不静默猜模型 |
+| 同上 | `effortByStage` | 按 `ENGINE_STAGES` 阶段名分别配置思考档位，`setStage()` 据此选档，未配阶段回落 `batchReasoningEffort` |
+| 同上 | `fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort` | 备选模型路由与粘滞切换 |
+| 同上 | `emptyStreakLimit`（默认 3）、`requestLimit` | 空产出熔断阈值；前者桥/引擎共享 |
+| `cordis.patch.yml` | `codewiki` 配置覆盖条目 | 声明上述键（以及 `nativeEngine`、`nativeEngineTimeoutMs` 等），bundle 补丁随包自动合并；`nativeEngineTimeoutMs` 影响桥单次调用超时 `min(timeoutMs, 10min)` |
+| `index.js` `nativeEnginePlan` | `CODEWIKI_BASE_URL`、`CODEWIKI_API_KEY`、`CODEWIKI_MAIN_MODEL`、`CODEWIKI_CLUSTER_MODEL`、`CODEWIKI_NO_KEYRING=1` | 传给引擎子进程的唯一模型通道信息，占位 key 只活在进程环境里，不落盘不进日志；同时关闭 keyring 防止引擎自行翻凭证库 |
+| `package.json` | `engines.node >= 24.9.0`、`"type": "module"`、`dsh.bundle.patch: "./cordis.patch.yml"` | 决定 ESM 加载方式与 bundle 补丁装配 |
+| `tools/fsoft-engine/setup-env.sh` | 独立 venv、`pip check`、import 冒烟 | 保证引擎侧 OpenAI SDK / pydantic-ai 版本闭合，是 `finishFailureToHttp` 与 `channel_breaker.py` 所依赖的异常形态能稳定成立的前提；详见 [Build,_packaging_and_configuration.md](build-packaging-and-configuration.md) |
+
+详见 [workspace_manifest_and_documentation_state.md](workspace-manifest-and-documentation-state.md) 的环境与锁校验，以及 [engine_execution_client.md](engine-execution-client.md) 的进程启动与 JSON-lines 协议。
+
+## 7. 关键不变量与排障
+
+1. **凭证不越界**：任何日志、错误体、返回值、`toLlmRequest()` 结果都不含真实 `api_key` 或 `Authorization`；`Authorization` 仅被 `bearerOf()` 取出用于校验占位 key，取完即弃。
+2. **占位 key 闸门不可绕过**：所有 `/v1` 请求必须精确匹配当次随机 `placeholderKey` 且符合 `PLACEHOLDER_KEY_PATTERN`，否则 `401 invalid_api_key`；错误体不回显收到的 key。
+3. **熔断状态码必须是 400 + `empty_response_breaker`**：换成 503/502 会被 openai SDK 重试并被 pydantic-ai 归入 fallback，导致同源模型二次烧额度。
+4. **流式不补 `finish_reason`、不重发已开流请求**：`streamChunkToSse` 逐帧只映射真实 chunk；`streamLive` 后失败只发流内 error 帧，不切备选、不退避重试。
+5. **先关桥会制造 502**：`native-run.js` 必须在引擎进程退出后才 `bridge.close()`，关闭前先 `bridge.stats()` 取走统计。
+
+| 现象 | 排查方向 |
+| --- | --- |
+| `engine-model`：模型通道无法建立 | 检查 `startLlmBridge` 入参（`llm.stream`、`provider`、`model`）与端口绑定错误 |
+| 大量 `401 invalid_api_key` | 引擎侧 `CODEWIKI_API_KEY` 未取到 `bridge.placeholderKey`，或外部进程扫端口（查 `stats().authRejected`） |
+| `400 empty_response_breaker` | 查 `stats().emptyResponses`、`emptyStreakMax` 与 `usage` 日志：上游 200 却无正文无工具调用；确认 `emptyStreakLimit` 桥/引擎一致，必要时配置 `fallbackModel` |
+| 桥内 `upstream-retry` 密集且最终熔断 | 查 `stats().upstreamErrors`、`upstreamErrorStreak`、`lastError` 与 `upstreamRetries`；`upstreamBreakerLimit` 默认 12 |
+| 429 后本轮直接失败而非等待 | 预期行为：`isRateLimitFailure` 立即回 429，由 `index.js::decideRateLimitRelay` 判定 relay/wait/none；若为 `access_rejected [U002]`，`rateLimitChannelRejection` 为 true，上层会停止自动接力 |
+| `finish_reason` 异常 / pydantic 校验失败 | 检查是否把 `error`/`aborted` 误折成 `finishReasonToOpenAI`；这类 reason 必须先经 `finishFailureToHttp` 转为错误响应 |
+| 工具调用链断或参数截断 | 检查 `messageToDsh` 是否保留 assistant 消息与 `source`、tool `tool_call_id` 是否映射为 `toolCallId`、arguments 是否保持原始 JSON 字符串；以及 `foldChunks` 是否过滤了无 name 的调用 |
+| 面板吞吐为空 | 查桥日志是否含 `phase:'bridge'`、`usage.output > 0`、`ms > 0`；`499` 客户端断连与空产出不计入 tps 采样 |
