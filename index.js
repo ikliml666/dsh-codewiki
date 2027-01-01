@@ -2184,7 +2184,7 @@ export function createJobService(config) {
 
   const list = (opts) => { mergeFromDisk(); return jobs.map((j) => jobSummary(j, opts)) }
   const listActiveCwds = () => { mergeFromDisk(); return jobs.filter((j) => !JOB_TERMINAL.has(j.stage)).map((j) => String(j.cwd ?? '')) }
-  const listRaw = () => { mergeFromDisk(); return jobs.map((j) => ({ cwd: j.cwd, stage: j.stage, createdAt: j.createdAt, finishedAt: j.finishedAt, changeSet: j.changeSet ?? null, configFingerprint: j.configFingerprint ?? '' })) }
+  const listRaw = () => { mergeFromDisk(); return jobs.map((j) => ({ cwd: j.cwd, stage: j.stage, createdAt: j.createdAt, finishedAt: j.finishedAt, blockers: j.blockers ?? [], changeSet: j.changeSet ?? null, configFingerprint: j.configFingerprint ?? '' })) }
   const findSummary = (id) => { mergeFromDisk(); const j = jobs.find((x) => x.id === id); return j ? jobSummary(j) : null }
   const findActive = (cwd) => {
     mergeFromDisk()

@@ -61,5 +61,13 @@ const pCleanNow = evaluateAutoUpdatePause({
 })
 assert.equal(pCleanNow.paused, false)
 
+// 基线已推进或配置已变化时，即使工作区还脏也不强压 dirty 暂停
+assert.equal(evaluateAutoUpdatePause({
+  cwd, jobs: [mk(1, 'partial', dirtyBlockers)], curBaseCommit: 'b2', sourceDirty: true,
+}).paused, false, '基线已变化应优先放行，不被 dirty 分支强压')
+assert.equal(evaluateAutoUpdatePause({
+  cwd, jobs: [mk(1, 'partial', dirtyBlockers)], curBaseCommit: 'b1', configFp: 'new-config', sourceDirty: true,
+}).paused, false, 'configFingerprint 变化应优先放行（上次配置为空时仅当传入非空且不等时才认为变化）')
+
 fs.rmSync(tmpRoot, { recursive: true, force: true })
 console.log('verify-wiki-commit-and-autoguard: OK')
