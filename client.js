@@ -558,12 +558,9 @@ window.__ModuleLoader__.load({
       // 分类卡片：五个分组各成一张卡，横向按可用宽度自动排 1–3 列。
       // 原来是单列长表 + 132px 标签列，宽面板里右侧大半是空白；卡片化之后
       // 同样的字段占更少的纵向高度，分组边界也从「一条细线」变成实物边界。
-      '[data-dscw-cards] { columns: 3; column-gap: 12px; }',
-      '[data-dscw-cards] > [data-dscw-sec] { break-inside: avoid; break-inside: avoid-column; margin: 0 0 12px; }',
-      // 窄面板退成两列 / 一列：多列布局在窄容器里会把卡片压到 300px 以下，
-      // 长 placeholder 与整数输入框都会开始截断。
-      '@media (max-width: 1020px) { [data-dscw-cards] { columns: 2; } }',
-      '@media (max-width: 660px) { [data-dscw-cards] { columns: 1; } }',
+      '[data-dscw-cards] { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: start; gap: 12px; }',
+      '[data-dscw-col] { display: flex; flex-direction: column; gap: 12px; min-width: 0; }',
+      '@media (max-width: 1020px) { [data-dscw-cards] { grid-template-columns: minmax(0, 1fr); } }',
       // 分组：一条标签 + 一行细线把它和下面的字段切开。之前五个分组之间只靠 24px 空白
       // 分隔，滚动时看不出「哪几行属于同一件事」；细线比再加一个描边盒子轻得多。
       '[data-dscw-sec] { display: flex; flex-direction: column; gap: 6px; padding: 11px 13px 13px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, transparent); box-sizing: border-box; }',
@@ -573,12 +570,17 @@ window.__ModuleLoader__.load({
       // 卡片内一列到底：标签一行、控件一行。卡片最窄 340px，再切 132px 标签列会把
       // 输入框压到 200px 以下，长 placeholder 直接被截掉。
       '[data-dscw-grid] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }',
-      '[data-dscw-grid] > label { font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary); margin-top: 7px; }',
+      '[data-dscw-grid] > label { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); margin-top: 8px; }',
       '[data-dscw-grid] > label:first-child { margin-top: 0; }',
+      '[data-dscw-pair] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; margin-top: 6px; }',
+      '[data-dscw-pair] > [data-dscw-field] > label { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
+      '[data-dscw-taus] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-top: 6px; }',
+      '[data-dscw-taus] > [data-dscw-field] > label { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
+      '[data-dscw-divider] { height: 0; margin-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l3); }',
       // 按环节设档位：每个环节一行「名字 + 下拉」，名字定宽让四个下拉左边对齐。
       '[data-dscw-stages] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }',
-      '[data-dscw-stage] { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; }',
-      '[data-dscw-stagelabel] { font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
+      '[data-dscw-stage] { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px; }',
+      '[data-dscw-stagelabel] { font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary); white-space: nowrap; }',
       // 开关类字段：控件只有一行高，再按「标签一行 + 控件一行 + 说明三行」堆，
       // 卡片里就会连续出现一片只有右边有个小圆点的空白带。改成标签与开关同行。
       '[data-dscw-toggle] { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; min-width: 0; }',
@@ -1044,49 +1046,110 @@ window.__ModuleLoader__.load({
 
           // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型
           // 与旧档位、目录里的模型下拉、档位来自 model-efforts 端点。
-          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder, optional = false, flatModelSelect = false, effortsState: st = effortsState }) => {
+          const effortField = ({ pKey, eKey, st, showLabel = true }) => {
             const activeChoices = choicesFrom(draft[pKey], st)
             const activeDefault = st.defaultEffort
-            const activeEffortHint = (status) => effortHintFor(status, st)
+            const current = String(draft[eKey] ?? '')
+            return [
+              ...(showLabel ? [el('label', null, t(eKey))] : []),
+              el('div', { 'data-dscw-field': '' },
+                (() => {
+                  if (activeChoices.status !== 'catalog' && activeChoices.status !== 'generic') {
+                    return el('div', { 'data-dscw-hint': '' }, effortHintFor(activeChoices.status, st))
+                  }
+                  if (activeChoices.status === 'generic') {
+                    return el(React.Fragment, null,
+                      el('select', {
+                        'data-dscw-select': '',
+                        value: current,
+                        onChange: (e) => setPath(eKey, e.target.value),
+                      },
+                        el('option', { value: '' }, t('batchReasoningEffortModel')),
+                        ...(GENERIC_EFFORTS.includes(current) ? [] : current
+                          ? [el('option', { key: '__custom', value: current }, current)]
+                          : []),
+                        GENERIC_EFFORTS.map((e) => el('option', { key: e, value: e }, e)),
+                      ),
+                      showLabel ? el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortGeneric')) : null,
+                    )
+                  }
+                  const efforts = activeChoices.efforts
+                  const known = !current || efforts.some((e) => e.id === current)
+                  const labelOf = (e) => (e.description ? `${e.name}（${e.id}）— ${e.description}` : (e.name && e.name !== e.id ? `${e.name}（${e.id}）` : e.id))
+                  return el(React.Fragment, null,
+                    el('select', {
+                      'data-dscw-select': '',
+                      value: current,
+                      onChange: (e) => setPath(eKey, e.target.value),
+                    },
+                      el('option', { value: '' }, activeDefault
+                        ? `${t('batchReasoningEffortModel')}（${activeDefault}）`
+                        : t('batchReasoningEffortModel')),
+                      ...(known ? [] : [el('option', { key: '__custom', value: current }, current)]),
+                      efforts.map((e) => el('option', { key: e.id, value: e.id }, labelOf(e))),
+                    ),
+                    showLabel ? el('div', { 'data-dscw-hint': '' }, t(`${eKey}Hint`)) : null,
+                  )
+                })(),
+              ),
+            ]
+          }
+
+          // 备选模型下拉（含「不启用」首项，按提供商分组）+ 备选思考程度，组成紧凑两栏。
+          const fallbackPair = () => {
+            const pKey = 'fallbackProvider', mKey = 'fallbackModel', eKey = 'fallbackReasoningEffort'
+            const pairValue = draft[pKey] && draft[mKey] ? JSON.stringify([String(draft[pKey]), String(draft[mKey])]) : ''
+            return [
+              el('div', { 'data-dscw-field': '', key: 'fm' },
+                el('label', null, t(mKey)),
+                el('select', {
+                  'data-dscw-select': '',
+                  value: pairValue,
+                  onChange: (e) => {
+                    const v = e.target.value
+                    if (!v) {
+                      setPath(pKey, '')
+                      setPath(mKey, '')
+                      setPath(eKey, '')
+                      return
+                    }
+                    try {
+                      const [pid, mid] = JSON.parse(v)
+                      setPath(pKey, String(pid || ''))
+                      setPath(mKey, String(mid || ''))
+                      setPath(eKey, '')
+                    } catch { /* 非法选项忽略 */ }
+                  },
+                },
+                  el('option', { value: '' }, t('fallbackProviderOff')),
+                  (pairValue && !(Array.isArray(catalog) ? catalog : []).some((pr) => (pr.models || []).some((m) => JSON.stringify([pr.id, m.id]) === pairValue)))
+                    ? el('option', { value: pairValue }, `${draft[pKey]} / ${draft[mKey]}`)
+                    : null,
+                  (Array.isArray(catalog) ? catalog : [])
+                    .filter((pr) => Array.isArray(pr.models) && pr.models.length)
+                    .map((pr) => el('optgroup', {
+                      key: pr.id,
+                      label: pr.name && pr.name !== pr.id ? `${pr.name}（${pr.id}）` : pr.id,
+                    },
+                      pr.models.map((m) => el('option', { key: `${pr.id}/${m.id}`, value: JSON.stringify([pr.id, m.id]) },
+                        m.name && m.name !== m.id ? `${m.name}（${m.id}）` : m.id)),
+                    )),
+                ),
+                el('div', { 'data-dscw-hint': '' }, t('fallbackModelHint')),
+              ),
+              (() => {
+                const fld = effortField({ pKey, eKey, st: fallbackEffortsState, showLabel: false })[0]
+                return el('div', { 'data-dscw-field': '', key: 'fe' }, el('label', null, t(eKey)), fld.props.children)
+              })(),
+            ]
+          }
+
+          // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型与旧档位。
+          const modelTrio = ({ pKey, mKey, eKey, providerPlaceholder, optional = false, effortsState: st = effortsState }) => {
             const currentProvider = String(draft[pKey] ?? '').trim()
             const entry = Array.isArray(catalog) ? catalog.find((p) => p?.id === currentProvider) : null
             const models = entry?.models
-            const current = String(draft[eKey] ?? '')
-            const pairValue = draft[pKey] && draft[mKey] ? JSON.stringify([String(draft[pKey]), String(draft[mKey])]) : ''
-            const flatModelSelectEl = el('select', {
-              'data-dscw-select': '',
-              value: pairValue,
-              onChange: (e) => {
-                const v = e.target.value
-                if (!v) {
-                  setPath(pKey, '')
-                  setPath(mKey, '')
-                  setPath(eKey, '')
-                  return
-                }
-                try {
-                  const [pid, mid] = JSON.parse(v)
-                  setPath(pKey, String(pid || ''))
-                  setPath(mKey, String(mid || ''))
-                  setPath(eKey, '')
-                } catch { /* 非法选项忽略 */ }
-              },
-            },
-              el('option', { value: '' }, t('fallbackProviderOff')),
-              (pairValue && !(Array.isArray(catalog) ? catalog : []).some((pr) => (pr.models || []).some((m) => JSON.stringify([pr.id, m.id]) === pairValue)))
-                ? el('option', { value: pairValue }, `${draft[pKey]} / ${draft[mKey]}`)
-                : null,
-              (Array.isArray(catalog) ? catalog : [])
-                .filter((pr) => Array.isArray(pr.models) && pr.models.length)
-                .map((pr) => el('optgroup', {
-                  key: pr.id,
-                  label: pr.name && pr.name !== pr.id ? `${pr.name}（${pr.id}）` : pr.id,
-                },
-                  pr.models.map((m) => el('option', { key: `${pr.id}/${m.id}`, value: JSON.stringify([pr.id, m.id]) },
-                    m.name && m.name !== m.id ? `${m.name}（${m.id}）` : m.id)),
-                )),
-            )
-            const rows = [
+            return [
               el('label', null, t(pKey)),
               el('div', { 'data-dscw-field': '' },
                 catalogError
@@ -1101,7 +1164,6 @@ window.__ModuleLoader__.load({
                       onChange: (e) => {
                         const next = e.target.value
                         setPath(pKey, next)
-                        // 换提供商时把模型清空，避免残留上一家的模型 id 被误存
                         if (!next && optional) {
                           setPath(pKey, '')
                           setPath(mKey, '')
@@ -1110,12 +1172,11 @@ window.__ModuleLoader__.load({
                         }
                         const nextEntry = Array.isArray(catalog) ? catalog.find((p) => p?.id === next) : null
                         setPath(mKey, nextEntry?.models?.[0]?.id ?? '')
-                        setPath(eKey, '') // 换模型后旧档位可能不存在
+                        setPath(eKey, '')
                       },
                     },
                     ...(optional ? [el('option', { key: '__off', value: '' }, t('fallbackProviderOff'))] : []),
                     (Array.isArray(catalog) ? catalog : []).map((p) => el('option', { key: p.id, value: p.id }, p.name && p.name !== p.id ? `${p.name}（${p.id}）` : p.id)),
-                    // 已配置但目录里没有的 provider（例如刚删掉的渠道）：保留选项，避免静默丢失配置
                     currentProvider && !(Array.isArray(catalog) ? catalog : []).some((p) => p?.id === currentProvider)
                       ? el('option', { key: '__custom', value: currentProvider }, currentProvider)
                       : null,
@@ -1150,56 +1211,7 @@ window.__ModuleLoader__.load({
                   ? t('catalogEmptyModels')
                   : t(`${mKey}Hint`)),
               ),
-              el('label', null, t(eKey)),
-              el('div', { 'data-dscw-field': '' },
-                (() => {
-                  if (activeChoices.status !== 'catalog' && activeChoices.status !== 'generic') {
-                    return el('div', { 'data-dscw-hint': '' }, activeEffortHint(activeChoices.status))
-                  }
-                  if (activeChoices.status === 'generic') {
-                    // 目录未声明可选档位：不再锁死「默认」，给通用档位手动选；
-                    // 选了模型不支持的值由 llmChat 兜底剥档重试，不会失败
-                    return el('div', { 'data-dscw-field': '' },
-                      el('select', {
-                        'data-dscw-select': '',
-                        value: current,
-                        onChange: (e) => setPath(eKey, e.target.value),
-                      },
-                        el('option', { value: '' }, t('batchReasoningEffortModel')),
-                        ...(GENERIC_EFFORTS.includes(current) ? [] : current
-                          ? [el('option', { key: '__custom', value: current }, current)]
-                          : []),
-                        GENERIC_EFFORTS.map((e) => el('option', { key: e, value: e }, e)),
-                      ),
-                      el('div', { 'data-dscw-hint': '' }, t('batchReasoningEffortGeneric')),
-                    )
-                  }
-                  const efforts = activeChoices.efforts
-                  const known = !current || efforts.some((e) => e.id === current)
-                  const labelOf = (e) => (e.description ? `${e.name}（${e.id}）— ${e.description}` : (e.name && e.name !== e.id ? `${e.name}（${e.id}）` : e.id))
-                  return el('div', { 'data-dscw-field': '' },
-                    el('select', {
-                      'data-dscw-select': '',
-                      value: current,
-                      onChange: (e) => setPath(eKey, e.target.value),
-                    },
-                      el('option', { value: '' }, activeDefault
-                        ? `${t('batchReasoningEffortModel')}（${activeDefault}）`
-                        : t('batchReasoningEffortModel')),
-                      ...(known ? [] : [el('option', { key: '__custom', value: current }, current)]),
-                      efforts.map((e) => el('option', { key: e.id, value: e.id }, labelOf(e))),
-                    ),
-                    el('div', { 'data-dscw-hint': '' }, t(`${eKey}Hint`)),
-                  )
-                })(),
-              ),
-            ]
-            if (!flatModelSelect) return rows
-            return [
-              el('label', null, t(mKey)),
-              el('div', { 'data-dscw-field': '' }, flatModelSelectEl, el('div', { 'data-dscw-hint': '' }, t(`${mKey}Hint`))),
-              rows[4],
-              rows[5],
+              ...effortField({ pKey, eKey, st }),
             ]
           }
 
@@ -1286,6 +1298,137 @@ window.__ModuleLoader__.load({
             el('div', { 'data-dscw-hint': '' }, t('intro')),
             // 运行
             el('div', { 'data-dscw-cards': '' },
+              el('div', { 'data-dscw-col': '' },
+              // 编译模型（唯一通道：模型设置里已注册的 provider/model）
+              el('section', { 'data-dscw-sec': '' },
+                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secCompile'))),
+                el('div', { 'data-dscw-hint': '' }, t('secCompileHint')),
+                el('div', { 'data-dscw-grid': '' },
+                  ...modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', providerPlaceholder: 'workbuddy' }),
+                  el('div', { 'data-dscw-divider': '' }),
+                  el('div', { 'data-dscw-pair': '' }, ...fallbackPair()),
+                  el('div', { 'data-dscw-pair': '' },
+                    el('div', { 'data-dscw-field': '' },
+                      el('label', null, t('requestLimit')),
+                      el(Input, {
+                        type: 'number', min: 1, max: 1000, step: 50,
+                        value: String(draft.requestLimit ?? 100),
+                        onChange: (e) => setPath('requestLimit', e.target.value === '' ? 0 : Number(e.target.value)),
+                      }),
+                      el('div', { 'data-dscw-hint': '' }, t('requestLimitHint')),
+                    ),
+                    el('div', { 'data-dscw-field': '' },
+                      el('label', null, t('emptyStreakLimit')),
+                      el(Input, {
+                        type: 'number', min: 0, max: 20, step: 1,
+                        value: String(draft.emptyStreakLimit ?? 3),
+                        onChange: (e) => setPath('emptyStreakLimit', e.target.value === '' ? 3 : Number(e.target.value)),
+                      }),
+                      el('div', { 'data-dscw-hint': '' }, t('emptyStreakLimitHint')),
+                    ),
+                  ),
+                  // 按环节设档位：每个环节一个下拉，选项来自当前模型的思考档位（与上面的思考程度同一份）。
+                  // 留空 = 用上面的 batchReasoningEffort 兜底；整组都留空时配置里就是空对象。
+                  el('label', null, t('effortByStage')),
+                  el('div', { 'data-dscw-field': '' },
+                    effortChoices.status !== 'catalog' && effortChoices.status !== 'generic'
+                      ? el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
+                      : (() => {
+                              // 目录声明了档位就只列目录档位；未声明（efforts 为空）才退回通用档位，
+                              // 与上面的「思考程度」下拉保持同一套选项，不再无条件追加通用档位。
+                              // 目录档位是 { id, name, description } 对象（见 index.js resolveModelEfforts），
+                              // 通用档位是裸字符串；两种都要能进下拉，所以先统一取 id。
+                              const efforts = effortChoices.status === 'catalog' ? effortChoices.efforts : GENERIC_EFFORTS
+                              const toId = (e) => (typeof e === 'string' ? e : String(e?.id ?? ''))
+                              const knownIds = efforts.map(toId).filter(Boolean)
+                              return el('div', { 'data-dscw-stages': '' },
+                                ...[
+                                  // 一格管多个引擎阶段用数组表示。graph 与 cluster 都归「依赖图 / 模块聚类」：
+                                  // graph 不调 LLM，真正吃档位的是 cluster；只写 graph 会让这一格对聚类
+                                  // 完全无效（引擎上报的 stage 是 cluster，桥按 effortOf(currentStage) 取）。
+                                  [['graph', 'cluster'], 'effortByStageGraph'],
+                                  [['articles'], 'effortByStageArticles'],
+                                  [['proofread'], 'effortByStageProofread'],
+                                  [['validate'], 'effortByStageValidate'],
+                                ].map(([stages, labelKey]) => {
+                                  const stage = stages[0]
+                                  // 组内任一阶段有值就用它显示；两个都没值才显示兜底。
+                                  const current = String(
+                                    stages.map((k) => draft.effortByStage?.[k]).find((v) => v != null && v !== '') ?? '')
+                                  // 用了当前模型档位表里没有的值（模型换了、目录改了、旧配置）：保留成选项，避免静默丢掉配置
+                                  const extra = current && !knownIds.includes(current) ? [current] : []
+                                  const toOption = (e) => {
+                                    const id = toId(e)
+                                    const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
+                                    return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
+                                  }
+                                  return el('div', { key: stage, 'data-dscw-stage': '' },
+                                    el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
+                                    el('select', {
+                                      'data-dscw-select': '',
+                                      value: current,
+                                      onChange: (e) => {
+                                        const next = e.target.value
+                                        setDraft((prev) => {
+                                          if (!prev) return prev
+                                          const out = structuredClone(prev)
+                                          const map = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
+                                          // 一组阶段一起写/一起删，避免同格内两个 key 分叉成不同档位。
+                                          for (const k of stages) {
+                                            if (next) map[k] = next
+                                            else delete map[k]
+                                          }
+                                          out.effortByStage = map
+                                          return out
+                                        })
+                                      },
+                                    },
+                                    el('option', { key: '__fallback', value: '' }, t('effortByStageFallback')),
+                                    ...[...extra, ...efforts].map(toOption),
+                                    ),
+                                  )
+                                }),
+                              )
+                            })(),
+                    el('div', { 'data-dscw-hint': '' }, t('effortByStageHint')),
+                  ),
+                ),
+              ),
+              // 因此这里不写默认值到配置里，避免把上游默认「焊死」在插件侧。
+              el('section', { 'data-dscw-sec': '' },
+                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secIncremental'))),
+                el('div', { 'data-dscw-hint': '' }, t('secIncrementalHint')),
+                el('div', { 'data-dscw-grid': '' },
+                  el('label', null, t('updateRung')),
+                  el('div', { 'data-dscw-field': '' },
+                    el('select', {
+                      'data-dscw-select': '',
+                      value: String(draft.updateRung ?? ''),
+                      onChange: (e) => setPath('updateRung', e.target.value),
+                    },
+                      el('option', { key: '__default', value: '' }, t('updateRungDefault')),
+                      ...['3', '3b', '2', '1', '0'].map((r) => el('option', { key: r, value: r }, `rung ${r}`)),
+                    ),
+                    el('div', { 'data-dscw-hint': '' }, t('updateRungHint')),
+                  ),
+                  el('div', { 'data-dscw-taus': '' },
+                    ...['updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree'].map((k) => (
+                      el('div', { key: k, 'data-dscw-field': '' },
+                        el('label', null, t(k)),
+                        el(Input, {
+                          type: 'number', min: 0, max: 1, step: 0.05,
+                          value: String(draft[k] ?? ''),
+                          onChange: (e) => setPath(k, e.target.value),
+                          placeholder: t('updateTauDefault'),
+                        }),
+                        el('div', { 'data-dscw-hint': '' }, t(`${k}Hint`)),
+                      )
+                    )),
+                  ),
+                ),
+              ),
+              ),
+              el('div', { 'data-dscw-col': '' },
               el('section', { 'data-dscw-sec': '' },
                 el('div', { 'data-dscw-head': '' }, el('h4', null, t('secRun'))),
                 el('div', { 'data-dscw-grid': '' },
@@ -1356,6 +1499,7 @@ window.__ModuleLoader__.load({
               ),
               // 并发与语言：决定同时推进几个仓库、写什么语言的文章。
               // 和上面的行为开关分开放——它们是「怎么跑」，开关是「要不要跑」。
+              // 和上面的行为开关分开放——它们是「怎么跑」，开关是「要不要跑」。
               el('section', { 'data-dscw-sec': '' },
                 el('div', { 'data-dscw-head': '' }, el('h4', null, t('secScale'))),
                 el('div', { 'data-dscw-grid': '' },
@@ -1395,6 +1539,40 @@ window.__ModuleLoader__.load({
                       placeholder: 'C:\\…\\cw.exe',
                     }),
                     el('div', { 'data-dscw-hint': '' }, t('binaryPathHint')),
+                  ),
+                ),
+              ),
+              // 调度与排除
+              el('section', { 'data-dscw-sec': '' },
+                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secSchedule'))),
+                el('div', { 'data-dscw-grid': '' },
+                  el('div', { 'data-dscw-toggle': '' },
+                    el('label', null, t('autoUpdateLabel')),
+                    el(Switch, {
+                      checked: draft.autoUpdate === true,
+                      onChange: (v) => setPath('autoUpdate', v),
+                      label: t('autoUpdateLabel'),
+                    })
+                  ),
+                  el('div', { 'data-dscw-hint': '' }, t('autoUpdateHint')),
+                  el('label', null, t('autoUpdateMinLabel')),
+                  el('div', { 'data-dscw-field': '' },
+                    el(Input, {
+                      value: String(draft.autoUpdateMin ?? 30),
+                      onChange: (e) => setPath('autoUpdateMin', Number(e.target.value)),
+                      placeholder: '30',
+                    }),
+                    el('div', { 'data-dscw-hint': '' }, t('autoUpdateMinHint')),
+                  ),
+                  el('label', null, t('excludePathsLabel')),
+                  el('div', { 'data-dscw-field': '' },
+                    el('textarea', {
+                      'data-dscw-p-textarea': '',
+                      value: String(draft.excludePaths ?? ''),
+                      onChange: (e) => setPath('excludePaths', e.target.value),
+                      placeholder: 'E:\\path\\to\\excluded-repo',
+                    }),
+                    el('div', { 'data-dscw-hint': '' }, t('excludePathsHint')),
                   ),
                 ),
               ),
@@ -1441,176 +1619,8 @@ window.__ModuleLoader__.load({
                   ),
                 ),
               ),
-              // 增量策略：档位与四个阈值。全部可选——留空即用上游默认值，
-              // 因此这里不写默认值到配置里，避免把上游默认「焊死」在插件侧。
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secIncremental'))),
-                el('div', { 'data-dscw-hint': '' }, t('secIncrementalHint')),
-                el('div', { 'data-dscw-grid': '' },
-                  el('label', null, t('updateRung')),
-                  el('div', { 'data-dscw-field': '' },
-                    el('select', {
-                      'data-dscw-select': '',
-                      value: String(draft.updateRung ?? ''),
-                      onChange: (e) => setPath('updateRung', e.target.value),
-                    },
-                      el('option', { key: '__default', value: '' }, t('updateRungDefault')),
-                      ...['3', '3b', '2', '1', '0'].map((r) => el('option', { key: r, value: r }, `rung ${r}`)),
-                    ),
-                    el('div', { 'data-dscw-hint': '' }, t('updateRungHint')),
-                  ),
-                  ...['updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree'].map((k) => (
-                    el('div', { key: k, 'data-dscw-pair': '' },
-                      el('label', null, t(k)),
-                      el('div', { 'data-dscw-field': '' },
-                        el(Input, {
-                          type: 'number', min: 0, max: 1, step: 0.05,
-                          value: String(draft[k] ?? ''),
-                          onChange: (e) => setPath(k, e.target.value),
-                          placeholder: t('updateTauDefault'),
-                        }),
-                        el('div', { 'data-dscw-hint': '' }, t(`${k}Hint`)),
-                      ),
-                    )
-                  )),
-                ),
-              ),
-              // 编译模型（唯一通道：模型设置里已注册的 provider/model）
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secCompile'))),
-                el('div', { 'data-dscw-hint': '' }, t('secCompileHint')),
-                el('div', { 'data-dscw-grid': '' },
-                  ...modelTrio({ pKey: 'batchProvider', mKey: 'batchModel', eKey: 'batchReasoningEffort', providerPlaceholder: 'workbuddy' }),
-                  ...modelTrio({
-                    pKey: 'fallbackProvider', mKey: 'fallbackModel', eKey: 'fallbackReasoningEffort',
-                    providerPlaceholder: 'workbuddy', optional: true, flatModelSelect: true,
-                    effortsState: fallbackEffortsState,
-                  }),
-                  el('label', null, t('requestLimit')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: 1, max: 1000, step: 50,
-                      value: String(draft.requestLimit ?? 100),
-                      onChange: (e) => setPath('requestLimit', e.target.value === '' ? 0 : Number(e.target.value)),
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('requestLimitHint')),
-                  ),
-                  // 连续空产出熔断：模型通道连续这么多次「200 但什么都没产出」就停发，
-                  // 避免把额度烧在注定失败的调用上。0 = 关闭。
-                  el('label', null, t('emptyStreakLimit')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      type: 'number', min: 0, max: 20, step: 1,
-                      value: String(draft.emptyStreakLimit ?? 3),
-                      onChange: (e) => setPath('emptyStreakLimit', e.target.value === '' ? 3 : Number(e.target.value)),
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('emptyStreakLimitHint')),
-                  ),
-                  // 按环节设档位：每个环节一个下拉，选项来自当前模型的思考档位（与上面的思考程度同一份）。
-                  // 留空 = 用上面的 batchReasoningEffort 兜底；整组都留空时配置里就是空对象。
-                  el('label', null, t('effortByStage')),
-                  el('div', { 'data-dscw-field': '' },
-                    effortChoices.status !== 'catalog' && effortChoices.status !== 'generic'
-                      ? el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
-                      : (() => {
-                              // 目录声明了档位就只列目录档位；未声明（efforts 为空）才退回通用档位，
-                              // 与上面的「思考程度」下拉保持同一套选项，不再无条件追加通用档位。
-                              // 目录档位是 { id, name, description } 对象（见 index.js resolveModelEfforts），
-                              // 通用档位是裸字符串；两种都要能进下拉，所以先统一取 id。
-                              const efforts = effortChoices.status === 'catalog' ? effortChoices.efforts : GENERIC_EFFORTS
-                              const toId = (e) => (typeof e === 'string' ? e : String(e?.id ?? ''))
-                              const knownIds = efforts.map(toId).filter(Boolean)
-                              return el('div', { 'data-dscw-stages': '' },
-                                ...[
-                                  // 一格管多个引擎阶段用数组表示。graph 与 cluster 都归「依赖图 / 模块聚类」：
-                                  // graph 不调 LLM，真正吃档位的是 cluster；只写 graph 会让这一格对聚类
-                                  // 完全无效（引擎上报的 stage 是 cluster，桥按 effortOf(currentStage) 取）。
-                                  [['graph', 'cluster'], 'effortByStageGraph'],
-                                  [['articles'], 'effortByStageArticles'],
-                                  [['proofread'], 'effortByStageProofread'],
-                                  [['validate'], 'effortByStageValidate'],
-                                ].map(([stages, labelKey]) => {
-                                  const stage = stages[0]
-                                  // 组内任一阶段有值就用它显示；两个都没值才显示兜底。
-                                  const current = String(
-                                    stages.map((k) => draft.effortByStage?.[k]).find((v) => v != null && v !== '') ?? '')
-                                  // 用了当前模型档位表里没有的值（模型换了、目录改了、旧配置）：保留成选项，避免静默丢掉配置
-                                  const extra = current && !knownIds.includes(current) ? [current] : []
-                                  const toOption = (e) => {
-                                    const id = toId(e)
-                                    const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
-                                    return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
-                                  }
-                                  return el('div', { key: stage, 'data-dscw-stage': '' },
-                                    el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
-                                    el('select', {
-                                      'data-dscw-select': '',
-                                      value: current,
-                                      onChange: (e) => {
-                                        const next = e.target.value
-                                        setDraft((prev) => {
-                                          if (!prev) return prev
-                                          const out = structuredClone(prev)
-                                          const map = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
-                                          // 一组阶段一起写/一起删，避免同格内两个 key 分叉成不同档位。
-                                          for (const k of stages) {
-                                            if (next) map[k] = next
-                                            else delete map[k]
-                                          }
-                                          out.effortByStage = map
-                                          return out
-                                        })
-                                      },
-                                    },
-                                    el('option', { key: '__fallback', value: '' }, t('effortByStageFallback')),
-                                    ...[...extra, ...efforts].map(toOption),
-                                    ),
-                                  )
-                                }),
-                              )
-                            })(),
-                    el('div', { 'data-dscw-hint': '' }, t('effortByStageHint')),
-                  ),
-                ),
-              ),
-              // 调度与排除
-              el('section', { 'data-dscw-sec': '' },
-                el('div', { 'data-dscw-head': '' }, el('h4', null, t('secSchedule'))),
-                el('div', { 'data-dscw-grid': '' },
-                  el('div', { 'data-dscw-toggle': '' },
-                    el('label', null, t('autoUpdateLabel')),
-                    el(Switch, {
-                      checked: draft.autoUpdate === true,
-                      onChange: (v) => setPath('autoUpdate', v),
-                      label: t('autoUpdateLabel'),
-                    })
-                  ),
-                  el('div', { 'data-dscw-hint': '' }, t('autoUpdateHint')),
-                  el('label', null, t('autoUpdateMinLabel')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      value: String(draft.autoUpdateMin ?? 30),
-                      onChange: (e) => setPath('autoUpdateMin', Number(e.target.value)),
-                      placeholder: '30',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('autoUpdateMinHint')),
-                  ),
-                  el('label', null, t('excludePathsLabel')),
-                  el('div', { 'data-dscw-field': '' },
-                    el('textarea', {
-                      'data-dscw-p-textarea': '',
-                      value: String(draft.excludePaths ?? ''),
-                      onChange: (e) => setPath('excludePaths', e.target.value),
-                      placeholder: 'E:\\path\\to\\excluded-repo',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('excludePathsHint')),
-                  ),
-                ),
               ),
             ),
-            // 自动保存状态行：不再有按钮，只报「现在是什么状态」。
-            // 校验失败时把「重试」摆出来——自动保存不会因为一次校验错就停滞不前，
-            // 但用户需要一个明确的动作把修正后的值立刻送出，而不是等下一轮 500ms。
             el('div', { 'data-dscw-bar': '', 'data-state': error ? 'error' : saveState, title: t('autoSaveHint') },
               el('span', { 'data-dscw-savestate': '' },
                 error
