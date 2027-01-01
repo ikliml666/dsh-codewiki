@@ -78,6 +78,24 @@ def _graph_diff_from_dict(d: dict[str, Any]) -> GraphDiff:
     )
 
 
+def _uniquify_subtree_names(
+    sub: dict[str, Any], parent_name: str | None, reserved: set[str]
+) -> dict[str, Any]:
+    """保证重聚类子树内所有模块名不与全树其它模块重名（含子树内部互不重名）。"""
+    from codewiki.src.be.module_naming import resolve_unique_name, sanitize_module_name
+
+    out: dict[str, Any] = {}
+    for name, info in sub.items():
+        uniq = resolve_unique_name(sanitize_module_name(name), parent_name, reserved)
+        reserved.add(uniq)
+        children = info.get("children") if isinstance(info, dict) else None
+        new_info = dict(info)
+        if isinstance(children, dict) and children:
+            new_info["children"] = _uniquify_subtree_names(children, uniq, reserved)
+        out[uniq] = new_info
+    return out
+
+
 class IncrementalUpdater:
     """Runs one incremental step over an existing docs directory.
 
@@ -211,7 +229,17 @@ class IncrementalUpdater:
                 self.record.errors.append(f"recluster {'/'.join(parent)}: {err}")
             else:
                 if sub:
-                    info["children"] = sub
+                    from codewiki.src.be.module_naming import collect_module_tree_names
+
+                    rest_tree = copy.deepcopy(tree)
+                    cursor = rest_tree
+                    for seg in parent:
+                        cursor = cursor[seg]
+                    cursor["children"] = {}
+                    reserved = collect_module_tree_names(rest_tree)
+                    info["children"] = _uniquify_subtree_names(sub, parent[-1], reserved)
+                    # 父节点改作纯容器后清掉旧 components，避免父/子重复归属同一组件
+                    info.pop("components", None)
                 else:
                     # Subtree clustering could not split into two viable children.
                     # Keep existing child ownership intact instead of flattening

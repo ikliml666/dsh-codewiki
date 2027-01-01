@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- **重聚类同名模块导致「写成功却被判没写」白烧提醒并回滚删页**：增量 `_recluster` 切分父模块时未清理父节点残留 `components` 且子模块名未与全树查重，产生同名 `engine_2` 叶子；`doc_guard` 按裸名只查树中第一个同名路径，导致模型在正确嵌套目录写好的页面被判缺失，白跑 2 轮提醒后抛错回滚删除。修复：① 重聚类产出的子树全层级名称与全树（含子树内部）强制去重，父节点清空 `components` 转纯容器；② `doc_guard.doc_written` 先按完整 `module_path` 精确路径判存，找不到再走裸名兼容查找。
+
 - **单叶会话写多页与上下文无限膨胀导致的写文慢/烧 token**：① **叶子写集只留当前叶子自身页面**（`orchestrator._write_roles` 不再把祖先、`overview.md`、dependent、referrer 全塞给单个叶子会话），每个叶子在独立新会话里只维护自己那一篇文档；② **受影响父页与 `overview.md` 统一轻量汇总刷新**（Step 6.2b 对本轮变更/删除叶子涉及的父链自底向上调 `generate_parent_module_docs(..., force=True)` 及根 `overview.md`，单次 `complete` 不带工具循环，父页准确性有保障且不混进子页编辑会话）；③ **会话内历史预算管理（`lib/engine/python/context_budget.py`）**：通过 pydantic-ai `ProcessHistory` 在每轮请求前原位压缩超窗的大工具返回（`view`/`read_code_components`）与已落盘的超大 `str_replace` 参数（保留 `tool_call_id` 配对不断链），并在历史估算超 90k tokens 时保首保尾压至目标水位；④ **提示词收口与单叶请求预算收敛**：单次输出 `max_tokens` 保持 32768（避免截断长聚类 JSON 与仓库总览），默认单叶 `request_limit` 由 300 收敛至 120（显式 `requestLimit` 仍生效），增量提示词明确小步局部 `str_replace`、只写本叶页；历史裁剪保留 `old_str` 定位锚点并给折叠的 `view` 返回附行数/行段提示，避免模型因上下文丢失反复重读整页；⑤ **重聚类退化不再拍平子树**：`_recluster` 切不出 ≥2 个有效子模块时保留原有 `children` 归属与旧页面（原先会清空子树并删页压成巨型叶子），`_regenerate_leaf` 补记 `rec.pages_written` 使重写页能触发父总览刷新；⑥ **跨页签名契约与同名页定位收口**：`stale_scan` 补扫 `diff.interface`（签名/参数/基类变化但未改名的组件），父总览 `force=True` 刷新严格按完整 `module_path` 与布局落盘（不再按裸名命中其他分支同名文件），祖先链按新/旧 `module_tree` 精确匹配并覆盖已删叶子的存活父链，只刷新仍存在的祖先。
 
 - **额度浪费全链路收口（基线不推进 → diff 膨胀 → full_fallback 全量重写 → 重试放大循环）**：

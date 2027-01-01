@@ -26,7 +26,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 
-from codewiki.src.be.doc_layout import OVERVIEW_FILENAME, module_doc_file
+from codewiki.src.be.doc_layout import OVERVIEW_FILENAME, module_doc_file, module_doc_relpath
 from codewiki.src.be.module_naming import resolve_module_doc_path
 from codewiki.src.be.overview_support import reusable_overview
 
@@ -43,7 +43,11 @@ class DocumentationWriteError(RuntimeError):
 
 
 def doc_written(
-    docs_dir: str, module_name: str, module_path: list[str], module_tree: dict[str, Any] | None
+    docs_dir: str,
+    module_name: str,
+    module_path: list[str],
+    module_tree: dict[str, Any] | None,
+    layout: str | None = None,
 ) -> bool:
     """Whether the page the agent for ``module_name`` must write exists."""
     if not module_path:
@@ -51,6 +55,12 @@ def doc_written(
         return reusable_overview(os.path.join(docs_dir, f"{module_name}.md")) or reusable_overview(
             os.path.join(docs_dir, OVERVIEW_FILENAME)
         )
+    # 先按完整 module_path 精确检查：同名模块若已存在于别处，裸名 resolve 会命中
+    # 第一个同名节点导致「写到了正确路径却被判没写」而白跑提醒与回滚。
+    exact_rel = module_doc_relpath(list(module_path), layout)
+    exact_path = os.path.join(docs_dir, exact_rel)
+    if os.path.isfile(exact_path):
+        return True
     path = resolve_module_doc_path(docs_dir, module_name, module_tree)
     return path is not None and os.path.isfile(path)
 
@@ -156,7 +166,7 @@ async def run_until_doc_written(
     result = await agent.run(user_prompt, deps=deps, usage_limits=usage_limits)
     usage = run_usage(result)
     for attempt in range(1, DOC_WRITE_REMINDERS + 1):
-        if doc_written(deps.absolute_docs_path, module_name, module_path, deps.module_tree):
+        if doc_written(deps.absolute_docs_path, module_name, module_path, deps.module_tree, layout):
             return result, usage
         logger.warning(
             "Agent for %s finished without writing %s (reminder %d/%d). Final answer: %s | %s",
@@ -175,7 +185,7 @@ async def run_until_doc_written(
         )
         more = run_usage(result)
         usage = more if usage is None else usage if more is None else usage + more
-    if not doc_written(deps.absolute_docs_path, module_name, module_path, deps.module_tree):
+    if not doc_written(deps.absolute_docs_path, module_name, module_path, deps.module_tree, layout):
         logger.error(
             "Agent for %s still has not written %s after %d reminders. Final answer: %s | %s",
             module_name,
