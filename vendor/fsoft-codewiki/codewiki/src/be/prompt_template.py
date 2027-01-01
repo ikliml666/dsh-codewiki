@@ -185,9 +185,9 @@ Group related source files into modules. Assign EVERY input file path (the lines
 
 Files marked `(artifact: <class>)` are build, CI, container, packaging, manifest, configuration, schema or script files. Their components describe how the system is built, packaged, shipped, configured and tested. They ARE essential: group them into a dedicated build/deployment/configuration module, or attach them to the module they configure. Never drop them.
 
-IMPORTANT — compact output format: in the `components` array below, return ONLY exact file paths from the `# <file_path>` headers (e.g. `"lib/engine/client.js"`), NEVER `<file_path>::<name>` component IDs and never bare symbol names. Keep reasoning brief (a few short sentences at most), then output the JSON.
+IMPORTANT — compact output format: in the `components` array below, return ONLY exact file paths from the `# <file_path>` headers (e.g. `"lib/engine/client.js"`), NEVER `<file_path>::<name>` component IDs and never bare symbol names. Do not output any reasoning, explanations, or text outside <GROUPED_COMPONENTS>.
 
-Firstly reason about the components and then group them and return the result in the following format:
+Return the grouping directly in the following format:
 <GROUPED_COMPONENTS>
 {{
     "module_name_1": {{
@@ -227,9 +227,9 @@ Group related source files into smaller modules. Assign EVERY input file path (t
 
 Files marked `(artifact: <class>)` are build, CI, container, packaging, manifest, configuration, schema or script files. Their components describe how the system is built, packaged, shipped, configured and tested. They ARE essential: group them into a dedicated build/deployment/configuration module, or attach them to the module they configure. Never drop them.
 
-IMPORTANT — compact output format: in the `components` array below, return ONLY exact file paths from the `# <file_path>` headers (e.g. `"lib/engine/client.js"`), NEVER `<file_path>::<name>` component IDs and never bare symbol names. Keep reasoning brief (a few short sentences at most), then output the JSON.
+IMPORTANT — compact output format: in the `components` array below, return ONLY exact file paths from the `# <file_path>` headers (e.g. `"lib/engine/client.js"`), NEVER `<file_path>::<name>` component IDs and never bare symbol names. Do not output any reasoning, explanations, or text outside <GROUPED_COMPONENTS>.
 
-Firstly reason based on given context and then group them and return the result in the following format:
+Return the grouping directly in the following format:
 <GROUPED_COMPONENTS>
 {{
     "module_name_1": {{

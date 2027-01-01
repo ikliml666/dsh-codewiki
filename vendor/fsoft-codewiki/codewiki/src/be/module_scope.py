@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 def component_files(ids: list[str], components: dict[str, Node]) -> set[str]:
-    return {components[cid].relative_path for cid in ids if cid in components}
+    return {components[cid].relative_path.replace("\\", "/") for cid in ids if cid in components}
 
 
 # Node is an unhashable pydantic model; keying by (path, source) avoids id(node)
@@ -50,15 +50,16 @@ def file_token_counts(components: dict[str, Node]) -> dict[str, int]:
     """Sum component source tokens, deliberately retaining overlapping source."""
     totals: dict[str, int] = defaultdict(int)
     for node in components.values():
-        totals[node.relative_path] += _node_tokens(node)
+        totals[node.relative_path.replace("\\", "/")] += _node_tokens(node)
     return dict(totals)
 
 
 def get_module_token_count(components: dict[str, Node], scope_files: set[str] | None = None) -> int:
+    norm_scope = {p.replace("\\", "/") for p in scope_files} if scope_files is not None else None
     return sum(
         _node_tokens(node)
         for node in components.values()
-        if scope_files is None or node.relative_path in scope_files
+        if norm_scope is None or node.relative_path.replace("\\", "/") in norm_scope
     )
 
 
@@ -165,13 +166,13 @@ def complete_file_candidates(
 ) -> list[str]:
     """Keep entry points and add one stable representative per uncovered file."""
     scope = (
-        {node.relative_path for node in components.values()} if scope_files is None else scope_files
+        {node.relative_path.replace("\\", "/") for node in components.values()} if scope_files is None else {p.replace("\\", "/") for p in scope_files}
     )
-    selected = {cid for cid in ids if cid in components and components[cid].relative_path in scope}
+    selected = {cid for cid in ids if cid in components and components[cid].relative_path.replace("\\", "/") in scope}
     covered = component_files(list(selected), components)
     for cid in sorted(components):
         node = components[cid]
-        path = node.relative_path
+        path = node.relative_path.replace("\\", "/")
         # A supported source file may also have capped artifact entry points.
         # Retain its full-source representative for documentation as code.
         if path in scope and (path not in covered or node.component_type == "file"):
@@ -194,7 +195,7 @@ def normalize_module_partition(
     by_file: dict[str, list[str]] = defaultdict(list)
     for cid in candidates:
         if cid in components:
-            by_file[components[cid].relative_path].append(cid)
+            by_file[components[cid].relative_path.replace("\\", "/")].append(cid)
     votes: dict[str, Counter] = defaultdict(Counter)
     for name, info in proposed.items():
         if not isinstance(name, str) or not isinstance(info, dict):
@@ -206,8 +207,8 @@ def normalize_module_partition(
             if not isinstance(raw, str):
                 continue
             cid = raw.split(" (artifact:", 1)[0].strip().replace("\\", "/")
-            if cid in components and components[cid].relative_path in by_file:
-                votes[components[cid].relative_path][name] += 1
+            if cid in components and components[cid].relative_path.replace("\\", "/") in by_file:
+                votes[components[cid].relative_path.replace("\\", "/")][name] += 1
             elif posixpath.normpath(cid) in by_file:
                 votes[posixpath.normpath(cid)][name] += 1
     if not votes:
@@ -273,7 +274,7 @@ def module_file_owners(tree: dict[str, Any], components: dict[str, Node]) -> dic
                 walk(children, path)
             else:
                 for file in component_files(info.get("components", []), components):
-                    owners[file].append("/".join(path))
+                    owners[file.replace("\\", "/")].append("/".join(path))
 
     walk(tree, ())
     return dict(owners)
@@ -307,7 +308,7 @@ def reconcile_module_file_ownership(
 
     file_to_cids: dict[str, list[str]] = defaultdict(list)
     for cid, node in components.items():
-        rel = str(getattr(node, "relative_path", "") or "")
+        rel = str(getattr(node, "relative_path", "") or "").replace("\\", "/")
         if rel:
             file_to_cids[rel].append(cid)
     for rel in file_to_cids:
@@ -325,7 +326,7 @@ def reconcile_module_file_ownership(
         node = components.get(cid)
         if node is None:
             return None
-        return str(getattr(node, "relative_path", "") or "") or None
+        return str(getattr(node, "relative_path", "") or "").replace("\\", "/") or None
 
     owner_of: dict[str, str] = {}
     claimed: set[str] = set()
@@ -389,9 +390,10 @@ def validate_module_file_coverage(
     """Fail before saving a partial/overlapping tree; {} is intentional one-page mode."""
     if not tree:
         return
-    expected = (
-        scope_files if scope_files is not None else component_files(list(components), components)
-    )
+    expected = {
+        p.replace("\\", "/")
+        for p in (scope_files if scope_files is not None else component_files(list(components), components))
+    }
     owners = module_file_owners(tree, components)
     missing = sorted(expected - owners.keys())
     duplicates = {path: modules for path, modules in owners.items() if len(modules) > 1}

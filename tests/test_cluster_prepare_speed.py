@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import sys
 import tempfile
@@ -22,6 +23,8 @@ for p in (str(VENDOR), str(ENTRY_DIR)):
 from codewiki.src.be import cluster_modules as cm  # noqa: E402
 from codewiki.src.be import module_scope as ms  # noqa: E402
 from codewiki.src.be.prompt_template import (  # noqa: E402
+    CLUSTER_MODULE_PROMPT,
+    CLUSTER_REPO_PROMPT,
     format_cluster_prompt,
     format_super_group_prompt,
 )
@@ -465,6 +468,59 @@ class IncrementalFallbackTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(updater.record.fallback["fired"])
 
 
+class WindowsPathAndPromptSpeedTests(unittest.TestCase):
+    def test_backslash_relative_paths_match_forward_slash_model_output(self):
+        comps = {
+            r"android\src\A.tsx::A": _node(r"android\src\A.tsx"),
+            r"android\src\B.tsx::B": _node(r"android\src\B.tsx"),
+        }
+        proposed = {
+            "A": {"path": "android/src", "components": ["android/src/A.tsx"]},
+            "B": {"path": "android/src", "components": ["android/src/B.tsx"]},
+        }
+        part = ms.normalize_module_partition(proposed, sorted(comps), comps)
+        self.assertEqual(set(part), {"A", "B"})
+        self.assertEqual(part["A"]["components"], [r"android\src\A.tsx::A"])
+
+    def test_validate_coverage_normalizes_separators_between_owner_and_expected(self):
+        comps = {r"a\b\C.ts::x": _node(r"a\b\C.ts")}
+        tree = {"M": {"path": "a/b", "components": [r"a\b\C.ts::x"], "children": {}}}
+        ms.validate_module_file_coverage(tree, comps)
+
+    def test_cluster_prompt_outputs_direct_json_and_higher_super_group_threshold(self):
+        self.assertNotIn("Firstly reason", CLUSTER_REPO_PROMPT)
+        self.assertNotIn("Firstly reason", CLUSTER_MODULE_PROMPT)
+        self.assertNotIn("reasoning brief", CLUSTER_REPO_PROMPT)
+        self.assertIn("Do not output any reasoning", CLUSTER_REPO_PROMPT)
+        import entry
+        self.assertIn('config["min_modules_for_super_grouping"] = 10', Path(entry.__file__).read_text(encoding="utf-8"))
+
+
+    def test_cluster_modules_end_to_end_with_backslash_relative_paths(self):
+        import re
+        from codewiki.src.be.dependency_analyzer.leaf_selection import compute_valid_leaf_types, filter_leaf_nodes
+
+        rels = [r"src-tauri\src\mod1.rs", r"src-tauri\src\mod2.rs", r"src\app\ui.tsx", r"src\app\api.ts"]
+        comps = {}
+        for rel in rels:
+            for i in range(4):
+                cid = f"{rel}::sym{i}"
+                comps[cid] = SimpleNamespace(relative_path=rel, source_code="x = 1\n" * 600, component_type="function", artifact_class=None, depends_on=[])
+        leaves = filter_leaf_nodes(sorted(comps), comps, compute_valid_leaf_types(comps))
+
+        def fake_llm(prompt):
+            files = re.findall(r"^# (.+?)(?: \(artifact: .*\))?$", prompt, flags=re.M)
+            files = sorted(set(f.strip().replace("\\", "/") for f in files))
+            mid = max(1, len(files) // 2)
+            tree = {"A": {"path": ".", "components": files[:mid]}, "B": {"path": ".", "components": files[mid:]}}
+            return "<GROUPED_COMPONENTS>" + __import__("json").dumps(tree) + "</GROUPED_COMPONENTS>"
+
+        cfg = SimpleNamespace(max_token_per_module=1000, min_token_per_module=200, max_tokens=32768, cluster_model="m", repo_path=".", docs_dir=tempfile.gettempdir(), provider="openai", max_depth=3, max_token_per_leaf_module=16000)
+        tree = cm.cluster_modules(leaves, comps, cfg, completer=fake_llm)
+        ms.reconcile_module_file_ownership(tree, comps)
+        ms.validate_module_file_coverage(tree, comps)
+
+
 class ReclusterTests(unittest.TestCase):
     def test_recluster_writes_back_subtrees_and_keeps_untouched(self):
         from codewiki.src.be.updater import orchestrator as orch
@@ -560,7 +616,7 @@ class ReclusterTests(unittest.TestCase):
 
 class EntryClusterProgressTests(unittest.TestCase):
     def test_detail_tap_counts_cluster_calls_monotonically(self):
-        import logging
+        import io
         import entry
 
         entry._reset_detail()

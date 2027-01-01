@@ -54,7 +54,7 @@ def _leaf_files(tree: dict[str, Any], components: dict[str, Any]) -> dict[tuple[
 
 def file_owner(tree: dict[str, Any], components: dict[str, Any], relative_path: str) -> str | None:
     """该文件被哪个叶子认领（斜杠分隔路径）；无人认领时返回 None。"""
-    owners = module_file_owners(tree, components).get(relative_path) or []
+    owners = module_file_owners(tree, components).get(relative_path.replace("\\", "/")) or []
     return owners[0] if owners else None
 
 

@@ -972,6 +972,9 @@ def action_generate(request_id, payload, is_update=False):
     config["max_tokens"] = 32768
     config["max_token_per_module"] = 36369
     config["max_token_per_leaf_module"] = 16000
+    # Top-level modules fewer than ~11 rarely benefit from a separate serial LLM
+    # super-grouping pass (often discarded as no real consolidation).
+    config["min_modules_for_super_grouping"] = 10
     config["max_depth"] = 2
     # 单模块写作的 LLM 请求上限（上游叫 request_limit）。
     #

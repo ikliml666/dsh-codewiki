@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **修复 Windows 反斜杠路径聚类归属失败并进一步省去串行归并开销**：当依赖图 `relative_path` 为 `android\\...` 反斜杠而模型回传正斜杠路径时，旧归一化匹配失败返回空导致聚类退化为目录硬切，甚至抛 `Invalid module file coverage: missing=[...]` 或 `_structural_fallback` `KeyError`。现统一将文件归属键规范化为正斜杠，新聚类树校验前先补齐归属；聚类 prompt 去掉 `Firstly reason` 散文诱导改为直接输出 JSON（省去平均约两千 token 的解释输出），`min_modules_for_super_grouping` 由 3 提高到 10（顶层 4–10 个模块不再白跑一次 15–30s 的串行 super-group 归并）。
 - **聚类模块与准备阶段全方位提速**：① 聚类 prompt 只让模型回传文件路径并去掉上下文树中的组件明细，真实仓库单次聚类输入 token 从 7985 降到 2241（-71.9%）；② 单批聚类纳入磁盘批次缓存与并发调度（原 `if True` 绕过），缓存写入加进程内文件锁合并防并发覆盖与 WinError 5；③ 兄弟子模块并发聚类（快照隔离）、多父模块重聚类并发执行并加全局聚类并发上限 6；④ 增量 Step 4 仅在模块树结构变动率 `r_tree >= tau_tree` 时才回退全量重建——此前仅 `r_leaf >= 0.5` 就回退，在树结构几乎未变时误删 31+ 篇已写文档重跑全量聚类与全量写作（本次真实 54 文件变更实测 `r_leaf=0.86, r_tree=0.00` 免回退，只增量写 19 篇）；⑤ 增量回退全量时复用已构建的依赖图（省一次全仓扫描；此前版本已落地的依赖图构建优化实测 122.31s → 约 1.5s）；⑥ 非增量聚类进度条按已完成聚类 LLM 调用数平滑推进，消除「聚类模块 0%」长时间卡死观感。
 
 - **产物自动提交 `git add` 必失败**：`autoCommitWiki` 与 `commitWikiArtifacts` 原先在 `git add -- .codewiki CodeWiki.md` 后显式追加了 `:(exclude).codewiki/temp/dsh-leaf-checkpoint` 与 `:(exclude)...lock`，而 Git 对 pathspec 里显式点名的 ignored 路径会直接报 `The following paths are ignored` 并返回非零（截断 200 字后只剩 `…/dsh-leaf` 半截路径），导致每轮 34/34 篇文章全部写好却无法自动 commit、残留大量未提交产物。去掉多余的 exclude pathspec（checkpoint 本就由 `.gitignore` 忽略），放宽报错截断到 600 字并保留 ignored 关键行。

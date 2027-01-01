@@ -408,7 +408,7 @@ def _structural_fallback(
     """Pack whole files by code size, or return {} when no split remains."""
     by_file = defaultdict(list)
     for cid in candidates:
-        by_file[components[cid].relative_path].append(cid)
+        by_file[components[cid].relative_path.replace("\\", "/")].append(cid)
     sizes = file_token_counts(components)
     groups = []
     current: list[str] = []
@@ -466,10 +466,11 @@ def cluster_modules(
             if current_module_name is None
             else component_files(leaf_nodes, components)
         )
+    norm_scope = {p.replace("\\", "/") for p in scope_files}
     leaves = [
         cid
         for cid in leaf_nodes
-        if cid in components and components[cid].relative_path in scope_files
+        if cid in components and components[cid].relative_path.replace("\\", "/") in norm_scope
     ]
     candidates = complete_file_candidates(leaves, components, scope_files)
     input_tokens = get_module_token_count(components, scope_files)

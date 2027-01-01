@@ -71,13 +71,16 @@
 
 | 改动 | 为什么 |
 | --- | --- |
-| `CLUSTER_REPO_PROMPT` / `CLUSTER_MODULE_PROMPT` 改为只要求返回文件路径（禁止 `path::sym` 和符号短名）、精简推理要求；`format_cluster_prompt` 默认上下文树不列组件（`include_components=False`）；`format_potential_core_components` 每文件最多列 16 个去重短符号名 | 原 prompt 把整棵含全部组件 ID 的上下文树和大量符号塞进输入、要求输出冗长组件列表：真实图单次输入 7985 tok → 2241 tok（-71.9%），输出同步大幅缩短 |
+| `CLUSTER_REPO_PROMPT` / `CLUSTER_MODULE_PROMPT` 改为只要求返回文件路径（禁止 `path::sym` 和符号短名）、去掉 `Firstly reason` 诱导散文输出（要求不输出 `<GROUPED_COMPONENTS>` 以外的任何文字）、精简推理要求；`format_cluster_prompt` 默认上下文树不列组件（`include_components=False`）；`format_potential_core_components` 每文件最多列 16 个去重短符号名 | 原 prompt 把整棵含全部组件 ID 的上下文树和大量符号塞进输入、要求输出冗长组件列表：真实图单次输入 7985 tok → 2241 tok（-71.9%），输出同步大幅缩短 |
 | `normalize_module_partition` 支持投票值直接是文件路径（并容错剥掉模型照抄 header 的 ` (artifact: ...)` 后缀），展开回该文件全部合法组件 ID；prompt 明确剥掉 `(artifact: ...)` 后缀且不含歧义措辞 `all in the same module`；`_node_tokens` 按 `(relative_path, source_code)` 加锁缓存 token 数 | 模型回传文件路径时旧映射全部丢弃导致整批兜底；`id(node)` 缓存在旧图释放后会被对象 id 复用污染；token 计数不再随组件数重复计算 |
 | `_cluster_batch_fits` 按去重文件路径估算预算；单批与多批统一走 `ClusterBatchCache` 磁盘缓存 + 线程池并发；新增进程级 `_CLUSTER_LLM_SEM`（默认 6）限制聚类在飞 LLM 请求数；`_cluster_via_llm` 与 super-group 在 `finally` 打 `DSH cluster llm call finished (N done)` 日志（`entry.py` 每收到一条本地自增 `_DETAIL["cluster_done"]`，不用进程全局值） | 原代码 `if True:` 使单批绕过缓存与并发路径，重跑/续跑重烧全部聚类调用；无全局并发上限时兄弟子模块并发会打爆上游并发/触发 429；`entry.py` 本地自增避免进程级全局计数跨轮累加而 `_reset_detail` 清零导致的第二轮假进度 |
 | 子模块并发聚类给每个 worker 传 `deepcopy(current_module_tree)` 快照，主线程按原顺序写回 `module_info["children"]`；`_resolve_super_group_member` 容错剥 ` (path: ...)` / ` [dir: ...]` 后缀 | 避免多线程共享可变字典互相污染；模型按新提示带上目录标注时归并仍能对上已有模块 |
 | `ClusterBatchCache.store` / `delete_scopes` / `lookup` / 删文件统一用按缓存文件路径的进程级 `RLock`：写操作在锁内只重读磁盘合并当前新 key（不合并本实例旧内存快照），`lookup` 实时读磁盘 | 并发子模块各自持有实例、各自 `self._data` 全量覆盖写 JSON，导致互相丢条目、把已被 `delete_scopes` 删除的条目复活并在 Windows 触发 `WinError 5` |
 | `orchestrator.py` Step 4 回退条件改为仅 `r_tree >= tau_tree` 才 `fired`（`r_leaf >= tau_full` 但 `r_tree < tau_tree` 时记录 `detector_notes` 走增量更新活跃叶子；`whole_repo` 单页分支保持原保护）；`_recluster` 过滤互不相交父节点后线程池并发（≤4）聚类、主线程按序写回 `info["children"]`（失败保留原 `children`），每个 worker 用 `track_usage`（`ContextVar` 隔离，`api_usage.py` 的 `UsageContext` 增加 `parent` 链使嵌套 `complete` 的 `track_usage` 同步写入外层 `entries`）统计本次 usage 而非并发读共享 `backend.last_usage` | 真机 54 文件改动实测 `r_leaf=0.86, r_tree=0.00`（另一次 `r_leaf=0.71, r_tree=0.167`），旧规则把健康的模块树整棵推倒全量重建（删掉 31+ 篇重写）；非结构重聚类多个父模块串行等待 LLM；共享 `last_usage` 并发读取会把一次调用用量重复记到多个 target |
 | `doc_generator.py` 全量回退分支复用 Step 1 已建好的依赖图，不再第二次 `build_dependency_graph()`；全量聚类成功保存树后不再 `delete_clustering_batch_cache` | 回退全量时白跑一次全仓依赖分析；删掉聚类缓存使下次聚类全部缓存失效、无法断点复用 |
+
+
+| `module_scope.py` 的 `component_files` / `file_token_counts` / `normalize_module_partition` / `module_file_owners` / `reconcile_module_file_ownership` / `validate_module_file_coverage` 与 `cluster_modules.py` 的 `leaves` 过滤 / `_structural_fallback`、`lib/engine/python/tree_coverage.py` 统一把 `relative_path` 规范化为正斜杠 `/`；`doc_generator.py` 新聚类树在 `validate_module_file_coverage` 前先 `reconcile_module_file_ownership`；`entry.py` 设置 `min_modules_for_super_grouping=10` | 实测 InfinityNikki 依赖图 `Node.relative_path` 是反斜杠而模型回正斜杠路径时，旧代码匹配全部失败导致 `normalize` 返回 `{}` 退化为目录硬切、并误报 `Invalid module file coverage: missing=['android\\...']`；`_structural_fallback` 混用两种分隔符键会抛 `KeyError`；顶层仅 4–10 个模块时额外跑一次串行 super-group LLM（15–30s）收益极低且常被丢弃 |
 
 ## 升级上游
 
