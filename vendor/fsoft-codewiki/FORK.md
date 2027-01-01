@@ -62,6 +62,7 @@
 | `_parse_mapping_text` 支持 markdown 代码围栏、JSON `true/false/null`、缺标签时的 `{...}` 提取；`_cluster_via_llm` 与 `_parse_super_group_response` 共用它 | 上游只认裸 `<GROUPED_COMPONENTS>` + `ast.literal_eval`，模型用 ```python 包裹或返回 JSON 布尔值就整批解析失败退化成兜底；解析后仍走原有 `normalize_module_partition` 与 super-group 成员校验，不放松结构约束 |
 | 多批次循环改为「主线程按序 lookup/merge/store/fallback + 线程池（默认 4，可用 `CODEWIKI_CLUSTER_CONCURRENCY` 或 `config.cluster_batch_concurrency` 调，1 为串行）并发拉取未命中批次」 | 原实现 N 个批次串行各等一次 LLM 往返；各批次输入都是未变的 `current_module_tree`，互不依赖。缓存读写与合并只在主线程做，合并顺序与串行逐字节一致；`ChannelBreakerTripped`（BaseException）不被 worker 捕获，直接中止本轮 |
 | `_batch_fallback_name` 在公共前缀为空/纯通用段（`src`/`lib` 等）时，按 batch 内最高频有意义目录段命名（同频取字典序），无则取文件 stem，经 `sanitize_module_name` + `resolve_unique_name` 去重 | 原实现跨目录 batch 公共前缀为空一律命名 `root`，多个失败批次以 `root`/`root_2` 形式把无关组件揉成伪模块 |
+| `updater/orchestrator.py` | 把 `_run` 拆成 `_plan`（Step 0–4）与 `_execute_plan`（Step 5–6.3），`run` 增加可选参数 `plan` / `skip_pages` | 插件增量断点续跑直接复用首轮冻结计划现场跳过已完成叶子，不再要求 Node 还原基线目录并重算 LLM 路由/重聚类计划 |
 
 ## 升级上游
 

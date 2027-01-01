@@ -97,6 +97,9 @@ export const Config = z.object({
   batchProvider: z.string().default('').volatile().description('编译模型提供商（必须是 DSH 模型设置里已注册的 provider id）：batchModel 填该 provider 的模型 id。留空将无法提交任务'),
   batchModel: z.string().default('').volatile().description('编译模型（全部模型环节共用）：该 provider 下的模型 id。留空将无法提交任务'),
   batchReasoningEffort: z.string().default('').volatile().description('思考程度（该模型的 reasoning effort 档位 id）：留空=用模型的默认档；可选值由模型目录实时读取（/api/codewiki/model-efforts）'),
+  fallbackProvider: z.string().default('').volatile().description('备选提供商（可选）：与 fallbackModel 同时填写后启用；主模型限流、渠道拒绝、鉴权/不存在错误或持续故障时自动切换'),
+  fallbackModel: z.string().default('').volatile().description('备选模型（可选）：主模型不可用时自动切换至该模型，本轮编译内持续使用它'),
+  fallbackReasoningEffort: z.string().default('').volatile().description('备选模型思考程度（可选）：留空用备选模型自身默认档位'),
   effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：上游写作 agent 用它做单次 run 的预算，写不完会续发补写提醒，每次提醒各自一份预算。默认 100（上游默认值）；调小能压住单模块成本，调大能减少大模块被预算中断的补写次数'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
@@ -198,6 +201,9 @@ export function liveConfig(config) {
     batchProvider: String(val(c.batchProvider) ?? '').trim(),
     batchModel: String(val(c.batchModel) ?? '').trim(),
     batchReasoningEffort: String(val(c.batchReasoningEffort) ?? '').trim(),
+    fallbackProvider: String(val(c.fallbackProvider) ?? '').trim(),
+    fallbackModel: String(val(c.fallbackModel) ?? '').trim(),
+    fallbackReasoningEffort: String(val(c.fallbackReasoningEffort) ?? '').trim(),
     // 按环节分别设思考档位：key 是 ENGINE_STAGES 里的阶段名（graph/cluster/articles/...），
     // value 是该环节的 reasoning effort 档位。缺省（空对象或该环节没配）用 batchReasoningEffort 兜底。
     effortByStage: (() => {
@@ -1689,6 +1695,8 @@ export function createJobService(config) {
         // 注意：这里清的是 `docsDir`（被消费的工作副本），**不清** rawTreeRoot 下那份
         // 留档 —— 留档存在的意义正是「消费之后还能回看引擎原样」。
         try { fs.rmSync(docsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
+        // 续跑基线快照在 docsDir 同级，Python 未清理（如首轮未完成正常收尾）时一并清掉，防临时目录泄漏。
+        try { fs.rmSync(`${docsDir}.dsh-leaf-base`, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
         // 站点同理：内容已被读成写集落进 `.codewiki/_techdocs/`，临时目录不再需要。
         if (techdocsDir) {
           try { fs.rmSync(techdocsDir, { recursive: true, force: true }) } catch { /* 清不掉不影响终态 */ }
@@ -2068,6 +2076,20 @@ export function createJobService(config) {
       if (effortsOf.ok) {
         const bad = effortError(effortsOf.efforts, c.batchReasoningEffort)
         if (bad) throw new Error(bad)
+      }
+      // 备选模型：要么提供商与模型成对填写，要么都留空；不能与主模型是同一个。
+      if (Boolean(c.fallbackProvider) !== Boolean(c.fallbackModel)) {
+        throw new Error('备选模型需同时填写备选提供商和备选模型（或都留空关闭备选）')
+      }
+      if (c.fallbackProvider && c.fallbackProvider === c.batchProvider && c.fallbackModel === c.batchModel) {
+        throw new Error('备选模型不能与主编译模型相同——换一个模型才能在主模型不可用时切换')
+      }
+      if (c.fallbackProvider && c.fallbackModel) {
+        const fbEfforts = await resolveModelEfforts(llmRef, c.fallbackProvider, c.fallbackModel)
+        if (fbEfforts.ok) {
+          const bad = effortError(fbEfforts.efforts, c.fallbackReasoningEffort)
+          if (bad) throw new Error(`备选模型：${bad}`)
+        }
       }
       // 增量档位只在这一处校验：非法值不该等到引擎子进程起来才以 engine-protocol 报错，
       // 那时一轮预算已经开始花了。updateOptionsOf 在这里抛，job 直接进 failed。
