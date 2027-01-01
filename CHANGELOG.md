@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- 修复自动调度反复给「最新」仓库提交空增量任务、且总览同时显示「最新」与「增量 · 排队中」：
+  1. **编译基线 SHA 与受管状态消费头永远错位**：`idleNativeReason` 原先硬要求 `state.json` 的 `consumedRange.headCommit === _meta.yaml:last_compiled_commit`，但 `cw meta update` 先改基线、`autoCommitWiki` 随后提交纯 `.codewiki` 产物，再加上上轮若判为 idle 轮根本不写 `state.json`（`consumedRange` 保持 `null`），SHA 永远对不上——于是每小时扫描都提交一条 `stale · 自动` 任务，排队几十分钟后跑完 `no_change` 又不推进基线，下一轮再提交（真机 `InfinityNikki Launcher-rust` 整夜空转复现）。现改为以「源码零变化 + 受管状态齐备」为主判据：当 `consumedRange.headCommit` 与基线不一致时，额外校验 `recordedHead..HEAD` 区间无源码变化（不可达则保守放行）；同时安全闸拦截非空 `forceFullReason`（下轮强制全量凭据）与带缺页/陈链的 `missingRepair`，绝不误跳该跑的任务。
+  2. **根 `CodeWiki.md` 被 `change-set.js` 当成源码变更**：`isWikiProduct` 只排除了 `.codewiki/`，而插件 `autoCommitWiki` 写集同时包含根 `CodeWiki.md`（与 Python `source_surface.py`、质量门 `WIKI_PATHS` 口径不一致）。只要入口页被提交进 commit，`collectChangeSet` 就把它算成 `sourceChanges`，空闲判定永不成立。现已把 `CodeWiki.md` 纳入 `isWikiProduct`。
+  3. **排队期间变成无变化，放行后不再空跑引擎**：在 `tickNative` 首次启动执行器前增加二次核对（排除 `scope=full`、`kind=full`、现场重放与取消中任务）；命中空闲时直接以 `done` 收尾（`autoCommit={committed:false,noChanges:true}`、`canAdvanceBaseline=false`）并记 note，避免排队几十分钟后起来跑一轮注定 `no_change` 的原生引擎。
+  4. **面板总览与扫描计数可读性**：`cw status` 为 `clean` 且 `lastJob` 仍在 `queued` 时，元信息行改显示「源码无新变化 · 排队任务放行时将自动核对跳过」（不再并排出现「最新」+「增量 · 排队中 · 自动」）；自动更新调度统计行补充显示「无变化跳过 N」与「已有任务 N」，让「扫描 10 · 提交 4」剩下的 6 个仓库去向一目了然。
+
 - 清理 `partial` 残余根因与双引擎并发互踩：
   1. **产物目录跨进程排他锁**：同一 `docsDir` 在同级 `<docsDir>.engine.lock` 上持有常驻 OS 文件锁（持有者 PID 记于旁路 `.pid` 文件；锁文件不删除，避免 unlink 造成双 inode 锁并存）；后来者拿不到锁且持锁进程经命令行核验确为本插件 `entry.py` 时才终止旧进程树接管，超时错误归入契约内 `engine-timeout`（可重试）。跨窗口接管或超时未死透的旧引擎不会再与新引擎并发写同一目录、互挪 `first_module_tree.json`。
   2. **非 done 重放保留现场，迟到旧执行器不碰新目录**：`startNativeRun` 的 `finally` 用本轮局部结果判断（不依赖全局 `nativeResults` 或 `job.stage` 时序）：非 done、非取消且没有新执行器已接管时保留 `docsDir` 供重放读取 `dsh_leaf_plan.json` 现场续跑；已有新执行器在跑时旧 `finally` 完全不碰目录与 Map 新句柄；任务到 `done/partial/failed` 终态时兜底清理临时目录。
