@@ -148,11 +148,13 @@ def install_incremental_adapters(resume: bool = False) -> None:
         plan: dict[str, Any] | None = None
         skip_pages: set[str] = set()
 
+        effective_old_graph_path = old_graph_path
         if _ALLOW_RESUME:
             saved = _try_load_plan(docs_dir, graph_hash)
             if saved is not None:
                 plan, skip_pages, base_pages = saved
                 _restore_resume_scene(docs_dir, base_pages, progress_path(docs_dir))
+                effective_old_graph_path = _restore_prev_graph_from_snapshot(docs_dir, old_graph_path) or old_graph_path
                 _replay_progress(rec, progress_path(docs_dir))
                 logger.info(
                     "从冻结计划续跑：跳过 %d 个已完成叶子，剩余叶子直接按原 order 执行",
@@ -162,12 +164,16 @@ def install_incremental_adapters(resume: bool = False) -> None:
                 # Node 在现场续跑时不做基线水合：若计划因源码图变化或损坏失效，
                 # 先把 docsDir 的 .md 恢复到基线快照，避免半成品现场污染新一轮 _plan。
                 _reset_to_base_snapshot(docs_dir)
+                effective_old_graph_path = _restore_prev_graph_from_snapshot(docs_dir, old_graph_path) or old_graph_path
                 clear_checkpoint(docs_dir)
 
         if plan is None:
             clear_checkpoint(docs_dir)
-            planned = await self._plan(old_graph_path, new_graph, leaf_nodes)
+            # 必须在 _plan 之前拍基线快照：_plan 内部 Step 4 就会覆写 module_tree.json / 引用索引等状态文件。
+            base_pages = _snapshot_base_pages(docs_dir)
+            planned = await self._plan(effective_old_graph_path, new_graph, leaf_nodes)
             if "early_outcome" in planned:
+                clear_checkpoint(docs_dir)
                 return planned["early_outcome"]
             plan = planned["plan"]
             tree = plan.get("new_tree")
@@ -177,8 +183,6 @@ def install_incremental_adapters(resume: bool = False) -> None:
                     rec.detector_notes.append(
                         f"补齐 {len(adopted)} 个未归属文件到已有叶子：{', '.join(adopted[:3])}"
                     )
-            # 快照本轮开始前的基线页，供续跑还原未完成叶子的半成品修改。
-            base_pages = _snapshot_base_pages(docs_dir)
             _atomic_write_json(plan_path(docs_dir), {
                 "version": ADAPTER_VERSION,
                 "graph_hash": graph_hash,
@@ -187,7 +191,7 @@ def install_incremental_adapters(resume: bool = False) -> None:
             })
 
         record = await orig_run(
-            self, old_graph_path, new_graph, leaf_nodes, revision,
+            self, effective_old_graph_path, new_graph, leaf_nodes, revision,
             plan=plan, skip_pages=skip_pages,
         )
         clear_checkpoint(docs_dir)
@@ -219,10 +223,15 @@ def _snapshot_base_pages(docs_dir: str) -> list[str]:
         shutil.rmtree(snap, ignore_errors=True)
     root = Path(docs_dir)
     hashes = _md_hashes(root)
-    for rel in sorted(hashes):
-        dst = snap / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / rel, dst)
+    extra = ["module_tree.json", "metadata.json", "temp/reference_index.json", "temp/artifact_index.json"]
+    gdir = root / "temp" / "dependency_graphs"
+    if gdir.is_dir():
+        extra.extend(f"temp/dependency_graphs/{p.name}" for p in sorted(gdir.glob("*.json")) if p.is_file())
+    for rel in sorted(list(hashes) + extra):
+        if (root / rel).is_file():
+            dst = snap / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / rel, dst)
     return sorted(hashes)
 
 
@@ -251,19 +260,39 @@ def _restore_resume_scene(docs_dir: str, base_pages: list[str], gp: Path) -> Non
 
 
 def _reset_to_base_snapshot(docs_dir: str) -> None:
-    """计划失效放弃续跑时：若基线快照仍在，把 .md 现场整体退回基线快照。"""
+    """计划失效放弃续跑时：把 docsDir 非断点文件清空并从基线快照完整还原（含 module_tree 与旧依赖图）。"""
+    root = Path(docs_dir)
+    keep_names = {"dsh_leaf_plan.json", "dsh_leaf_progress.jsonl", "trace.jsonl"}
+    for p in root.rglob("*"):
+        if not p.is_file() or p.name in keep_names:
+            continue
+        p.unlink(missing_ok=True)
     snap = base_snapshot_dir(docs_dir)
     if not snap.is_dir():
         return
-    snap_hashes = _md_hashes(snap)
-    root = Path(docs_dir)
-    for rel in _md_hashes(root):
-        if rel not in snap_hashes:
-            (root / rel).unlink(missing_ok=True)
-    for rel in snap_hashes:
-        dst = root / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(snap / rel, dst)
+    for src in snap.rglob("*"):
+        if src.is_file():
+            rel = src.relative_to(snap)
+            dst = root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+
+
+def _restore_prev_graph_from_snapshot(docs_dir: str, old_graph_path: str | None) -> str | None:
+    """重放续跑时外层 snapshot_old_graph 已把上轮半成品图复制成 *.prev.json；
+    用快照里的基线依赖图覆盖 *.prev.json，保证续跑剩余叶子的 diff 与 stale scan 对的是真基线。"""
+    if not old_graph_path:
+        return None
+    snap_gdir = base_snapshot_dir(docs_dir) / "temp" / "dependency_graphs"
+    if not snap_gdir.is_dir():
+        return None
+    candidates = sorted(snap_gdir.glob("*.json"))
+    if not candidates:
+        return None
+    dst = Path(old_graph_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(candidates[0], dst)
+    return old_graph_path
 
 
 def _done_rel_sets(gp: Path) -> tuple[set[str], set[str]]:

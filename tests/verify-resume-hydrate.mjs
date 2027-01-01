@@ -25,7 +25,10 @@ try {
   assert.equal(isStateDocPath('a.md'), true)
 
   fs.writeFileSync(path.join(docsDir, 'dsh_leaf_plan.json'), JSON.stringify({ version: 5, plan: { new_tree: {} }, graph_hash: 'x' }))
+  assert.equal(hasFrozenLeafPlan(docsDir), false, '缺基线快照目录时不应跳过水合')
+  fs.mkdirSync(`${docsDir}.dsh-leaf-base`, { recursive: true })
   assert.equal(hasFrozenLeafPlan(docsDir), true)
+  fs.rmSync(`${docsDir}.dsh-leaf-base`, { recursive: true, force: true })
   hydrateDocsDir({ stateDir, repoRoot, docsDir, overwrite: true })
   assert.equal(fs.readFileSync(path.join(docsDir, 'a.md'), 'utf8'), '# baseline a', '标准水合覆盖为基线页')
 

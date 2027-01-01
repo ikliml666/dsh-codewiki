@@ -470,6 +470,8 @@ class IncrementalUpdater:
         for note in rec_init.get("detector_notes") or []:
             if note not in rec.detector_notes:
                 rec.detector_notes.append(note)
+        if not rec.reports and isinstance(plan.get("reports"), dict):
+            rec.reports = copy.deepcopy(plan["reports"])
         new_tree = plan["new_tree"]
         leaf_nodes = plan.get("leaf_nodes") or leaf_nodes
         removed_pages = set(plan.get("removed_pages", []))

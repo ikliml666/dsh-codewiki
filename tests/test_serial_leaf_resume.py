@@ -40,6 +40,10 @@ def trace(kind, val):
 
 async def fake_plan(self, old_graph_path, new_graph, leaf_nodes):
     trace("plan", "step0-4")
+    (Path(self.docs_dir) / "module_tree.json").write_text('{"NEW_TREE": {"components": [], "children": {}}}', encoding="utf-8")
+    gd = Path(self.docs_dir) / "temp" / "dependency_graphs" / "repo_dependency_graph.json"
+    gd.parent.mkdir(parents=True, exist_ok=True)
+    gd.write_text('{"NEW_GRAPH": {}}', encoding="utf-8")
     return {"plan": {
         "new_tree": {k: {"components": REPORTS_SPEC[k].get("own", []), "children": {}} for k in ACTIVE_KEYS},
         "repair": {"deleted_nodes": []},
@@ -127,6 +131,9 @@ class FrozenPlanResumeTests(unittest.TestCase):
         self.docs.mkdir()
         (self.docs / "A.md").write_text("# baseline A\n", encoding="utf-8")
         (self.docs / "module_tree.json").write_text('{"A": {"components": ["a.py::C1"], "children": {}}}', encoding="utf-8")
+        gdir = self.docs / "temp" / "dependency_graphs"
+        gdir.mkdir(parents=True)
+        (gdir / "repo_dependency_graph.json").write_text('{"BASE": {"id": "BASE"}}', encoding="utf-8")
 
     def tearDown(self):
         fr.install_incremental_adapters(resume=False)
@@ -163,6 +170,14 @@ class FrozenPlanResumeTests(unittest.TestCase):
         raw = json.loads(fr.plan_path(self.docs).read_text(encoding="utf-8"))
         raw["graph_hash"] = "different"
         fr.plan_path(self.docs).write_text(json.dumps(raw), encoding="utf-8")
+
+        fr._reset_to_base_snapshot(str(self.docs))
+        self.assertEqual(json.loads((self.docs / "module_tree.json").read_text(encoding="utf-8")), {"A": {"components": ["a.py::C1"], "children": {}}}, "基线 module_tree.json 必须能从快照还原")
+        self.assertEqual(json.loads((self.docs / "temp" / "dependency_graphs" / "repo_dependency_graph.json").read_text(encoding="utf-8")), {"BASE": {"id": "BASE"}})
+        prev = self.docs / "temp" / "dependency_graphs" / "repo_dependency_graph_prev.json"
+        prev.write_text('{"HALF_B": {}}', encoding="utf-8")
+        fr._restore_prev_graph_from_snapshot(str(self.docs), str(prev))
+        self.assertEqual(json.loads(prev.read_text(encoding="utf-8")), {"BASE": {"id": "BASE"}})
 
         p2 = _run_phase(self.docs, resume=True, fail_on="")
         self.assertEqual(p2.returncode, 0, p2.stderr)
