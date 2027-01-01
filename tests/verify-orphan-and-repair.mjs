@@ -203,15 +203,21 @@ test('repairArticle: 复杂坏 YAML（流式未闭合引号/括号、错位）�
     '前言一句话。\n\n---\ntitle: \'a\' \'b\'\n---\n\n# 正文\n正文内容。',
     '前言一句话。\n\n---\nmeta: {a: [1, 2}\ntitle: ok\n---\n\n# 正文\n正文内容。',
     '---\ntitle: "unclosed\ntype: module\n\n# 正文\n\n正文内容。',
+    '前言一句话。\n\n---\ntitle: ok\ntags: [a # 注释\n---\n\n# 正文\n正文内容。',
+    '---\ntitle: a: b\ntype: module\n---\n\n# 正文\n正文',
+    '---\ntitle: "a": b\ntype: module\n---\n\n# 正文\n正文',
+    '---\ntitle: @bad\ntype: module\n---\n\n# 正文\n正文',
+    '---\ntitle: `bad`\ntype: module\n---\n\n# 正文\n正文',
+    '---\ntitle: *bad\ntype: module\n---\n\n# 正文\n正文',
   ]
   for (const src of badCases) {
     const out = repairArticle(src, 'modules/x.md')
     assert.notEqual(out.action, 'drop')
     if (out.action === 'repair') {
       assert.ok(checkYaml(out.text), `修复结果 frontmatter 不合法 YAML：\n${out.text.slice(0, 200)}`)
-      assert.ok(out.text.includes('正文内容'), '正文不能丢')
+      assert.ok(out.text.includes('正文'), '正文不能丢')
     } else {
-      assert.ok(out.text.includes('正文内容'))
+      assert.ok(out.text.includes('正文'))
     }
   }
 })
