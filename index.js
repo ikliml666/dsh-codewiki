@@ -69,10 +69,12 @@ export function rateLimitRetryWaitMs(rateLimitRetryAfterMs, rateLimitMessage) {
   return RATE_LIMIT_WAIT_DEFAULT_MS
 }
 
-// 429 接力判定（纯函数，便于单测）：none=不接力（非 429/已取消）、
-// relay=立即重提、wait=连续 RATE_LIMIT_ALL_NODES_STREAK 个任务 429 后等冷却再重提。
-export function decideRateLimitRelay({ rateLimited, cancelled, relayDepth }) {
-  if (rateLimited !== true || cancelled === true) return 'none'
+// 429 接力判定（纯函数，便于单测）：none=不接力（非 429/已取消/渠道级拒绝）、
+// relay=立即重提、wait=等冷却后再重提。
+// channelRejection（如 access_rejected [U002]）是渠道/账号权限拒绝而非瞬时限流，立即重提只会连续撞墙。
+export function decideRateLimitRelay({ rateLimited, cancelled, relayDepth, channelRejection, hasRetryAfter }) {
+  if (rateLimited !== true || cancelled === true || channelRejection === true) return 'none'
+  if (hasRetryAfter === true) return 'wait'
   if (Number(relayDepth) + 1 >= RATE_LIMIT_ALL_NODES_STREAK) return 'wait'
   return 'relay'
 }
@@ -1107,7 +1109,7 @@ function nativeResultBrief(nr) {
 function nativeLogBrief(e) {
   if (!e || typeof e !== 'object') return { at: '' }
   const out = { at: e.at ?? '' }
-  for (const k of ['phase', 'kind', 'detail', 'method', 'path', 'status', 'ms', 'text', 'message', 'reason']) {
+  for (const k of ['phase', 'kind', 'detail', 'method', 'path', 'status', 'ms', 'text', 'message', 'reason', 'tools']) {
     const v = e[k]
     if (v === undefined || v === null) continue
     out[k] = typeof v === 'string' ? v.slice(0, 500) : v
@@ -1415,10 +1417,20 @@ export function createJobService(config) {
 
   function afterRateLimitOutcome(job, res) {
     const depth = Number(job.relayCount ?? 0)
+    if (res?.rateLimited === true && res?.rateLimitChannelRejection === true && !job.cancelRequested) {
+      note(job, `本轮遇到渠道级拒绝（非普通 429 限流，如 ${String(res?.rateLimitMessage ?? '').slice(0, 120) || 'access_rejected'}），已停止自动接力以免连续撞墙；请更换可用模型/渠道，或确认渠道恢复后手动续跑（已写页保留在受管目录，下一轮增量续跑不会重写已完成页面）`)
+      touch(job)
+      flush()
+      return
+    }
+    const hintMs = Number(res?.rateLimitRetryAfterMs)
+    const hasRetryAfter = (Number.isFinite(hintMs) && hintMs > 15_000) || /最早可于\s*[0-9]{4}-/.test(String(res?.rateLimitMessage ?? ''))
     const action = decideRateLimitRelay({
       rateLimited: res?.rateLimited === true,
       cancelled: job.cancelRequested === true,
       relayDepth: depth,
+      channelRejection: res?.rateLimitChannelRejection === true,
+      hasRetryAfter,
     })
     if (action === 'none') return
     const params = {

@@ -87,10 +87,18 @@ _PRODUCING_KINDS = frozenset({"text", "tool-call", "builtin-tool-call"})
 
 
 class ChannelBreakerTripped(BaseException):
-    """整轮终止信号：模型通道连续空产出已达阈值。
+    """整轮终止信号：模型通道连续空产出已达阈值、桥侧熔断或上游真 429 限流。
 
     继承 ``BaseException`` 是刻意的，见模块 docstring：引擎里把所有失败吞成 no-op 的
     位置写的都是 ``except Exception``。
+    """
+
+
+class LeafLoopTripped(Exception):
+    """单个叶子/模块工具循环卡死信号：只终止当前目标，不连坐其他健康叶子。
+
+    普通 ``Exception`` 子类：上游全量（``documentation_generator.py`` 单模块失败不中止整轮）、
+    增量叶子循环与补写循环的 ``except Exception`` 会接住它、记录该页失败并继续后续叶子。
     """
 
 
@@ -126,6 +134,8 @@ class ChannelBreaker:
         self.empty_total = 0
         # 每个 agent run 目标（leaf/page 名）最近一次工具调用签名与连续重复次数。
         self._tool_sigs = {}
+        # 已因工具循环卡死局部中止的目标：target -> 中止原因。不影响全局 tripped。
+        self.stopped_targets = {}
         self.call_total = 0
         # cluster_modules 用 ThreadPoolExecutor 并发跑多批次 call_llm，计数与熔断检查-置位必须原子。
         self._lock = threading.Lock()
@@ -162,8 +172,11 @@ class ChannelBreaker:
             return
         import json as _json2
         sig = tuple(sorted(calls))
-        # 写入动作：str_replace_editor 的 create/str_replace/insert/undo_edit（view 不算写入）
+        # 写入动作：str_replace_editor 的 create/str_replace/insert/undo_edit（view 不算写入）；
+        # generate_sub_module_documentation 会把子模块写入委派给子 agent，同样属于写推进。
         def _is_write_call(name: str, args_str: str) -> bool:
+            if name == "generate_sub_module_documentation":
+                return True
             if name != "str_replace_editor":
                 return False
             try:
@@ -175,27 +188,27 @@ class ChannelBreaker:
         has_write = any(_is_write_call(n, a) for n, a in calls)
         trip_reason = None
         with self._lock:
-            if self.tripped:
+            if self.tripped or target in self.stopped_targets:
                 return
             last_sig, cnt, ro_streak = self._tool_sigs.get(target, (None, 0, 0))
             cnt = cnt + 1 if last_sig == sig else 1
             ro_streak = 0 if has_write else ro_streak + 1
             self._tool_sigs[target] = (sig, cnt, ro_streak)
             if cnt >= 6:
-                self.tripped = True
                 names = sorted({n for n, _ in calls})
                 trip_reason = (
                     f"检测到重复工具调用死循环：{target} 连续 {cnt} 次发出完全相同的工具调用 {names}，"
-                    f"判定为无效重读循环，中止本轮避免继续空烧预算"
+                    f"仅中止该叶子，其余叶子继续"
                 )
             elif ro_streak >= 40:
-                self.tripped = True
                 trip_reason = (
                     f"检测到只读不写空转：{target} 已连续 {ro_streak} 轮模型响应只调读取类工具、没有任何写文件动作，"
-                    f"判定为卡死空转，中止本轮并交付已写文章"
+                    f"仅中止该叶子，其余叶子继续"
                 )
+            if trip_reason is not None:
+                self.stopped_targets[target] = trip_reason
         if trip_reason is not None:
-            raise ChannelBreakerTripped(trip_reason)
+            raise LeafLoopTripped(trip_reason)
 
     def trip(self, reason: str):
         """置熔断位并抛 :class:`ChannelBreakerTripped`。桥侧先熔断时也走这里。"""
@@ -269,6 +282,17 @@ def install(empty_streak_limit) -> ChannelBreaker:
             super().__init__(wrapped)
 
         async def request(self, messages, model_settings, model_request_parameters):
+            # 已被局部熔断的叶子目标：入口直接拦截，不再向上游发请求、不消耗预算。
+            try:
+                from codewiki.src.be.api_usage import _CONTEXT as _API_CTX
+                _ctx = _API_CTX.get()
+                _target = _ctx.target if _ctx is not None and _ctx.target else "__default__"
+            except Exception:
+                _target = "__default__"
+            with breaker._lock:
+                _stopped_reason = breaker.stopped_targets.get(_target)
+            if _stopped_reason is not None and not breaker.tripped:
+                raise LeafLoopTripped(f"{_target} 已因工具循环卡死中止，本轮不再重试该目标")
             # 熔断后在入口就停：这一次请求一个 token 都不发给上游。
             if breaker.tripped:
                 breaker.note(False)

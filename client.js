@@ -1974,7 +1974,7 @@ window.__ModuleLoader__.load({
             if (e.phase) bits.push(`[${e.phase}]`)
             if (e.kind) bits.push(e.kind)
             if (e.detail) bits.push(String(e.detail))
-            else if (e.method) bits.push(`${e.method} ${e.path ?? ''} ${e.status ?? ''} ${e.ms ?? ''}ms`)
+            else if (e.method) bits.push(`${e.method} ${e.path ?? ''} ${e.status ?? ''} ${e.ms ?? ''}ms${e.tools ? `  ${e.tools}` : ''}`)
             else if (e.text) bits.push(String(e.text).slice(0, 200))
             else if (e.message) bits.push(String(e.message).slice(0, 200))
             else if (e.reason) bits.push(String(e.reason))
