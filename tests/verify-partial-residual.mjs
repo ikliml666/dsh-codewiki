@@ -67,3 +67,54 @@ test('commit-mismatch：编译期间 HEAD 前进时报明「前进」而不是�
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('assessBaseline allowLateChanges：编译期间 HEAD 前进与快照 commit 均不算 commit-mismatch，推进目标为起点提交', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-qg-late-'))
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+    git(['init', '-q'])
+    git(['config', 'user.email', 't@t'])
+    git(['config', 'user.name', 't'])
+    fs.writeFileSync(path.join(dir, 'a.txt'), '1')
+    git(['add', 'a.txt'])
+    git(['commit', '-qm', 'c1'])
+    const input = git(['rev-parse', 'HEAD'])
+    // 模拟工作区未提交改动生成的快照 commit（parent 指向起点 input，无 ref）
+    const tree = git(['write-tree'])
+    const snap = execFileSync('git', ['commit-tree', tree, '-p', input, '-m', 'snap'], { cwd: dir, encoding: 'utf8' }).trim()
+
+    fs.writeFileSync(path.join(dir, 'a.txt'), '2')
+    git(['add', 'a.txt'])
+    git(['commit', '-qm', 'c2'])
+    const head = git(['rev-parse', 'HEAD'])
+
+    // 无 allowLateChanges：产物在 input，HEAD 已前进到 head，报 commit-mismatch
+    const strict = assessBaseline({ repoRoot: dir, artifactCommit: input, requireCommittedInput: true, inputCommit: input })
+    assert.ok(strict.defects.some((d) => d.kind === 'commit-mismatch'))
+
+    // 本轮记账是起点 HEAD，编译中 HEAD 前进到 head：allowLateChanges 允许
+    const lateHead = assessBaseline({ repoRoot: dir, artifactCommit: input, requireCommittedInput: true, inputCommit: input, allowLateChanges: true })
+    assert.equal(lateHead.defects.filter((d) => d.kind === 'commit-mismatch').length, 0, JSON.stringify(lateHead.defects))
+    assert.ok(lateHead.lateChanges.some((lc) => lc.kind === 'head-advanced'))
+
+    // 本轮记账是工作区快照 commit（art === consumedInputCommit，parent 是起点 input）：同样允许
+    const lateSnap = assessBaseline({
+      repoRoot: dir, artifactCommit: snap, consumedInputCommit: snap, inputCommit: input, requireCommittedInput: true, allowLateChanges: true,
+    })
+    assert.equal(lateSnap.defects.filter((d) => d.kind === 'commit-mismatch').length, 0, JSON.stringify(lateSnap.defects))
+
+    // 无关分支分叉产物：即使 allowLateChanges 也必须报错
+    git(['switch', '-q', '-c', 'side', input])
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'x')
+    git(['add', 'b.txt'])
+    git(['commit', '-qm', 'side'])
+    const sideCommit = git(['rev-parse', 'HEAD'])
+    git(['switch', '-q', '-'])
+    const wrongBranch = assessBaseline({
+      repoRoot: dir, artifactCommit: sideCommit, consumedInputCommit: sideCommit, inputCommit: input, requireCommittedInput: true, allowLateChanges: true,
+    })
+    assert.ok(wrongBranch.defects.some((d) => d.kind === 'commit-mismatch'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

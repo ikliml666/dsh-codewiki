@@ -16,7 +16,10 @@ import z from '@deepseek-ai/schemastery'
 import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { collectChangeSet } from './lib/change-set.js'
 import { evaluateAutoUpdatePause, configFingerprintOf, DEFAULT_PARTIAL_PAUSE_STREAK } from './lib/auto-update-guard.js'
-import { withQuotepathOff, decodeGitPaths } from './lib/git-paths.js'
+import { withQuotepathOff, decodeGitPaths, addWikiPaths } from './lib/git-paths.js'
+import {
+  DIRTY_TASK_MARKER, syncDirtyCleanerTasks, parseProviderModel, isGitRepoDir,
+} from './lib/dirty-workspace-cleaner.js'
 import {
   buildUpdateRecord, saveUpdateRecord,
   describeOutcome, TERMINAL, UPDATE_RECORD_REL,
@@ -114,6 +117,9 @@ export const Config = z.object({
   autoCommit: z.boolean().default(true).volatile().description('编译完成后由插件自己在主题分支上提交产物再合并回原分支（只 add .codewiki/ 与 CodeWiki.md，建议 docs(wiki) 前缀；不动其它改动）：会话模型因此无需等待编译完成、也无需提交；非 git 仓库或提交失败时降级为提醒会话模型提交'),
   excludePaths: z.string().default('').volatile().description('排除清单：这些目录（含子目录）不编译 CodeWiki。换行/分号/逗号分隔绝对路径'),
   mainBranchOnly: z.boolean().default(true).volatile().description('仅编译主分支（默认开启）：只在主分支（origin/HEAD 指向的分支，或本地 main/master）编译 CodeWiki；其他分支与 detached HEAD 手动提交时报错提示，自动更新与 429 接力静默跳过。关闭后允许任意分支编译'),
+  dirtyWorkspaceTask: z.boolean().default(true).volatile().description('脏工作区自动清理任务：自动编译遇到未提交源码改动时跳过并暂停，同时通过宿主定时任务在该仓库目录新建独立会话提交源码（不碰 .codewiki/ 与 CodeWiki.md，不触发编译），仓库干净后任务自动暂停'),
+  dirtyWorkspaceModel: z.string().default('workbuddy/hy4.1-flash').volatile().description('脏工作区清理会话使用的模型（provider/model 格式，默认 workbuddy/hy4.1-flash）：只切换清理会话自己的模型，不影响你的默认模型'),
+  dirtyWorkspaceIntervalMin: z.number().default(30).volatile().description('脏工作区清理定时任务间隔（分钟，最小 5）：宿主每次到点在该工作区新建一个会话检查并提交未提交源码'),
   autoUpdate: z.boolean().default(false).volatile().description('自动更新：定时扫描已编译过的工作区，检测到变更自动提交增量编译（scope=auto）'),
   autoUpdateMin: z.number().default(30).volatile().description('自动更新扫描间隔（分钟），最小 5'),
   workspaceOnly: z.boolean().default(true).volatile().description('任务页只显示属于已添加 dsh 工作区（宿主工作区列表）的任务'),
@@ -239,6 +245,9 @@ export function liveConfig(config) {
     articleLanguage: String(val(c.articleLanguage) ?? '').trim() || '中文',
     excludePaths: String(val(c.excludePaths) ?? ''),
     mainBranchOnly: val(c.mainBranchOnly) !== false,
+    dirtyWorkspaceTask: val(c.dirtyWorkspaceTask) !== false,
+    dirtyWorkspaceModel: String(val(c.dirtyWorkspaceModel) ?? '').trim() || 'workbuddy/hy4.1-flash',
+    dirtyWorkspaceIntervalMin: Math.max(5, Number(val(c.dirtyWorkspaceIntervalMin)) || 30),
     autoUpdate: val(c.autoUpdate) === true,
     autoUpdateMin: Math.max(5, Number(val(c.autoUpdateMin)) || 30),
     autoCommit: val(c.autoCommit) !== false,
@@ -2087,6 +2096,14 @@ export function createJobService(config) {
         throw new Error(mb.reason)
       }
     }
+    // 自动编译不在脏工作区上白跑：质量门与基线推进都以已提交 HEAD 为准，
+    // 编译中途/收尾有未提交源码只会制造 uncommitted-input partial 或空转增量。
+    // 手动编译（auto=false）仍允许用户显式触发；自动入口统一在这里拦。
+    if (auto && hasUncommittedSource(cwd)) {
+      const msg = '工作区存在未提交源码改动，已跳过自动编译以免白跑；脏工作区清理任务会在该仓库提交源码后自动恢复'
+      console.info(`[codewiki] 跳过脏工作区自动编译 ${cwd}：${msg}`)
+      return { skipped: 'dirty-source', reason: msg }
+    }
     // 空仓库闸门（1.2.1）：目录里扫不出任何可编译源文件（空壳、只剩 .codewiki 骨架、
     // 只剩 node_modules 的残留）就不提交——否则本地规划必然以「仓库没有可编译的源码文件」
     // 失败，而自动调度下一轮又把它扫回来，攒出一屏同样的失败任务。
@@ -3568,10 +3585,8 @@ export function autoCommitWiki(cwd, { jobId = null } = {}) {
       return { committed: false, reason: '仓库未配置 git user.name/user.email' }
     }
     const commitOn = () => {
-      // 不在 pathspec 里显式写 checkpoint 的 :(exclude)：Git 遇到显式点名（含 exclude）的
-      // ignored 路径会直接报「paths are ignored」退出 1；.gitignore 本身已忽略该目录与 .lock。
-      const add = run('add', '--', ...paths)
-      if (add.status !== 0) return { committed: false, reason: `git add 失败：${(add.stderr || add.stdout || '').trim().slice(0, 600)}` }
+      const added = addWikiPaths(run, paths, (rel) => fs.existsSync(path.join(cwd, rel)))
+      if (!added.ok) return { committed: false, reason: added.error }
       const stagedOut = out(run('diff', '--cached', '--name-only', '--', ...paths))
       // add 后仍无暂存内容：路径被 .gitignore 忽略（.codewiki 常被忽略）
       if (!stagedOut) {
@@ -4024,6 +4039,57 @@ export function apply(ctx, config) {
   const scanTimer = setInterval(() => { void autoScan() }, Math.max(100, Number(process.env.DSH_CODEWIKI_AUTO_SCAN_MS) || 60000))
   scanTimer.unref?.()
   if (typeof ctx.effect === 'function') ctx.effect(() => () => clearInterval(scanTimer))
+
+  // 脏工作区清理：通过宿主 ScheduleService 在对应仓库目录定时新建会话，
+  // 用 dirtyWorkspaceModel（默认 workbuddy/hy4.1-flash）提交未提交源码（不碰 wiki 产物）。
+  if (typeof ctx.on === 'function') {
+    ctx.on('session/event', (session, event) => {
+      if (event?.type !== 'session/title') return
+      const title = String(event.data?.title || '')
+      if (!title.startsWith(DIRTY_TASK_MARKER)) return
+      // nameSession 在 resolveTarget 内同步 rename，随后 followup 之前还有 microtask 边界；
+      // queueMicrotask 在 resolveTarget 返回后继续投递链之前执行，且避开 append 重入限制。
+      queueMicrotask(() => {
+        try {
+          if (liveConfig(config).dirtyWorkspaceTask === false) return
+          const agent = ctx.get('agents')?.get?.(session.id) || (session.id && ctx.agents?.get?.(session.id))
+          if (!agent?.model?.select) return
+          const { provider, model } = parseProviderModel(liveConfig(config).dirtyWorkspaceModel)
+          agent.model.select({ provider, model })
+        } catch (err) {
+          ctx.logger?.warn?.(`codewiki 脏工作区会话切模型失败：${err?.message || err}`)
+        }
+      })
+    })
+  }
+  let dirtySyncBusy = false
+  const syncDirtyCleaners = async () => {
+    if (dirtySyncBusy || liveConfig(config).dirtyWorkspaceTask === false) return
+    const schedule = ctx.get('schedule')
+    if (!schedule?.create || !schedule?.list) return
+    dirtySyncBusy = true
+    try {
+      const candidates = new Set()
+      for (const d of loadKnownRepos()) if (isGitRepoDir(d)) candidates.add(d)
+      for (const j of (service.list?.() || [])) if (j?.cwd && isGitRepoDir(j.cwd)) candidates.add(j.cwd)
+      await syncDirtyCleanerTasks({
+        schedule,
+        candidateCwds: [...candidates],
+        isDirty: hasUncommittedSource,
+        intervalMinutes: liveConfig(config).dirtyWorkspaceIntervalMin,
+        isExcluded: (dir) => Boolean(excludedItem(dir, liveConfig(config).excludePaths)),
+        log: (m) => ctx.logger?.warn?.(`codewiki 脏工作区清理：${m}`),
+      })
+    } catch (err) {
+      ctx.logger?.warn?.(`codewiki 脏工作区清理任务同步失败：${err?.message || err}`)
+    } finally {
+      dirtySyncBusy = false
+    }
+  }
+  const dirtyTimer = setInterval(() => { void syncDirtyCleaners() }, Math.max(30000, Number(process.env.DSH_CODEWIKI_DIRTY_SYNC_MS) || 60000))
+  dirtyTimer.unref?.()
+  if (typeof ctx.effect === 'function') ctx.effect(() => () => clearInterval(dirtyTimer))
+  setTimeout(() => { void syncDirtyCleaners() }, 3000).unref?.()
   ctx.inject?.(['tools'], (rc) => {
     const tools = rc?.tools ?? rc
     if (!tools?.register) return

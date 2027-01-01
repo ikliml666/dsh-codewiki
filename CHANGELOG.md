@@ -5,8 +5,15 @@
 ### Added
 
 - **仅编译主分支（`mainBranchOnly`，默认开启）**：只在仓库主分支（优先按 `origin/HEAD` 识别，回退本地 `main` / `master`）编译 CodeWiki；在非主分支（含 detached HEAD）手动触发工具或面板编译时给出明确报错提示，自动更新扫描与 429 接力静默跳过（不空跑引擎）。可在设置页「调度与排除」关闭。
+- **脏工作区定时任务自动清理（`dirtyWorkspaceTask` 默认开启）**：自动编译检测到源码区有未提交改动时立即跳过本轮并暂停自动更新；插件通过宿主原生 `ScheduleService` 为每个脏 git 仓库建立周期定时任务（默认每 30 分钟，可配 `dirtyWorkspaceIntervalMin`），每次触发在**该仓库工作区新建独立会话**处理并提交源码改动（prompt 明确禁止触碰 `.codewiki/` 与 `CodeWiki.md`、禁止 push/切分支/reset）。清理会话的模型自动切换为 `dirtyWorkspaceModel`（默认 `workbuddy/hy4.1-flash`，通过 `agent.model.select` 仅改该会话模型，不动用户全局默认模型）。仓库变干净后任务自动暂停，再次变脏自动恢复；可在设置中关闭整个机制。
 
 ### Fixed
+
+- **额度浪费全链路收口（基线不推进 → diff 膨胀 → full_fallback 全量重写 → 重试放大循环）**：
+  1. **删除模块预算扩容重跑**：`entry.py` `agent_retries` 固定为 1，移除 `install_module_budget_retry`；`fsoft_runtime.py` 移除 `_run_leaf_once` 外层预算撞限扩容重跑包装（Python 侧单叶重试放大链路彻底断掉）。
+  2. **编译期间新提交/工作区改动不再把整轮打成 partial 卡死基线**：质量门开启 `allowLateChanges`（并把 `consumedInputCommit` 快照 commit 与分支提交严格区分——要求 `parent === inputCommit` 且未挂任何 ref，杜绝旁支 commit 冒充快照绕过校验）；推进基线只写分支上真实的起点提交 `inputCommit`（不挂 ref 的临时快照 sha 不进 `_meta.yaml`），并同步对齐落盘 `metadata.json` 的 `generation_info.commit_id`，防止下一轮 updater 读错 `old_commit` 或触发 `full_fallback` 全量重写。
+  3. **`git add` 目录 pathspec 命中 ignored 临时目录失败**：新增 `git-paths.js` `addWikiPaths`，先用 `git ls-files -co --exclude-standard -z` 枚举非忽略文件分批精确 `git add`（另处理已删除项 `git add -u`），`autoCommitWiki` 与 `commitWikiArtifacts` 共用，`.codewiki/temp/` 等 ignored 残留目录不再导致 34/34 篇文章写完后 commit 失败、基线文件滞留工作区未入库。
+  4. **Token 用量统计漏计**：`llm-bridge.js` 每次上游 attempt 结束累加 `inputTokens`/`outputTokens`/`cachedTokens`，`native-run.js` 在引擎自报 `usage` 缺失或为 0 时用桥累计值兜底（流中断/切备选重发消耗的 token 不再显示为 0）。
 
 - **修复 Windows 反斜杠路径聚类归属失败并进一步省去串行归并开销**：当依赖图 `relative_path` 为 `android\\...` 反斜杠而模型回传正斜杠路径时，旧归一化匹配失败返回空导致聚类退化为目录硬切，甚至抛 `Invalid module file coverage: missing=[...]` 或 `_structural_fallback` `KeyError`。现统一将文件归属键规范化为正斜杠，新聚类树校验前先补齐归属；聚类 prompt 去掉 `Firstly reason` 散文诱导改为直接输出 JSON（省去平均约两千 token 的解释输出），`min_modules_for_super_grouping` 由 3 提高到 10（顶层 4–10 个模块不再白跑一次 15–30s 的串行 super-group 归并）。
 - **聚类模块与准备阶段全方位提速**：① 聚类 prompt 只让模型回传文件路径并去掉上下文树中的组件明细，真实仓库单次聚类输入 token 从 7985 降到 2241（-71.9%）；② 单批聚类纳入磁盘批次缓存与并发调度（原 `if True` 绕过），缓存写入加进程内文件锁合并防并发覆盖与 WinError 5；③ 兄弟子模块并发聚类（快照隔离）、多父模块重聚类并发执行并加全局聚类并发上限 6；④ 增量 Step 4 仅在模块树结构变动率 `r_tree >= tau_tree` 时才回退全量重建——此前仅 `r_leaf >= 0.5` 就回退，在树结构几乎未变时误删 31+ 篇已写文档重跑全量聚类与全量写作（本次真实 54 文件变更实测 `r_leaf=0.86, r_tree=0.00` 免回退，只增量写 19 篇）；⑤ 增量回退全量时复用已构建的依赖图（省一次全仓扫描；此前版本已落地的依赖图构建优化实测 122.31s → 约 1.5s）；⑥ 非增量聚类进度条按已完成聚类 LLM 调用数平滑推进，消除「聚类模块 0%」长时间卡死观感。

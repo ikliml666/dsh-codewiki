@@ -993,7 +993,7 @@ def action_generate(request_id, payload, is_update=False):
     except (TypeError, ValueError):
         request_limit = 0
     config["request_limit"] = max(1, min(request_limit, 1000)) if request_limit > 0 else 300
-    config["agent_retries"] = 3
+    config["agent_retries"] = 1
     config["use_gitignore"] = True
     config["prompt_caching"] = True
     # 阶段 6.8：把**我们自己的 wiki 产物**排除出源码分析面。
@@ -1068,8 +1068,7 @@ def action_generate(request_id, payload, is_update=False):
 
         # 增量轮：叶子按上游串行执行。文件归属补齐所有增量都需要（上游 Step 6.1 有覆盖校验）；
         # 断点续跑包装只在 resume=True 时挂载，全新一轮绝不读取或跳过旧断点。
-        from fsoft_runtime import install_incremental_adapters, install_module_budget_retry
-        install_module_budget_retry()
+        from fsoft_runtime import install_incremental_adapters
         if is_update:
             install_incremental_adapters(resume=True, repo_path=str(repo_path))
 

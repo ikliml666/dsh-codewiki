@@ -193,8 +193,8 @@ class CrossTaskCheckpointTests(unittest.TestCase):
         self.assertFalse(store.exists(), "全部叶子完成后断点仓库必须清理")
 
     def test_partial_finish_without_crash_keeps_checkpoint_for_next_task(self):
-        """叶子持续撞预算（扩容到顶仍失败）导致本轮正常返回时，断点仍保留供下轮续跑。"""
-        src = "import fsoft_runtime as fr\nfr.MAX_REQUEST_LIMIT = 200\n" + _COMMON
+        """叶子撞预算失败导致本轮正常返回时，断点仍保留供下轮续跑。"""
+        src = "import fsoft_runtime as fr\n" + _COMMON
         phase_code = src + f"""
 fr.install_incremental_adapters(resume=True, repo_path=r"{self.repo}")
 from types import SimpleNamespace
@@ -211,25 +211,32 @@ print("STORE_LEFT", (fr.checkpoint_root(r"{self.repo}") / "plan.json").is_file()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("STORE_LEFT True", r.stdout, r.stdout)
 
-    def test_request_limit_budget_boost_recovers_leaf_and_records_progress(self):
+    def test_request_limit_no_budget_boost_fails_once_then_resumes_next_round(self):
         p1 = _run_phase(self.docs1, self.repo, resume=True, limit_on="B")
         self.assertEqual(p1.returncode, 0, f"{p1.stdout}\n{p1.stderr}")
         traces = [json.loads(l) for l in (self.docs1 / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
         limits_seen = [x["val"] for x in traces if x["kind"] == "leaf_limit_fail" or x["kind"] == "leaf_limit_ok"]
-        self.assertEqual(limits_seen, ["B@200", "B@400"], f"第一次 200 失败、第二次自动扩容到 400 成功：{limits_seen}")
-        self.assertEqual((self.docs1 / "B.md").read_text(encoding="utf-8"), "# complete B\n")
-        self.assertFalse(fr.checkpoint_root(self.repo).exists(), "扩容补全后全部完成，断点仓库清空")
-        # 关键回归断言：扩容重试成功后 record.calls 里绝不能残留 error 非空的 call（否则 entry.py _failed_calls_of 会把整轮误判 partial）
-        self.assertIn("ERRCALLS 0", p1.stdout, f"补全成功后账本不得残留失败调用：{p1.stdout}")
+        self.assertEqual(limits_seen, ["B@200"], f"撞预算不得扩容到 400 整叶重跑：{limits_seen}")
+        self.assertFalse((self.docs1 / "B.md").exists(), "新增失败叶子没有基线页，半成品页回滚后不应残留")
+        self.assertIn("ERRCALLS 1", p1.stdout, f"失败叶子必须保留失败 CallCost 如实报 partial：{p1.stdout}")
+
+        docs2 = self.docs1.parent / "native-job-2"
+        self._seed_baseline(docs2)
+        p2 = _run_phase(docs2, self.repo, resume=True)
+        self.assertEqual(p2.returncode, 0, f"{p2.stdout}\n{p2.stderr}")
+        traces2 = [json.loads(l) for l in (docs2 / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
+        starts2 = [x["val"].split("@")[0] for x in traces2 if x["kind"] == "leaf_start"]
+        self.assertEqual(starts2, ["B"], f"下一轮续跑只应重试失败的 B：{starts2}")
+        self.assertFalse(fr.checkpoint_root(self.repo).exists(), "续跑完成后断点仓库清空")
 
     def test_persistent_limit_failure_keeps_errors_rolls_back_half_page_and_resumes_only_failed_leaf(self):
         # 首轮基线 B.md 写入标记，以便断言失败叶半成品页被回滚
         (self.docs1 / "B.md").write_text("BASELINE_B\n", encoding="utf-8")
         p1 = _run_phase(self.docs1, self.repo, resume=True, always_limit_on="B")
         self.assertEqual(p1.returncode, 0, f"{p1.stdout}\n{p1.stderr}")
-        # 1) 尝试 200 → 400 → 800 三次后放弃
+        # 1) 只以原始预算 200 跑一次，不扩容重跑
         traces = [json.loads(l) for l in (self.docs1 / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([x["val"] for x in traces if x["kind"] == "leaf_always_limit_fail"], ["B@200", "B@400", "B@800"])
+        self.assertEqual([x["val"] for x in traces if x["kind"] == "leaf_always_limit_fail"], ["B@200"])
         # 2) record.calls 保留 error，entry._failed_calls_of 读得到（不被洗白成 done）
         self.assertIn("ERRCALLS 1", p1.stdout, p1.stdout)
         # 3) B.md 已回滚到基线内容（而非半成品 "# partial B"），且断点未清
