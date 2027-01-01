@@ -93,6 +93,8 @@ window.__ModuleLoader__.load({
       workspaceOnlyHint: '任务页只显示已添加工作区里的任务。',
       techdocs: '导出 TechDocs 站点',
       techdocsHint: '每轮额外导出 Backstage TechDocs 站点到 .codewiki/_techdocs/（约 37 个文件，不进 cw 索引）。',
+      mainBranchOnly: '仅编译主分支',
+      mainBranchOnlyHint: '只在主分支编译；其他分支手动触发会提示，自动更新与接力自动跳过。主分支名按 origin/HEAD 或本地 main/master 识别。',
       serialProjects: '单项目串行',
       serialProjectsHint: '开启时只推进一个仓库；关闭后按并行上限推进。',
       parallelProjects: '并行项目上限',
@@ -346,6 +348,8 @@ window.__ModuleLoader__.load({
       workspaceOnlyHint: 'The jobs tab shows only tasks belonging to added dsh workspaces.',
       techdocs: 'Export TechDocs site',
       techdocsHint: 'Also exports a Backstage TechDocs site to .codewiki/_techdocs/ every run (about 37 files, kept out of the cw index).',
+      mainBranchOnly: 'Main branch only',
+      mainBranchOnlyHint: 'Only compile on the main branch (from origin/HEAD or local main/master). Other branches show a message on manual runs and are skipped by auto-update and relay.',
       serialProjects: 'One project at a time',
       serialProjectsHint: 'Only one repository compiles at a time; later submissions queue. Turn off to compile several repos in parallel.',
       parallelProjects: 'Parallel repo limit',
@@ -949,7 +953,7 @@ window.__ModuleLoader__.load({
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
           'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'fallbackProvider', 'fallbackModel', 'fallbackReasoningEffort', 'effortByStage',
           'excludePaths',
-          'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit',
+          'mainBranchOnly', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit',
           'nativeEngine', 'nativeEnginePython', 'nativeEngineEntry', 'nativeEngineTimeoutMs',
           'updateRung', 'updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree',
         ]
@@ -1617,6 +1621,7 @@ window.__ModuleLoader__.load({
 
             // 4. 调度与排除
             sectionShell('schedule', t('secSchedule'), t('secScheduleHint'), [
+              switchRow(t('mainBranchOnly'), t('mainBranchOnlyHint'), draft.mainBranchOnly !== false, (v) => setPath('mainBranchOnly', v)),
               switchRow(t('autoUpdateLabel'), t('autoUpdateHint'), draft.autoUpdate === true, (v) => setPath('autoUpdate', v)),
               row(t('autoUpdateMinLabel'), t('autoUpdateMinHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 5, step: 5,

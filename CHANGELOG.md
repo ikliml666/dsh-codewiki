@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### Added
+
+- **仅编译主分支（`mainBranchOnly`，默认开启）**：只在仓库主分支（优先按 `origin/HEAD` 识别，回退本地 `main` / `master`）编译 CodeWiki；在非主分支（含 detached HEAD）手动触发工具或面板编译时给出明确报错提示，自动更新扫描与 429 接力静默跳过（不空跑引擎）。可在设置页「调度与排除」关闭。
+
 ### Fixed
 
 - **产物自动提交 `git add` 必失败**：`autoCommitWiki` 与 `commitWikiArtifacts` 原先在 `git add -- .codewiki CodeWiki.md` 后显式追加了 `:(exclude).codewiki/temp/dsh-leaf-checkpoint` 与 `:(exclude)...lock`，而 Git 对 pathspec 里显式点名的 ignored 路径会直接报 `The following paths are ignored` 并返回非零（截断 200 字后只剩 `…/dsh-leaf` 半截路径），导致每轮 34/34 篇文章全部写好却无法自动 commit、残留大量未提交产物。去掉多余的 exclude pathspec（checkpoint 本就由 `.gitignore` 忽略），放宽报错截断到 600 字并保留 ignored 关键行。
