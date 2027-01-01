@@ -592,12 +592,11 @@ window.__ModuleLoader__.load({
       '[data-dscw-rh] { font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); margin-top: 3px; max-width: 68ch; text-wrap: pretty; }',
       '[data-dscw-rl] { display: flex; flex-direction: column; gap: 0; padding-top: 1px; min-width: 0; }',
       '[data-dscw-ctl] { display: flex; flex-direction: column; gap: 5px; min-width: 0; width: 100%; }',
-      '[data-dscw-ctl] input, [data-dscw-control] input { width: 100%; }',
-      '[data-dscw-sec] input, [data-dscw-sec] select, [data-dscw-sec] textarea { appearance: auto; width: 100%; font: inherit; font-size: 12.5px; line-height: 20px; padding: 5px 10px; min-height: 32px; border: 0.5px solid var(--cw-line-strong); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }',
-      '[data-dscw-sec] input:hover:not(:disabled), [data-dscw-sec] select:hover:not(:disabled), [data-dscw-sec] textarea:hover { border-color: color-mix(in srgb, var(--cw-accent) 38%, var(--cw-line-strong)); }',
-      '[data-dscw-sec] input:focus, [data-dscw-sec] select:focus, [data-dscw-sec] textarea:focus { outline: none; border-color: var(--cw-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cw-accent) 14%, transparent); }',
-      '[data-dscw-sec] input:disabled { opacity: .5; cursor: not-allowed; }',
-      '[data-dscw-sec] textarea { min-height: 108px; resize: vertical; line-height: 1.65; font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 12px; }',
+      '[data-dscw-sec] input[data-dscw-input], [data-dscw-sec] select[data-dscw-select], [data-dscw-sec] textarea[data-dscw-p-textarea] { appearance: auto; box-sizing: border-box; width: 100%; font-family: inherit; font-size: 12.5px; line-height: 20px; padding: 5px 10px; height: 34px; border: 1px solid var(--cw-line-strong); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }',
+      '[data-dscw-sec] input[data-dscw-input]:hover:not(:disabled), [data-dscw-sec] select[data-dscw-select]:hover:not(:disabled), [data-dscw-sec] textarea[data-dscw-p-textarea]:hover { border-color: color-mix(in srgb, var(--cw-accent) 38%, var(--cw-line-strong)); }',
+      '[data-dscw-sec] input[data-dscw-input]:focus, [data-dscw-sec] select[data-dscw-select]:focus, [data-dscw-sec] textarea[data-dscw-p-textarea]:focus { outline: none; border-color: var(--cw-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cw-accent) 14%, transparent); }',
+      '[data-dscw-sec] input[data-dscw-input]:disabled { opacity: .5; cursor: not-allowed; }',
+      '[data-dscw-sec] textarea[data-dscw-p-textarea] { height: auto; min-height: 108px; resize: vertical; line-height: 1.65; font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 12px; }',
       '[data-dscw-select] { width: 100%; }',
       '[data-dscw-field] { display: flex; flex-direction: column; gap: 5px; min-width: 0; }',
       '[data-dscw-field] > label { font-size: 12px; font-weight: 500; line-height: 17px; color: var(--dsw-alias-label-secondary); display: flex; align-items: center; justify-content: space-between; gap: 6px; }',
@@ -1180,7 +1179,7 @@ window.__ModuleLoader__.load({
               el('label', null, t(pKey)),
               el('div', { 'data-dscw-field': '' },
                 catalogError
-                  ? el(Input, {
+                  ? el('input', { 'data-dscw-input': '',
                       value: String(draft[pKey] ?? ''),
                       onChange: (e) => setPath(pKey, e.target.value),
                       placeholder: providerPlaceholder,
@@ -1215,7 +1214,7 @@ window.__ModuleLoader__.load({
               el('label', null, t(mKey)),
               el('div', { 'data-dscw-field': '' },
                 (!currentProvider || !Array.isArray(models) || !models.length)
-                  ? el(Input, {
+                  ? el('input', { 'data-dscw-input': '',
                       value: String(draft[mKey] ?? ''),
                       onChange: (e) => setPath(mKey, e.target.value),
                       placeholder: t('batchModelManual'),
@@ -1521,12 +1520,12 @@ window.__ModuleLoader__.load({
                 ),
               ),
 
-              row(t('requestLimit'), t('requestLimitHint'), el(Input, {
+              row(t('requestLimit'), t('requestLimitHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 1, max: 1000, step: 50,
                 value: String(draft.requestLimit ?? 100),
                 onChange: (e) => setPath('requestLimit', e.target.value === '' ? 0 : Number(e.target.value)),
               })),
-              row(t('emptyStreakLimit'), t('emptyStreakLimitHint'), el(Input, {
+              row(t('emptyStreakLimit'), t('emptyStreakLimitHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 0, max: 20, step: 1,
                 value: String(draft.emptyStreakLimit ?? 3),
                 onChange: (e) => setPath('emptyStreakLimit', e.target.value === '' ? 3 : Number(e.target.value)),
@@ -1564,7 +1563,7 @@ window.__ModuleLoader__.load({
                           el('span', { 'data-dscw-mono': '', title: t(k) }, `tau_${k.replace('updateTau', '').toLowerCase()}`),
                           el('span', { 'data-dscw-defchip': '' }, tauDefaults[k]),
                         ),
-                        el(Input, {
+                        el('input', { 'data-dscw-input': '',
                           type: 'number', min: 0, max: 1, step: 0.05,
                           value: String(draft[k] ?? ''),
                           onChange: (e) => setPath(k, e.target.value),
@@ -1586,24 +1585,24 @@ window.__ModuleLoader__.load({
               switchRow(t('workspaceOnly'), t('workspaceOnlyHint'), draft.workspaceOnly !== false, (v) => setPath('workspaceOnly', v)),
               switchRow(t('techdocs'), t('techdocsHint'), draft.techdocs === true, (v) => setPath('techdocs', v)),
               switchRow(t('searchEnabled'), t('searchEnabledHint'), draft.searchEnabled !== false, (v) => setPath('searchEnabled', v)),
-              row(t('searchIndexWaitMs'), t('searchIndexWaitMsHint'), el(Input, {
+              row(t('searchIndexWaitMs'), t('searchIndexWaitMsHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 1, step: 100,
                 value: String(draft.searchIndexWaitMs ?? 5000),
                 onChange: (e) => setPath('searchIndexWaitMs', Number(e.target.value)),
               })),
               switchRow(t('serialProjects'), t('serialProjectsHint'), draft.serialProjects !== false, (v) => setPath('serialProjects', v)),
-              row(t('parallelProjects'), t('parallelProjectsHint'), el(Input, {
+              row(t('parallelProjects'), t('parallelProjectsHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 1, max: 4, step: 1,
                 disabled: draft.serialProjects !== false,
                 value: String(draft.parallelProjects ?? 2),
                 onChange: (e) => setPath('parallelProjects', Math.max(1, Math.min(4, Number(e.target.value) || 2))),
               })),
-              row(t('articleLanguage'), t('articleLanguageHint'), el(Input, {
+              row(t('articleLanguage'), t('articleLanguageHint'), el('input', { 'data-dscw-input': '',
                 value: String(draft.articleLanguage ?? ''),
                 onChange: (e) => setPath('articleLanguage', e.target.value),
                 placeholder: '中文',
               })),
-              row(t('binaryPath'), t('binaryPathHint'), el(Input, {
+              row(t('binaryPath'), t('binaryPathHint'), el('input', { 'data-dscw-input': '',
                 value: String(draft.binaryPath ?? ''),
                 onChange: (e) => setPath('binaryPath', e.target.value),
                 placeholder: 'C:\\…\\cw.exe',
@@ -1613,7 +1612,7 @@ window.__ModuleLoader__.load({
             // 4. 调度与排除
             sectionShell('schedule', t('secSchedule'), t('secScheduleHint'), [
               switchRow(t('autoUpdateLabel'), t('autoUpdateHint'), draft.autoUpdate === true, (v) => setPath('autoUpdate', v)),
-              row(t('autoUpdateMinLabel'), t('autoUpdateMinHint'), el(Input, {
+              row(t('autoUpdateMinLabel'), t('autoUpdateMinHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 5, step: 5,
                 value: String(draft.autoUpdateMin ?? 30),
                 onChange: (e) => setPath('autoUpdateMin', Number(e.target.value)),
@@ -1630,17 +1629,17 @@ window.__ModuleLoader__.load({
             // 5. 原生引擎
             sectionShell('engine', t('secNative'), t('secNativeHint'), [
               switchRow(t('nativeEngine'), t('nativeEngineHint'), draft.nativeEngine !== false, (v) => setPath('nativeEngine', v)),
-              row(t('nativeEnginePython'), t('nativeEnginePythonHint'), el(Input, {
+              row(t('nativeEnginePython'), t('nativeEnginePythonHint'), el('input', { 'data-dscw-input': '',
                 value: String(draft.nativeEnginePython ?? ''),
                 onChange: (e) => setPath('nativeEnginePython', e.target.value),
                 placeholder: 'C:\\…\\python.exe',
               })),
-              row(t('nativeEngineEntry'), t('nativeEngineEntryHint'), el(Input, {
+              row(t('nativeEngineEntry'), t('nativeEngineEntryHint'), el('input', { 'data-dscw-input': '',
                 value: String(draft.nativeEngineEntry ?? ''),
                 onChange: (e) => setPath('nativeEngineEntry', e.target.value),
                 placeholder: 'lib/engine/python/entry.py',
               })),
-              row(t('nativeEngineTimeoutMs'), t('nativeEngineTimeoutMsHint'), el(Input, {
+              row(t('nativeEngineTimeoutMs'), t('nativeEngineTimeoutMsHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 0, step: 60000,
                 value: String(draft.nativeEngineTimeoutMs ?? 0),
                 onChange: (e) => setPath('nativeEngineTimeoutMs', e.target.value === '' ? 0 : Number(e.target.value)),
