@@ -25,8 +25,6 @@
 #   batchProvider:   编译模型提供商（必须是模型设置里已注册的 provider；默认 volces-ark，留空=提交失败）
 #   batchModel:      编译模型 id（默认 glm-5.3-flash，512k 上下文）
 #   batchReasoningEffort: 思考程度档位（取值来自模型目录 reasoning.efforts；留空=模型默认档）
-#   maxConcurrency:  并发上限（1–8，默认 2）
-#   moduleConcurrency: 原生引擎的模块生成并行度（1–8，0=跟随 maxConcurrency）
 #   serialProjects:  单项目串行（默认开；同一时刻只推进一个仓库的编译任务，其余排队）
 #   articleLanguage: 文章语言（默认中文）
 #   updateReminder:  会话系统提示注入 wiki 维护提醒（仅当会话仓库存在 CodeWiki.md；默认开）
@@ -50,5 +48,4 @@
       # config:
       #   batchProvider: volces-ark
       #   batchModel: glm-5.3-flash
-      #   maxConcurrency: 2
       #   nativeEnginePython: E:/path/to/venv/Scripts/python.exe

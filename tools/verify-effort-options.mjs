@@ -206,7 +206,6 @@ const baseConfig = {
   batchModel: 'hy4flash-free',
   batchReasoningEffort: 'high',
   effortByStage: {},
-  maxConcurrency: 4,
   serialProjects: 1,
   parallelProjects: 1,
   articleLanguage: '',

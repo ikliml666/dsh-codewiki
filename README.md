@@ -159,7 +159,6 @@ dsh plugin --profile <你的 profile> add github:ikliml666/dsh-codewiki
    - id: codewiki
      config:
        batchModel: glm-5.3-flash
-       maxConcurrency: 3
    ```
 
    覆盖条目的 `config` 是**整对象替换**：没写的键回落到插件 `Config` 默认值，不会与 bundle 层里的 `config: {}` 深合并。
@@ -202,7 +201,6 @@ URL 里的空格写 `%20`。这条直挂条目由用户自己维护，插件自�
 
 - `nativeEngine`：编译开关，默认 `true`。关闭后不编译。
 - `nativeEnginePython` / `nativeEngineEntry` / `nativeEngineTimeoutMs`：venv 解释器绝对路径 / 入口脚本（一般不用改）/ 单次引擎调用上限（默认 180 分钟）。
-- `maxConcurrency`：请求并发上限，默认 2（1–8，硬顶 8）。
 - `serialProjects`：单项目串行，默认开。开启后同一时刻只推进一个仓库，其余进 `queued`。
 - `binaryPath`：cw 可执行路径；留空优先用 PATH 里的 `cw`，找不到再用插件自带 `bin/cw.exe`。
 

@@ -93,8 +93,6 @@ window.__ModuleLoader__.load({
       workspaceOnlyHint: '任务页只显示已添加工作区里的任务。',
       techdocs: '导出 TechDocs 站点',
       techdocsHint: '每轮额外导出 Backstage TechDocs 站点到 .codewiki/_techdocs/（约 37 个文件，不进 cw 索引）。',
-      maxConcurrency: '默认档并发上限',
-      maxConcurrencyHint: '默认档请求并发 1–8。',
       serialProjects: '单项目串行',
       serialProjectsHint: '开启时只推进一个仓库；关闭后按并行上限推进。',
       parallelProjects: '并行项目上限',
@@ -186,7 +184,6 @@ window.__ModuleLoader__.load({
       overviewTotal: '仓库',
       loadingLabel: '加载中…',
       conflict: '保存冲突：设置已被他处修改，请重试。',
-      invalidConcurrency: '并发上限须为 1–8 的整数。',
       invalidRequestLimit: '单模块请求上限须为 1–1000 的整数。',
       invalidEmptyStreakLimit: '空产出熔断阈值须为 0–20 的整数（0 = 关闭）。',
       panelTitle: '编译任务',
@@ -334,8 +331,6 @@ window.__ModuleLoader__.load({
       workspaceOnlyHint: 'The jobs tab shows only tasks belonging to added dsh workspaces.',
       techdocs: 'Export TechDocs site',
       techdocsHint: 'Also exports a Backstage TechDocs site to .codewiki/_techdocs/ every run (about 37 files, kept out of the cw index).',
-      maxConcurrency: 'Default-tier concurrency',
-      maxConcurrencyHint: 'In-flight requests for the default tier (batchModel), 1–8.',
       serialProjects: 'One project at a time',
       serialProjectsHint: 'Only one repository compiles at a time; later submissions queue. Turn off to compile several repos in parallel.',
       parallelProjects: 'Parallel repo limit',
@@ -415,7 +410,6 @@ window.__ModuleLoader__.load({
       overviewTotal: 'Repos',
       loadingLabel: 'Loading…',
       conflict: 'Save conflict: settings changed elsewhere, please retry.',
-      invalidConcurrency: 'Concurrency cap must be an integer between 1 and 8.',
       invalidRequestLimit: 'Per-module request cap must be an integer between 1 and 1000.',
       invalidEmptyStreakLimit: 'Empty-output breaker must be an integer between 0 and 20 (0 = off).',
       panelTitle: 'Compilation jobs',
@@ -903,7 +897,7 @@ window.__ModuleLoader__.load({
 
         // 设置页可自动保存的字段表：新增字段必须同时进这里与渲染，否则改了不会落盘。
         const SAVE_KEYS = [
-          'enabled', 'binaryPath', 'maxConcurrency', 'searchEnabled', 'searchIndexWaitMs',
+          'enabled', 'binaryPath', 'searchEnabled', 'searchIndexWaitMs',
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
           'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'effortByStage',
           'excludePaths',
@@ -1152,8 +1146,6 @@ window.__ModuleLoader__.load({
           const [saveState, setSaveState] = React.useState('idle') // idle | saving | saved | error
 
           const validateDraft = (d) => {
-            const concurrency = Number(d?.maxConcurrency)
-            if (Number.isFinite(concurrency) && (concurrency < 1 || concurrency > 8 || !Number.isInteger(concurrency))) return t('invalidConcurrency')
             // 单模块请求上限：拦住非整数与越界，避免 0 或负数被当成「不限制」
             const reqLimit = Number(d?.requestLimit)
             if (!Number.isInteger(reqLimit) || reqLimit < 1 || reqLimit > 1000) return t('invalidRequestLimit')
@@ -1294,20 +1286,11 @@ window.__ModuleLoader__.load({
                   ),
                 ),
               ),
-              // 并发与语言：决定同时开多少条请求、同时推进几个仓库、写什么语言的文章。
+              // 并发与语言：决定同时推进几个仓库、写什么语言的文章。
               // 和上面的行为开关分开放——它们是「怎么跑」，开关是「要不要跑」。
               el('section', { 'data-dscw-sec': '' },
                 el('div', { 'data-dscw-head': '' }, el('h4', null, t('secScale'))),
                 el('div', { 'data-dscw-grid': '' },
-                  el('label', null, t('maxConcurrency')),
-                  el('div', { 'data-dscw-field': '' },
-                    el(Input, {
-                      value: String(draft.maxConcurrency ?? 2),
-                      onChange: (e) => setPath('maxConcurrency', Number(e.target.value)),
-                      placeholder: '2',
-                    }),
-                    el('div', { 'data-dscw-hint': '' }, t('maxConcurrencyHint')),
-                  ),
                   el('div', { 'data-dscw-toggle': '' },
                     el('label', null, t('serialProjects')),
                     el(Switch, {
@@ -1974,7 +1957,7 @@ window.__ModuleLoader__.load({
             if (e.phase) bits.push(`[${e.phase}]`)
             if (e.kind) bits.push(e.kind)
             if (e.detail) bits.push(String(e.detail))
-            else if (e.method) bits.push(`${e.method} ${e.path ?? ''} ${e.status ?? ''} ${e.ms ?? ''}ms`)
+            else if (e.method) bits.push(`${e.method} ${e.path ?? ''} ${e.status ?? ''} ${e.ms ?? ''}ms${e.tools ? `  ${e.tools}` : ''}`)
             else if (e.text) bits.push(String(e.text).slice(0, 200))
             else if (e.message) bits.push(String(e.message).slice(0, 200))
             else if (e.reason) bits.push(String(e.reason))
