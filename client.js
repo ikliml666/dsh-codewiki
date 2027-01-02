@@ -129,6 +129,8 @@ window.__ModuleLoader__.load({
       emptyStreakLimitHint: '连续这么多次「上游返回 200 却没有任何正文/工具调用」就停发，不再把额度烧在注定失败的调用上；已写文章照常落盘。0 = 关闭。',
       leafNoProgressLimit: '无净进展熔断',
       leafNoProgressLimitHint: '同一片叶子的编辑连续这么多次写操作后文件状态仍是出现过的旧状态（来回改又撤销的振荡），就中止该叶记为部分完成，不再烧到请求上限。0 = 关闭。',
+      staleFixConcurrency: '陈旧引用修复并发',
+      staleFixConcurrencyHint: '写完叶子后的陈旧引用修复（Step 6.2）按页并发出队，同时最多修几页（1–8）。默认 2；调高更快但请求更密、更易撞限流，1 = 串行。',
       batchProvider: '模型提供商',
       batchProviderHint: '模型设置里已注册的提供商；凭证由宿主按它解析。',
       batchProviderMissing: '目录不可用，请手填 provider id',
@@ -205,6 +207,7 @@ window.__ModuleLoader__.load({
       invalidRequestLimit: '单模块请求上限须为 1–1000 的整数。',
       invalidEmptyStreakLimit: '空产出熔断阈值须为 0–20 的整数（0 = 关闭）。',
       invalidLeafNoProgressLimit: '无净进展熔断阈值须为 0–30 的整数（0 = 关闭）。',
+      invalidStaleFixConcurrency: '陈旧引用修复并发须为 1–8 的整数。',
       panelTitle: '编译任务',
       panelEmpty: '暂无编译任务——在会话里运行 codewiki_generate 开始编译。',
       stageQueued: '排队中',
@@ -377,6 +380,8 @@ window.__ModuleLoader__.load({
       emptyStreakLimitHint: 'Stop sending once the upstream returns 200 with no text and no tool call this many times in a row, so budget is not burned on calls that cannot succeed; articles already written still land. 0 = off.',
       leafNoProgressLimit: 'No-progress breaker',
       leafNoProgressLimitHint: 'Abort a leaf and mark it partially done once this many write operations in a row leave the files in an already-seen state (edit/undo oscillation), instead of burning up to the request cap. 0 = off.',
+      staleFixConcurrency: 'Stale-reference fix concurrency',
+      staleFixConcurrencyHint: 'How many pages the post-write stale-reference fix (Step 6.2) may repair at once (1–8). Default 2; higher is faster but sends denser requests and hits rate limits sooner; 1 = serial.',
       batchProvider: 'Model provider',
       batchProviderHint: 'A provider from model settings; the host resolves credentials.',
       batchProviderMissing: 'Catalog unavailable — type the provider id',
@@ -453,6 +458,7 @@ window.__ModuleLoader__.load({
       invalidRequestLimit: 'Per-module request cap must be an integer between 1 and 1000.',
       invalidEmptyStreakLimit: 'Empty-output breaker must be an integer between 0 and 20 (0 = off).',
       invalidLeafNoProgressLimit: 'No-progress breaker must be an integer between 0 and 30 (0 = off).',
+      invalidStaleFixConcurrency: 'Stale-reference fix concurrency must be an integer between 1 and 8.',
       panelTitle: 'Compilation jobs',
       panelEmpty: 'No compilation jobs yet — run codewiki_generate in a session to start one.',
       stageQueued: 'Queued',
@@ -963,7 +969,7 @@ window.__ModuleLoader__.load({
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
           'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'fallbackProvider', 'fallbackModel', 'fallbackReasoningEffort', 'effortByStage',
           'excludePaths',
-          'mainBranchOnly', 'dirtyWorkspaceTask', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit', 'leafNoProgressLimit',
+          'mainBranchOnly', 'dirtyWorkspaceTask', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit', 'leafNoProgressLimit', 'staleFixConcurrency',
           'nativeEngine', 'nativeEnginePython', 'nativeEngineEntry', 'nativeEngineTimeoutMs',
           'updateRung', 'updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree',
         ]
@@ -1313,6 +1319,12 @@ window.__ModuleLoader__.load({
               const noProg = Number(noProgRaw)
               if (!Number.isInteger(noProg) || noProg < 0 || noProg > 30) return t('invalidLeafNoProgressLimit')
             }
+            // 陈旧引用修复并发：1–8，缺省按默认 2。
+            const staleConcRaw = d?.staleFixConcurrency
+            if (staleConcRaw !== undefined && staleConcRaw !== null && staleConcRaw !== '') {
+              const staleConc = Number(staleConcRaw)
+              if (!Number.isInteger(staleConc) || staleConc < 1 || staleConc > 8) return t('invalidStaleFixConcurrency')
+            }
             return null
           }
 
@@ -1560,6 +1572,11 @@ window.__ModuleLoader__.load({
                 type: 'number', min: 0, max: 30, step: 1,
                 value: String(draft.leafNoProgressLimit ?? 6),
                 onChange: (e) => setPath('leafNoProgressLimit', e.target.value === '' ? 6 : Number(e.target.value)),
+              })),
+              row(t('staleFixConcurrency'), t('staleFixConcurrencyHint'), el('input', { 'data-dscw-input': '',
+                type: 'number', min: 1, max: 8, step: 1,
+                value: String(draft.staleFixConcurrency ?? 2),
+                onChange: (e) => setPath('staleFixConcurrency', e.target.value === '' ? 2 : Number(e.target.value)),
               })),
 
               el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'stages' },
