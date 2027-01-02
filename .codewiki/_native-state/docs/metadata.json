@@ -1,17 +1,17 @@
 {
   "generation_info": {
-    "timestamp": "2026-12-29T01:53:28.453815+00:00",
+    "timestamp": "2027-01-02T11:48:57.933945+00:00",
     "provider": "openai-compatible",
-    "main_model": "hy4.1-flash",
+    "main_model": "deepseek-v4.1-flash",
     "generator_version": "2.0.0",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
-    "commit_id": "c59fc086c2120966c7aa4c16cb41880c9f95e220",
+    "commit_id": "db187d5f038e8a25e9a379f85c5b7c3f4fe6da84",
     "language": "中文",
     "layout": "hierarchical"
   },
   "statistics": {
-    "total_components": 696,
-    "leaf_nodes": 91,
+    "total_components": 785,
+    "leaf_nodes": 102,
     "max_depth": 2
   },
   "files_generated": [
@@ -39,10 +39,8 @@
     "Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md",
     "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md",
     "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md",
-    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_job_state.md",
-    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_python_runtime.md",
-    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_quality_gate.md",
-    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_workspace_search.md",
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_engine.md",
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/search.md",
     "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md",
     "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_graph_probes.md",
     "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_search.md",
@@ -56,123 +54,115 @@
     "cost_status": "unknown",
     "incomplete": false,
     "unknown_usage_calls": 0,
-    "n_calls": 735,
+    "n_calls": 764,
     "totals": {
-      "input_tokens": 36227867,
-      "output_tokens": 439681,
-      "cache_read_tokens": 32488896,
+      "input_tokens": 22530323,
+      "output_tokens": 545425,
+      "cache_read_tokens": 20594560,
       "cache_write_tokens": 0,
-      "requests": 735,
-      "total_tokens": 36667548
+      "requests": 764,
+      "total_tokens": 23075748
     },
     "by_phase": {
       "update": {
-        "calls": 1,
-        "input_tokens": 2541,
-        "output_tokens": 4427,
-        "cache_read_tokens": 0,
+        "calls": 754,
+        "input_tokens": 22342460,
+        "output_tokens": 434827,
+        "cache_read_tokens": 20594560,
         "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 6968,
-        "unpriced_calls": 1
-      },
-      "clustering": {
-        "calls": 2,
-        "input_tokens": 4277,
-        "output_tokens": 18087,
-        "cache_read_tokens": 0,
-        "cache_write_tokens": 0,
-        "requests": 2,
-        "total_tokens": 22364,
-        "unpriced_calls": 2
-      },
-      "modules": {
-        "calls": 728,
-        "input_tokens": 36167114,
-        "output_tokens": 365048,
-        "cache_read_tokens": 32488896,
-        "cache_write_tokens": 0,
-        "requests": 728,
-        "total_tokens": 36532162,
-        "unpriced_calls": 728
+        "requests": 754,
+        "total_tokens": 22777287,
+        "unpriced_calls": 754
       },
       "parent_modules": {
-        "calls": 3,
-        "input_tokens": 46945,
-        "output_tokens": 36586,
+        "calls": 9,
+        "input_tokens": 180462,
+        "output_tokens": 99548,
         "cache_read_tokens": 0,
         "cache_write_tokens": 0,
-        "requests": 3,
-        "total_tokens": 83531,
-        "unpriced_calls": 3
+        "requests": 9,
+        "total_tokens": 280010,
+        "unpriced_calls": 9
       },
       "overview": {
         "calls": 1,
-        "input_tokens": 6990,
-        "output_tokens": 15533,
+        "input_tokens": 7401,
+        "output_tokens": 11050,
         "cache_read_tokens": 0,
         "cache_write_tokens": 0,
         "requests": 1,
-        "total_tokens": 22523,
+        "total_tokens": 18451,
         "unpriced_calls": 1
       }
     },
     "by_model": {
-      "hy4.1-flash": {
-        "calls": 735,
-        "input_tokens": 36227867,
-        "output_tokens": 439681,
-        "cache_read_tokens": 32488896,
+      "deepseek-v4.1-flash": {
+        "calls": 188,
+        "input_tokens": 6142582,
+        "output_tokens": 149191,
+        "cache_read_tokens": 5586944,
         "cache_write_tokens": 0,
-        "requests": 735,
-        "total_tokens": 36667548,
-        "unpriced_calls": 735
+        "requests": 188,
+        "total_tokens": 6291773,
+        "unpriced_calls": 188
+      },
+      "hy4.1-flash": {
+        "calls": 576,
+        "input_tokens": 16387741,
+        "output_tokens": 396234,
+        "cache_read_tokens": 15007616,
+        "cache_write_tokens": 0,
+        "requests": 576,
+        "total_tokens": 16783975,
+        "unpriced_calls": 576
       }
     },
     "unpriced_models": [
+      "deepseek-v4.1-flash",
       "hy4.1-flash"
     ]
   },
   "last_update": {
-    "run_id": "037eb13a-4723-4419-afc5-02d1b514523e",
-    "started_at": "2026-12-29T09:01:45+0800",
-    "outcome": "full_fallback",
-    "finished_at": "2026-12-29T09:06:55+0800",
+    "run_id": "a28ec06c-418f-408f-a962-9f280b8315f3",
+    "started_at": "2027-01-02T18:37:16+0800",
+    "outcome": "incremental",
+    "finished_at": "2027-01-02T19:48:57+0800",
     "rung": "3",
     "revision": {
-      "old_commit": "cfba646724bf4f609ba991339d00e60ddbe6152f",
-      "new_commit": "c59fc086c2120966c7aa4c16cb41880c9f95e220",
+      "old_commit": "c59fc086c2120966c7aa4c16cb41880c9f95e220",
+      "new_commit": "db187d5f038e8a25e9a379f85c5b7c3f4fe6da84",
       "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
     },
     "diff_counts": {
-      "added": 40,
-      "deleted": 4,
-      "interface": 2,
-      "body": 59,
-      "edge": 1,
+      "added": 119,
+      "deleted": 30,
+      "interface": 3,
+      "body": 69,
+      "edge": 0,
       "renamed": 0
     },
-    "n_active": 0,
-    "n_adopted": 42,
+    "n_active": 18,
+    "n_adopted": 81,
     "n_adopted_by_agent": 0,
     "fallback": {
-      "r_leaf": 0.7083333333333334,
-      "r_tree": 0.16666666666666666,
-      "n_active": 17,
-      "n_leaves": 24,
-      "n_structural": 4,
+      "fired": false,
+      "n_active": 18,
+      "n_leaves": 20,
+      "n_structural": 2,
+      "note": "high leaf churn (r_leaf=0.90) with stable module tree (r_tree=0.10 < tau_tree=0.3); updating active leaves incrementally instead of full fallback",
+      "r_leaf": 0.9,
+      "r_tree": 0.1,
       "tau_full": 0.5,
-      "tau_tree": 0.3,
-      "fired": true
+      "tau_tree": 0.3
     },
-    "n_calls": 735,
+    "n_calls": 764,
     "usage_total": {
-      "input_tokens": 36227867,
-      "output_tokens": 439681,
-      "cache_read_tokens": 32488896,
+      "input_tokens": 22530323,
+      "output_tokens": 545425,
+      "cache_read_tokens": 20594560,
       "cache_write_tokens": 0,
-      "requests": 735,
-      "total_tokens": 36667548
+      "requests": 764,
+      "total_tokens": 23075748
     },
     "usage": {
       "schema_version": 2,
@@ -181,94 +171,105 @@
       "cost_status": "unknown",
       "incomplete": false,
       "unknown_usage_calls": 0,
-      "n_calls": 735,
+      "n_calls": 764,
       "totals": {
-        "input_tokens": 36227867,
-        "output_tokens": 439681,
-        "cache_read_tokens": 32488896,
+        "input_tokens": 22530323,
+        "output_tokens": 545425,
+        "cache_read_tokens": 20594560,
         "cache_write_tokens": 0,
-        "requests": 735,
-        "total_tokens": 36667548
+        "requests": 764,
+        "total_tokens": 23075748
       },
       "by_phase": {
         "update": {
-          "calls": 1,
-          "input_tokens": 2541,
-          "output_tokens": 4427,
-          "cache_read_tokens": 0,
+          "calls": 754,
+          "input_tokens": 22342460,
+          "output_tokens": 434827,
+          "cache_read_tokens": 20594560,
           "cache_write_tokens": 0,
-          "requests": 1,
-          "total_tokens": 6968,
-          "unpriced_calls": 1
-        },
-        "clustering": {
-          "calls": 2,
-          "input_tokens": 4277,
-          "output_tokens": 18087,
-          "cache_read_tokens": 0,
-          "cache_write_tokens": 0,
-          "requests": 2,
-          "total_tokens": 22364,
-          "unpriced_calls": 2
-        },
-        "modules": {
-          "calls": 728,
-          "input_tokens": 36167114,
-          "output_tokens": 365048,
-          "cache_read_tokens": 32488896,
-          "cache_write_tokens": 0,
-          "requests": 728,
-          "total_tokens": 36532162,
-          "unpriced_calls": 728
+          "requests": 754,
+          "total_tokens": 22777287,
+          "unpriced_calls": 754
         },
         "parent_modules": {
-          "calls": 3,
-          "input_tokens": 46945,
-          "output_tokens": 36586,
+          "calls": 9,
+          "input_tokens": 180462,
+          "output_tokens": 99548,
           "cache_read_tokens": 0,
           "cache_write_tokens": 0,
-          "requests": 3,
-          "total_tokens": 83531,
-          "unpriced_calls": 3
+          "requests": 9,
+          "total_tokens": 280010,
+          "unpriced_calls": 9
         },
         "overview": {
           "calls": 1,
-          "input_tokens": 6990,
-          "output_tokens": 15533,
+          "input_tokens": 7401,
+          "output_tokens": 11050,
           "cache_read_tokens": 0,
           "cache_write_tokens": 0,
           "requests": 1,
-          "total_tokens": 22523,
+          "total_tokens": 18451,
           "unpriced_calls": 1
         }
       },
       "by_model": {
-        "hy4.1-flash": {
-          "calls": 735,
-          "input_tokens": 36227867,
-          "output_tokens": 439681,
-          "cache_read_tokens": 32488896,
+        "deepseek-v4.1-flash": {
+          "calls": 188,
+          "input_tokens": 6142582,
+          "output_tokens": 149191,
+          "cache_read_tokens": 5586944,
           "cache_write_tokens": 0,
-          "requests": 735,
-          "total_tokens": 36667548,
-          "unpriced_calls": 735
+          "requests": 188,
+          "total_tokens": 6291773,
+          "unpriced_calls": 188
+        },
+        "hy4.1-flash": {
+          "calls": 576,
+          "input_tokens": 16387741,
+          "output_tokens": 396234,
+          "cache_read_tokens": 15007616,
+          "cache_write_tokens": 0,
+          "requests": 576,
+          "total_tokens": 16783975,
+          "unpriced_calls": 576
         }
       },
       "unpriced_models": [
+        "deepseek-v4.1-flash",
         "hy4.1-flash"
       ]
     },
-    "pages_written": [],
-    "pages_removed": [
-      "root_2",
-      "root_2_contract",
-      "root_2_llm_bridge",
-      "root_2_manifest",
-      "root_2_mapping",
-      "root_2_native_run"
+    "pages_written": [
+      "CodeWiki_Generation_Engine_Pipeline",
+      "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+      "client.js",
+      "cordis.patch.yml",
+      "engine",
+      "engine_2",
+      "engine_3",
+      "engine_3_native_run",
+      "engine_3_native_state",
+      "engine_4",
+      "engine_4_entry_protocol",
+      "engine_4_output_validation",
+      "engine_4_runtime_patches",
+      "engine_5",
+      "engine_5_engine",
+      "engine_apply_plan",
+      "engine_article_governance",
+      "engine_change_tracking",
+      "engine_protocol_client",
+      "fsoft-engine",
+      "fsoft-engine_graph_probes",
+      "fsoft-engine_search",
+      "fsoft-engine_update_record_and_packaging",
+      "fsoft-engine_vendored_regression",
+      "index.js",
+      "overview",
+      "search"
     ],
-    "wall_seconds": 309.38,
-    "previous_docs": "C:\\Users\\ik\\AppData\\Local\\Temp\\dsh-codewiki-native-job-my7m18ap-g.prev-c59fc086"
+    "pages_removed": [],
+    "wall_seconds": 4301.16
   },
   "update_history": [
     {
@@ -858,6 +859,155 @@
       ],
       "wall_seconds": 309.38,
       "previous_docs": "C:\\Users\\ik\\AppData\\Local\\Temp\\dsh-codewiki-native-job-my7m18ap-g.prev-c59fc086"
+    },
+    {
+      "run_id": "a28ec06c-418f-408f-a962-9f280b8315f3",
+      "started_at": "2027-01-02T18:37:16+0800",
+      "outcome": "incremental",
+      "finished_at": "2027-01-02T19:48:57+0800",
+      "rung": "3",
+      "revision": {
+        "old_commit": "c59fc086c2120966c7aa4c16cb41880c9f95e220",
+        "new_commit": "db187d5f038e8a25e9a379f85c5b7c3f4fe6da84",
+        "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
+      },
+      "diff_counts": {
+        "added": 119,
+        "deleted": 30,
+        "interface": 3,
+        "body": 69,
+        "edge": 0,
+        "renamed": 0
+      },
+      "n_active": 18,
+      "n_adopted": 81,
+      "n_adopted_by_agent": 0,
+      "fallback": {
+        "fired": false,
+        "n_active": 18,
+        "n_leaves": 20,
+        "n_structural": 2,
+        "note": "high leaf churn (r_leaf=0.90) with stable module tree (r_tree=0.10 < tau_tree=0.3); updating active leaves incrementally instead of full fallback",
+        "r_leaf": 0.9,
+        "r_tree": 0.1,
+        "tau_full": 0.5,
+        "tau_tree": 0.3
+      },
+      "n_calls": 764,
+      "usage_total": {
+        "input_tokens": 22530323,
+        "output_tokens": 545425,
+        "cache_read_tokens": 20594560,
+        "cache_write_tokens": 0,
+        "requests": 764,
+        "total_tokens": 23075748
+      },
+      "usage": {
+        "schema_version": 2,
+        "scope": "this run only (modules resumed from disk cost nothing)",
+        "currency": "USD",
+        "cost_status": "unknown",
+        "incomplete": false,
+        "unknown_usage_calls": 0,
+        "n_calls": 764,
+        "totals": {
+          "input_tokens": 22530323,
+          "output_tokens": 545425,
+          "cache_read_tokens": 20594560,
+          "cache_write_tokens": 0,
+          "requests": 764,
+          "total_tokens": 23075748
+        },
+        "by_phase": {
+          "update": {
+            "calls": 754,
+            "input_tokens": 22342460,
+            "output_tokens": 434827,
+            "cache_read_tokens": 20594560,
+            "cache_write_tokens": 0,
+            "requests": 754,
+            "total_tokens": 22777287,
+            "unpriced_calls": 754
+          },
+          "parent_modules": {
+            "calls": 9,
+            "input_tokens": 180462,
+            "output_tokens": 99548,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "requests": 9,
+            "total_tokens": 280010,
+            "unpriced_calls": 9
+          },
+          "overview": {
+            "calls": 1,
+            "input_tokens": 7401,
+            "output_tokens": 11050,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "requests": 1,
+            "total_tokens": 18451,
+            "unpriced_calls": 1
+          }
+        },
+        "by_model": {
+          "deepseek-v4.1-flash": {
+            "calls": 188,
+            "input_tokens": 6142582,
+            "output_tokens": 149191,
+            "cache_read_tokens": 5586944,
+            "cache_write_tokens": 0,
+            "requests": 188,
+            "total_tokens": 6291773,
+            "unpriced_calls": 188
+          },
+          "hy4.1-flash": {
+            "calls": 576,
+            "input_tokens": 16387741,
+            "output_tokens": 396234,
+            "cache_read_tokens": 15007616,
+            "cache_write_tokens": 0,
+            "requests": 576,
+            "total_tokens": 16783975,
+            "unpriced_calls": 576
+          }
+        },
+        "unpriced_models": [
+          "deepseek-v4.1-flash",
+          "hy4.1-flash"
+        ]
+      },
+      "pages_written": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "client.js",
+        "cordis.patch.yml",
+        "engine",
+        "engine_2",
+        "engine_3",
+        "engine_3_native_run",
+        "engine_3_native_state",
+        "engine_4",
+        "engine_4_entry_protocol",
+        "engine_4_output_validation",
+        "engine_4_runtime_patches",
+        "engine_5",
+        "engine_5_engine",
+        "engine_apply_plan",
+        "engine_article_governance",
+        "engine_change_tracking",
+        "engine_protocol_client",
+        "fsoft-engine",
+        "fsoft-engine_graph_probes",
+        "fsoft-engine_search",
+        "fsoft-engine_update_record_and_packaging",
+        "fsoft-engine_vendored_regression",
+        "index.js",
+        "overview",
+        "search"
+      ],
+      "pages_removed": [],
+      "wall_seconds": 4301.16
     }
   ]
 }

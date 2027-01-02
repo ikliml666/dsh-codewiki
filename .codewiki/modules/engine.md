@@ -1,5 +1,5 @@
 ---
-title: 引擎控制子模块总览
+title: engine
 type: module
 source_files:
   - lib/article-contract.js
@@ -12,108 +12,80 @@ tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine.md
 ---
-# 引擎控制子模块总览
+## 用途
 
-`engine` 子模块是 CodeWiki 生成流水线中紧跟“可信执行”环节的控制层：向上为宿主编排提供可机读的变更证据、引擎执行结果、文章治理判据与落地结果，向下把跨进程通信、工作区变化、存量文章质量问题以及写盘/索引/基线/提交的不确定性收敛为可验证的边界。其核心目标是避免“采不全却当作没有变化”“引擎已死却当作仍在写作”“文章格式坏了却继续入库”“索引或基线失败后留下脏库”等静默错误。
+`engine` 模块围绕 CodeWiki 原生编译流水线提供四类核心能力：四路源码变更采集、Node ↔ Python 引擎协议适配、文章契约与存量治理、以及原生产物的原子落地。它把「源码变化证据」转换为「可入库且可追溯的 Wiki 产物」，并通过显式降级、写集封闭、回滚和终态契约避免脏库与误报 `done`。
 
-本模块包含四个核心文档对应的职责：
+## 架构
 
-| 组件文档 | 核心职责 | 在流水线中的位置 |
-| --- | --- | --- |
-| [engine_change_tracking](engine-change-tracking.md) | 通过只读 `git` 采集 `committed`、`staged`、`unstaged`、`untracked` 四路变化，生成 `ChangeSet`；采集不可信时显式返回 `ok=false` 或 `fallback='full'`，绝不把失败伪装成工作区干净 | 变更感知与增量决议输入 |
-| [engine_protocol_client](engine-protocol-client.md) | 作为 Node 与 Python 引擎之间的 JSON-lines 协议客户端，处理进度、结果、错误、超时、静默判断、取消与进程树清理，并将结果归一为 `EngineResult` | 跨语言执行边界 |
-| [engine_article_governance](engine-article-governance.md) | 提供文章契约检查、存量文章修复与删除判定、编译 Wiki 存在性检测；质量门与落地器共用同一套判定标准 | 入库前质量治理 |
-| [engine_apply_plan](engine-apply-plan.md) | 将质量门裁决转成真实写盘、索引、基线推进与自动提交事务，包含写集封闭、pre-image 快照、回滚、存量坏页发现与清理 | 最终落地阶段 |
-
-## 架构总览
+图 1：核心架构与数据流。
 
 ```mermaid
 flowchart TB
-  subgraph HOST["宿主与编排层"]
-    H["index.js / native-run.js"]
+  subgraph ENGINE["engine 模块"]
+    CS["engine_change_tracking<br/>lib/change-set.js<br/>collectChangeSet 四路采集"]
+    PC["engine_protocol_client<br/>lib/engine/client.js<br/>createProtocolReader / runEngine"]
+    AG["engine_article_governance<br/>lib/article-contract.js / lib/article-repair.js / lib/compiled-wiki.js<br/>inspectArticle / repairArticle / hasCompiledWiki"]
+    AP["engine_apply_plan<br/>lib/engine/apply-plan.js<br/>applyNativeOutput 原子落地"]
   end
 
-  subgraph MOD["engine 子模块"]
-    CS["engine_change_tracking<br/>collectChangeSet / ChangeSet"]
-    PC["engine_protocol_client<br/>runEngine / createProtocolReader"]
-    AG["engine_article_governance<br/>inspectArticle / repairArticle / hasCompiledWiki"]
-    AP["engine_apply_plan<br/>applyNativeOutput"]
-  end
+  GIT["git CLI<br/>committed / staged / unstaged / untracked"]
+  ORCH["原生运行编排<br/>native-run.js"]
+  PY["Python 引擎进程<br/>lib/engine/python/entry.py<br/>JSON-lines hello / progress / error / result"]
+  GATE["质量门裁决<br/>gateNativeOutput"]
+  FS["仓库文件系统与 CLI<br/>git / cw / .codewiki/ / CodeWiki.md"]
 
-  subgraph NEIGHBOR["相邻流水线组件与外部依赖"]
-    QG["quality-gate.js"]
-    PY["Python 引擎 entry.py"]
-    GIT["git CLI"]
-    CW["cw CLI"]
-    DISC["仓库 .codewiki/ 与 CodeWiki.md"]
-  end
-
-  H -->|"增量决议"| CS
-  CS -->|"ChangeSet"| H
-  CS -->|"只读 git 查询"| GIT
-  H -->|"执行请求"| PC
-  PC <-->|"stdin 请求 / stdout JSON-lines"| PY
-  H -->|"产物与执行结果"| QG
-  QG -->|"契约检查与围栏修复"| AG
-  QG -->|"report"| AP
-  AP -->|"存量体检与先修再删"| AG
-  AP -->|"原子写盘与删除"| DISC
-  AP -->|"cw index / cw meta update"| CW
-  AP -->|"自动提交与范围校验"| GIT
-  AG -->|"hasCompiledWiki"| DISC
+  GIT --> CS
+  CS -->|"ChangeSet 与降级信号"| ORCH
+  ORCH --> PC
+  PC <-->|"stdin 请求行 / stdout JSON-lines"| PY
+  PC -->|"EngineResult"| ORCH
+  ORCH -->|"EngineResult 与变化证据"| GATE
+  AG -->|"inspectArticle / repairFences"| GATE
+  GATE -->|"report"| AP
+  AG -->|"auditExistingArticles / healExistingArticles"| AP
+  AP -->|"原子写盘 / 索引 / 基线 / 提交"| FS
 ```
 
-核心依赖与协作关系如下：
-
-- `engine_change_tracking` 只做只读查询，并把 `.codewiki` 与根目录 `CodeWiki.md` 从源码变化中剔除，避免引擎每次产出都被误判为新源码变化。其 `fallback='full'` 是必须遵守的降级信号，调用方不能将空变更集解释为“没有变化”。
-- `engine_protocol_client` 位于 Node 与 Python 引擎之间，遵守“无 `result` 即协议失败”“取消是终态”“重复 `result` 先到先赢”等协议不变量；超时、静默判断和 `AbortSignal` 最终都会归并为可机读的失败结果或部分结果。
-- `engine_article_governance` 为质量门的渲染页检查与落地器的存量体检提供同一套文章契约判据；其修复策略是“先修再删”，只有正文混入模型提示或思考原文时才判定删除。
-- `engine_apply_plan` 只接受质量门给出的可写报告，并在一个事务中完成写集校验、写盘或裁剪、`cw index`、`_index.md` 链接规范化、索引缺页检查、`cw meta update` 与自动提交。索引或基线失败必须整体回滚；提交失败不回滚已有价值文章，但也绝不允许报告 `done`。
-
-## 端到端数据流
+图 2：从变更采集到原子落地的关键时序。
 
 ```mermaid
 sequenceDiagram
-  participant H as 宿主编排
-  participant CS as engine_change_tracking
-  participant G as git CLI
-  participant PC as engine_protocol_client
-  participant PY as Python 引擎
-  participant Q as quality-gate.js
-  participant AG as engine_article_governance
-  participant AP as engine_apply_plan
-  participant FS as 仓库与 cw
+  participant CS as "engine_change_tracking：变更采集"
+  participant NR as "native-run.js：原生运行编排"
+  participant PC as "engine_protocol_client：协议客户端"
+  participant PY as "entry.py：Python 引擎"
+  participant GATE as "gateNativeOutput：质量门"
+  participant AG as "engine_article_governance：文章治理"
+  participant AP as "engine_apply_plan：原子落地"
+  participant FS as "仓库文件系统与 CLI"
 
-  H->>CS: collectChangeSet(cwd, baseCommit)
-  CS->>G: 采集四路变化
-  G-->>CS: 路径清单
-  CS-->>H: ChangeSet(ok, state, fallback, sourceChanges)
-  H->>PC: runEngine(action, payload)
-  PC->>PY: 写入单行 JSON 请求
-  PY-->>PC: hello / progress / result
-  PC-->>H: EngineResult
-  H->>Q: gateNativeOutput(...)
-  Q->>AG: inspectArticle 与 repairFences
-  AG-->>Q: issues 与修复结果
-  Q-->>H: rendered / defects / writable
-  H->>AP: applyNativeOutput(report, extraFiles)
+  CS->>NR: collectChangeSet 返回 ChangeSet
+  NR->>PC: runEngine 发送单行 JSON 请求
+  PC->>PY: stdin 写入 requestId / action / payload
+  PY-->>PC: stdout JSON-lines hello / progress / error / result
+  PC-->>NR: 归一化 EngineResult
+  NR->>GATE: 提交 EngineResult 与变化证据
+  GATE->>AG: inspectArticle 与 repairFences 口径校验
+  GATE-->>AP: report rendered / defects / baselineEligible
   AP->>AG: auditExistingArticles 与 healExistingArticles
-  AG-->>AP: repairs 与 drops
-  AP->>FS: 写盘 / cw index / cw meta update / git commit
-  FS-->>AP: 成功或失败
-  AP-->>H: ApplyResult(blockers, rolledBack, committed)
+  AG-->>AP: repairs / drops
+  AP->>FS: capturePre 后 writeAll 写盘并裁剪删除
+  AP->>FS: cw index 与链接规范化
+  alt 写集越界或索引基线失败
+    AP->>FS: restorePre 回滚并恢复 pre-image
+  else 通过写集校验且索引完整
+    AP->>FS: 按轮次执行 cw meta update，然后 doCommit
+  end
 ```
 
-## 关键设计原则
-
-1. **证据优先于乐观假设**：变更采集失败、基线不可达或引擎无结果都必须是显式失败或降级，不能被包装成成功。
-2. **治理判据统一**：新渲染页与存量页共用文章契约；格式损坏可修复，正文泄漏才删除。
-3. **事务性落地**：写集、删除集、裁剪根与元数据共用白名单、pre-image 与回滚机制；写盘、索引或基线任一失败都恢复到应用前状态。
-4. **终态真实**：存在未提交、协议违规、索引缺页或基线推进失败时，不得报告完整的 `done`。
+关键约束包括：`collectChangeSet` 在采集不可信时返回 `ok=false` 或 `state='missing-base'` 并带 `fallback='full'`；`runEngine` 将超时、静默、取消、崩溃和协议破坏归一为 `EngineResult`，且取消是不可逆终态；`engine_article_governance` 以「先修再删」治理存量页，仅对模型输出泄漏判 `drop`；`applyNativeOutput` 仅允许写入 `APPLY_WRITE_ROOTS`，索引或基线失败必须 `restorePre`，提交失败不回滚且不宣称 `done`。
 
 ## 核心组件文档
 
-- [engine_change_tracking](engine-change-tracking.md)：变更四路采集、路径归一、降级矩阵与增量决议协作。
-- [engine_protocol_client](engine-protocol-client.md)：Node 与 Python 引擎协议、`createProtocolReader`、`runEngine` 生命周期与终态裁决。
-- [engine_article_governance](engine-article-governance.md)：文章契约、`inspectArticle`、`repairArticle`、`repairFences` 与 `hasCompiledWiki`。
-- [engine_apply_plan](engine-apply-plan.md)：`applyNativeOutput` 事务主流程、写集封闭、存量发现器、回滚与提交校验。
+| 文档 | 核心实现 | 职责 |
+| --- | --- | --- |
+| [`engine_change_tracking`：变更采集与增量凭据](engine-change-tracking.md) | `lib/change-set.js` | 汇总 `committed`、`staged`、`unstaged`、`untracked` 四路变更，过滤 `.codewiki/` 与 `WIKI_ENTRY_NAME`，并提供可证伪的降级信号。 |
+| [`engine_protocol_client`：Node ↔ Python 引擎协议客户端](engine-protocol-client.md) | `lib/engine/client.js` | 启动 `lib/engine/python/entry.py`，通过 JSON-lines 协议读取 `hello`、`progress`、`error`、`result`，并归一为契约结果。 |
+| [`engine_article_governance`：文章契约与存量治理](engine-article-governance.md) | `lib/article-contract.js`、`lib/article-repair.js`、`lib/compiled-wiki.js` | 统一文章契约检查、存量页 `keep / repair / drop` 判定、围栏修复与已编译 Wiki 存在性判定。 |
+| [`engine_apply_plan`：原生产物落地器](engine-apply-plan.md) | `lib/engine/apply-plan.js` | 执行写集封闭校验、pre-image 快照与回滚、写盘裁剪删除、`cw index` 收录验收、基线推进与自动提交。 |

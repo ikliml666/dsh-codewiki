@@ -5,7 +5,7 @@
 `lib/engine/native-run.js` 是 FSoft 原生引擎生产通道的**单次完整编译编排层**，核心导出为 `runNativeJob`。它存在的理由是把一次编译的「终态裁决链」固定成一条不可回退的直线：
 
 ```text
-env(doctor + engine-lock) → 增量决议(change-set + 受管状态) → 水合 docs → 引擎(full|update) → gate → index/baseline/commit(apply)
+env(doctor + engine-lock) → 增量决议(change-set + 受管状态) → 水合 docs（有冻结增量计划时保留现场续跑） → 引擎(full|update) → gate → index/baseline/commit(apply)
 ```
 
 宿主 `JobService`（见 [Extension_UI,_Command_Controller,_and_Host_Integration.md](../../Extension_UI,_Command_Controller,_and_Host_Integration.md)）已有数千行代码，若把 doctor、锁校验、模型桥、`runEngine`、质量门、落地器全部塞进 tick，会导致「终态到底由谁裁决」再次模糊。0.14.0 修复的正是这类缺陷——引擎报 `done` 就算完成，而产物根本没入库。本模块因此**只负责裁决**：每一步的结论都不能被下一步洗白，且所有外部依赖均可注入，测试可用假 `runEngine` 搭配真实 gate/apply 同时覆盖接线与裁决。
@@ -63,7 +63,7 @@ flowchart TB
   end
 
   subgraph State["跨轮状态 (engine_3_native_state)"]
-    NSTATE["native-state.js<br/>readState / isUpdateEligible / hydrateDocsDir<br/>captureDocsDir / buildStatePayload / archiveDocsTree"]
+    NSTATE["native-state.js<br/>readState / isUpdateEligible / hasFrozenLeafPlan / hydrateDocsDir<br/>captureDocsDir / buildStatePayload / archiveDocsTree"]
   end
 
   subgraph Bridge["模型桥 (engine_3_openai_bridge)"]
@@ -125,7 +125,7 @@ flowchart TB
 | `proofreadPages` | `proofread.js::proofreadPages` | 死链源页语义校对 |
 | `chat` | `null` | 校对用模型函数；缺省时校对不烧预算 |
 | `findOrphanPages` / `findStaleModulePages` / `findSupersededLegacyPages` / `findDeprecatedConceptPages` | `apply-plan.js` 同名函数 | 四类存量页判据 |
-| `config` | `{}` | `engineRoot`、`upstreamCommit`、`batchProvider`、`batchModel`、`batchReasoningEffort`、`effortByStage`、`engine` |
+| `config` | `{}` | `engineRoot`、`upstreamCommit`、`batchProvider`、`batchModel`、`batchReasoningEffort`、`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`、`effortByStage`、`engine` |
 | `stateDir` | `native-state.js::NATIVE_STATE_DIR` | 受管状态目录，默认 `.codewiki/_native-state` |
 | `updateOptions` | `{}` | 增量参数，与 `DEFAULT_UPDATE_OPTIONS` 合并传给 FSoft `_update_options()` |
 | `applyDeps` | `{}` | 透传给落地器 |
@@ -147,9 +147,12 @@ flowchart TD
   I -->|否| K["增量决议<br/>change-set + native-state"]
 
   K --> L{"resolution?"}
-  L -->|UPDATE| M["hydrateDocsDir overwrite:true<br/>清陈页 / 检缺页 / 检 overview 陈链"]
+  L -->|UPDATE| MR{"resume 且 docsDir 有冻结增量计划?"}
+  MR -->|是| MS["effectiveResume = true<br/>保留现场，跳过水合与预检"]
+  MR -->|否| M["hydrateDocsDir overwrite:true<br/>清陈页 / 检缺页 / 检 overview 陈链"]
   L -->|FULL| N["记录 fallbackReason / rungLegacyFull"]
   M --> O["进度 graph 10%<br/>组装 inc 现场证据"]
+  MS --> O
   N --> O
 
   O --> P["工作区快照 createWorkspaceSnapshot<br/>得出 consumedCommit"]
@@ -173,7 +176,7 @@ flowchart TD
 | 阶段 | 进度帧 | 关键动作 | 失败/取消语义 |
 | --- | --- | --- | --- |
 | 1 环境与锁 | `env` 3% → 8% | `doctorImpl({ probe })` 比对指纹；`probe` 通过 `runEngine(action:'doctor', timeoutMs ≤ 120000)` 探测版本与 `pip check` | `probe-failed`/`probeError` → `engine-missing`；指纹漂移 → `engine-deps`；`unhealthy` → `engine-deps`，均不跑引擎 |
-| 1.5 增量决议 | `graph` 10% | 四路变化集 + `unconsumed` 合并 + `isUpdateEligible` + 水合后完整性检查 | 任一前提不成立则显式 `full` 并记 `fallbackReason`；`module_tree.json` JSON 损坏直接 `failed(stage:'graph')` |
+| 1.5 增量决议 | `graph` 10% | 四路变化集 + `unconsumed` 合并 + `isUpdateEligible` + 水合后完整性检查（`resume` 且 `docsDir` 有冻结增量计划时保留现场、跳过水合与预检） | 任一前提不成立则显式 `full` 并记 `fallbackReason`；`module_tree.json` JSON 损坏直接 `failed(stage:'graph')` |
 | 1.9 工作区快照 | — | `createWorkspaceSnapshot` 用独立 `GIT_INDEX_FILE` 合成不挂 ref 的临时 commit | 快照失败只记 note，退回 HEAD 记账，不升级为编译失败 |
 | 2 模型桥与引擎 | `graph` 12% 透传引擎帧 | `startLlmBridge` + `runEngineImpl`；`onProgress` 同步 `bridge.setStage(p.stage)` | 建桥失败 → `engine-model`；进程异常 → `engine-crashed`；取消 → `cancelled`；`finally` 先取 `bridge.stats()` 再 `close()` |
 | 2.9 原始树留档 | — | `archiveDocsTree` 复制到仓库外 `rawTreeRoot` | 证据非产物，失败只记 note |
@@ -194,7 +197,7 @@ flowchart TD
 | `unhealthy` | `failed(engine-deps)`，`pip check` 未通过不自动绕过、不装包 |
 | `absent` | 放行并记 note；**不在 doctor 阶段写盘**（避免 `.codewiki/` 早于 `cw init` 存在，被落地器判成 `wiki-missing` 半截库），改由 3.6 段进写集同事务提交 |
 
-环境准备依赖仓库外的独立 venv，见 `tools/fsoft-engine/setup-env.sh`（`--no-deps` 安装冻结快照 + editable 安装引擎本体 + `pip check` + 预下载 tree-sitter grammar + import 冒烟）。相关配置见 `cordis.patch.yml` 的 `nativeEnginePython`、`nativeEngineTimeoutMs`、`moduleConcurrency` 等项，包信息见 `package.json`。
+环境准备依赖仓库外的独立 venv，见 `tools/fsoft-engine/setup-env.sh`（`--no-deps` 安装冻结快照 + editable 安装引擎本体 + `pip check` + 预下载 tree-sitter grammar + import 冒烟）。相关配置见 `cordis.patch.yml` 的 `nativeEnginePython`、`nativeEngineTimeoutMs` 等项，包信息见 `package.json`。
 
 ## 增量决议机制
 
@@ -213,7 +216,10 @@ flowchart TD
   E -->|否| F["fallbackReason<br/>resolve = FULL"]
   E -->|是| G{"isUpdateEligible?"}
   G -->|否| F
-  G -->|是| H["resolve = UPDATE<br/>hydrateDocsDir overwrite:true"]
+  G -->|是| HR{"resume 且 docsDir 有冻结增量计划?"}
+  HR -->|是| HS["effectiveResume = true<br/>不水合、不清陈页、跳过完整性预检"]
+  HR -->|否| H["resolve = UPDATE<br/>hydrateDocsDir overwrite:true"]
+  HS --> L
   H --> I{"水合非空?"}
   I -->|否| F
   I -->|是| J["staleDocPages 清陈页<br/>findMissingModuleDocs + overviewStaleLinks"]
@@ -224,7 +230,7 @@ flowchart TD
   M -->|否| O["resolve = FULL<br/>删陈链 / 记录 missingRepair 凭据"]
 ```
 
-水合后的**产物完整性检查**是防永久 `partial` 的关键：模块树里有从未写过页面的模块，或 `overview.md` 仍指向已消失页面（上游 `reusable_overview()` 只判空页，不判链接正确性）时，即使源码 `no_change` 也转全量修复；同一棵基线上同一批缺口若上一轮全量修复失败则收敛，不再每轮浪费几十分钟。`module_tree.json` 为合法 JSON 但解析失败（`SyntaxError`）必须立刻 `failed(stage:'graph')`；`ENOENT` 与目录读取异常则只记 note「检查未执行」。
+水合后的**产物完整性检查**是防永久 `partial` 的关键：模块树里有从未写过页面的模块，或 `overview.md` 仍指向已消失页面（上游 `reusable_overview()` 只判空页，不判链接正确性）时，即使源码 `no_change` 也转全量修复；同一棵基线上同一批缺口若上一轮全量修复失败则收敛，不再每轮浪费几十分钟。`resume` 且 `docsDir` 里已有 Python 冻结的增量计划（`nativeState.hasFrozenLeafPlan`）时改走**现场续跑**：不水合、也不跑上面这套预检（已完成的删页会让基线旧树暂时报缺页，已完成的新建页会被 `staleDocPages` 误删），产物原样保留，由 Python 侧跳过已完成叶子、复用冻结计划执行；读取冻结计划失败则回退标准基线水合。`module_tree.json` 为合法 JSON 但解析失败（`SyntaxError`）必须立刻 `failed(stage:'graph')`；`ENOENT` 与目录读取异常则只记 note「检查未执行」。
 
 ## 工作区快照与记账对齐
 
@@ -234,6 +240,8 @@ FSoft 只从 `<old_commit>..<new_commit>` 取 diff，而引擎实际读的是工
 - 未提交部分仍由 `state.json` 的 `unconsumed` 携带，直到出现在 `git diff base..HEAD` 里才移出。
 - 快照失败只记 note 并退回 HEAD，不把「git 太旧/对象只读」升级成编译失败。
 - 质量门仅在快照成立时收到 `consumedInputCommit: snapshot.sha`，否则按 HEAD 判 `commit-mismatch`，不用不存在的对齐掩盖不一致。
+- 质量门同时带 `allowLateChanges: true`：编译 40~50 分钟里主会话新产生的提交/未提交改动不属于本轮输入，记为 `lateChanges` 留给下一轮消化，而不是判 `partial` 卡死基线、让下一轮从老基线重算几十篇。
+- 基线推进只写分支上已提交的起点 HEAD（`baselineCommit`），工作区快照不挂 ref、不能进 `_meta.yaml`；因此推进成立时同步把落盘的 `metadata.json:generation_info.commit_id` 对齐到同一个起点提交，并把 `lateChanges` 逐条记进 `notes`。
 
 ## 模型桥与引擎调用
 
@@ -252,15 +260,17 @@ FSoft 只从 `<old_commit>..<new_commit>` 取 diff，而引擎实际读的是工
 | --- | --- | --- |
 | `repoPath` / `docsDir` | `repoRoot` / `docsDir` | 引擎工作目录与产物目录 |
 | `language` | `language` | 非空才下发，否则引擎按英文写 |
-| `moduleConcurrency` | `moduleConcurrency`（默认 1） | 同层模块并行度，父模块仍等子模块完成 |
+| `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` | `cfg` 同名项（非空才下发） | 主通道不可用时的备用模型，空白即不传 |
 | `requestLimit` | `requestLimit`（>0 才下发） | 单模块写作 LLM 请求上限，默认引擎为 100 |
 | `emptyStreakLimit` | `emptyStreakLimit`（默认 3） | 桥与引擎两侧取同一个值，避免「引擎认为健康、桥已全部拒绝」的窗口 |
-| `historyCompactionKeep` | `historyCompactionKeep`（默认 3） | 早期整篇文件读替换为占位符；`-1` 关闭 |
-| `updateOptions` | `DEFAULT_UPDATE_OPTIONS` + `deps.updateOptions` | 仅 `UPDATE` 时下发；`extra` 带 `moduleConcurrency`、`resume` 与断点基线目录 |
+| `leafNoProgressLimit` | `leafNoProgressLimit`（默认 6，`0` 关闭） | 叶子级无净进展熔断阈值：同一叶子的编辑反复回到已出现过的文件状态（A→B→A→B 振荡、同文件反复 `undo_edit`、删了重建）达阈值即停该叶并记 `partial`，不再烧满 `requestLimit` |
+| `updateOptions` | `DEFAULT_UPDATE_OPTIONS` + `deps.updateOptions` | 仅 `UPDATE` 时下发；`extra` 只带 `resume`（真实续跑结论） |
 | `commitId` | `consumedCommit` | 写入 `metadata.json:generation_info.commit_id`，即下一轮 updater 的 `old_commit` |
 | `techdocsDir` | `techdocsDir` | 上游直接写盘的站点目录，必须在仓库外 |
 
 超时默认 180 分钟由 `client.js` 的进程树终止兜底；`finally` 中**先取 `bridge.stats()` 再 `close()`**（先关桥会让正在读流的引擎拿到 502）。`emptyResponses` 与 `tripped` 只进 `notes` 作为独立可观测证据，不参与裁决——上游 200 但无正文无工具调用会被引擎记成「这一页无需改动」，是假 `done` 的来源之一。
+
+用量口径由 `resolveUsage` 决定：引擎自报用量与 `bridgeStats` 按 `inputTokens` / `outputTokens` / `requests` / `cachedTokens` 逐项取大，全为 0 时记 `undefined`；引擎崩溃的 `catch` 分支里也会先补取一次 `bridge.stats()`，否则已经烧掉的 token 在返回值里永远记 0。桥一旦撞到 429，本轮不再退避等待、直接判失败，并把证据落进结果：`rateLimited`、`rateLimitFailures`、`rateLimitRetryAfterMs`、`rateLimitMessage`、`rateLimitChannelRejection`。
 
 ## 校对、质量门与状态事务
 
@@ -303,7 +313,7 @@ sequenceDiagram
   C->>N: runNativeJob(repoRoot, scope, deps, onProgress)
   N->>N: doctor + engine-lock 校验
   N->>S: readState / mergeUnconsumed / isUpdateEligible
-  N->>S: hydrateDocsDir(overwrite:true)
+  N->>S: hydrateDocsDir(overwrite:true)（有冻结增量计划且 resume 时跳过）
   N->>N: createWorkspaceSnapshot → consumedCommit
   N->>B: startLlmBridge(llm, provider, model, emptyStreakLimit)
   B-->>N: {url, placeholderKey, stats, setStage, close}
@@ -358,6 +368,8 @@ flowchart TD
 | `updateOutcome` | 引擎自报增量结局；缺失时取 `inc.updateOutcome` |
 | `baselineEligible` | 本轮裁决许可（`advanceBaselineOk`），非事实 |
 | `baselineAdvanced` / `canAdvanceBaseline` | 落地器事实（`applyRes.baseline.advanced === true`），兼容旧字段名 |
+| `baselineCommit` | 本轮推进到的起点提交（未推进时为 `null`）；落地器从水合的 `metadata.json` 读 `old_commit`，因此 `generation_info.commit_id` 已同步对齐到它 |
+| `rateLimited` / `rateLimitFailures` / `rateLimitRetryAfterMs` / `rateLimitMessage` / `rateLimitChannelRejection` | 429 限流证据：本轮桥是否撞过 429、失败次数、上游给的 `retryAfter`、原始报文与是否为通道级拒绝；撞到 429 即不再退避等待、直接判本轮失败 |
 | `artifacts` | `docsDir`、`rawTreeDir`（引擎自报）、`updateRecord`、`rawTree`/`rawTreeFiles`（消费前整树留档）、`techdocsDir`/`techdocsFiles` |
 | `incremental` (`inc`) | `resolution`、`requestedScope`、`explicitFull`、`baseCommit`、`headCommit`、`changeSetState`、`changes`/`changeCount`、`unconsumed`/`consumedNow`/`dropped`、`hydrated`/`retained`、`stateMissing`/`stateCaptured`/`statePersisted`、`fallbackReason`、`updateOutcome`、`workspaceSnapshot`、`consumedCommit`、`stateDir` |
 | `gate` | `outcome`、`writable`、`canAdvanceBaseline`、`baselineEligible`、`stateCaptured`/`stateMissing`、`counts`、`articles` 逐篇明细 |
@@ -370,7 +382,7 @@ flowchart TD
 ## 配置与运行条件
 
 - 运行环境要求 Node `>=24.9.0`、本地 Python 3.10+ 与依赖闭合的 FSoft venv（`package.json`、`cordis.patch.yml`）。
-- `cordis.patch.yml` 中与本模块直接相关的设置：`batchProvider`、`batchModel`、`batchReasoningEffort`、`moduleConcurrency`、`articleLanguage`、`nativeEnginePython`、`nativeEngineEntry`（默认 `lib/engine/python/entry.py`）、`nativeEngineTimeoutMs`（默认 180 分钟）、`techdocs`、`autoCommit`。
+- `cordis.patch.yml` 中与本模块直接相关的设置：`batchProvider`、`batchModel`、`batchReasoningEffort`、`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`、`articleLanguage`、`nativeEnginePython`、`nativeEngineEntry`（默认 `lib/engine/python/entry.py`）、`nativeEngineTimeoutMs`（默认 180 分钟）、`techdocs`、`autoCommit`。
 - 进度阶段名必须属于 `contract.js::ENGINE_STAGES`：`env`、`graph`、`cluster`、`articles`、`proofread`、`validate`、`index`、`baseline`、`commit`。`onProgress` 抛出的契约错误不能被吞掉（0.17.32 的 `'proofread'` 漏登记导致面板校对格永不点亮的根因）。
 
 ## 与其他模块的边界

@@ -150,7 +150,7 @@ flowchart LR
 - `scripts/run.py`：`main(argv)` 创建 `Handler()` 并打印 `handler.handle(" ".join(argv[1:]) or "ping")`，作为 artifact 节点供 R5 采集。
 - `src/web/task.ts`：`TaskInput` 接口、`normalize(input)`（对 `id` 与 `payload` 做 `trim()`）与 `TaskQueue.push(input)`（归一化后入队并返回队列长度），供 R2 的 `typescript` 语言集合判据使用。
 
-该 fixture 与 [本地检索的结构索引](workspace-search-quality-and-vendored-fsoft-platform.md) 及 Python 运行时环境（见 [engine_5_python_runtime](engine-5-python-runtime.md)）所处理的「非 ASCII 仓库路径经子进程进出」要求一致（README 中要求 Windows 上非 ASCII 仓库路径必须正确进出子进程，入口 stdin 钉 UTF-8）。
+该 fixture 与 [本地检索的结构索引](workspace-search-quality-and-vendored-fsoft-platform.md) 及 Python 运行时环境（见 [overview](../../CodeWiki.md)）所处理的「非 ASCII 仓库路径经子进程进出」要求一致（README 中要求 Windows 上非 ASCII 仓库路径必须正确进出子进程，入口 stdin 钉 UTF-8）。
 
 ## 二、Vendored 分析器行为回归：`test-vendored-analyzers.py`
 
@@ -299,7 +299,7 @@ flowchart LR
 
 - **与图探针的关系**：[fsoft-engine_graph_probes](fsoft-engine-graph-probes.md) 在真实仓库上做组件集合、依赖、叶子节点、调用点级（`caller, callee, call_line`）与性能扩展性比对；本模块提供的是最小用例级行为回归与「测试有效性」保障。两者共同守护「vendor 源码优化后语义不变」。特别是 `probe-graph-callsites.py` 的动机（callee 在同组件内被静默替换）与 `test-vendored-analyzers.py` 的 `edges` 精确到 `call_line` 的比对是同一类问题的两种尺度。
 - **与环境准备的关系**：[fsoft-engine_update_record_and_packaging](fsoft-engine-update-record-and-packaging.md) 说明 `tools/fsoft-engine/setup-env.sh`、`package.json` 与 `lib/update-record.js`；该脚本用 `locked-requirements.txt` + `constraints.txt` 以 `--no-deps` 方式构造不重解析的可信环境，并预下载 `tree_sitter_language_pack` grammar，是本模块所有 Python 脚本能离线运行的前提。注意 `package.json` 的 `files` 只打包 `setup-env.sh` 与依赖清单，本模块探针与 fixture 属仓库内验证资产、不随 npm 包发布。
-- **与运行期检索/编译的关系**：[fsoft-engine_search](fsoft-engine-search.md) 与 [workspace search 子模块](engine-5-workspace-search.md) 依赖上游 FSoft 结构分析产出 `schemaVersion/components/calls`；`lib/search/analyzer.js` 的 `analyzeWorkspace` 在非 ASCII 路径下经 `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1` 启动子进程。本模块用中文空格 fixture 提前验证这类路径与依赖图链路，避免运行期才暴露分析器语义或路径问题。编译流水线整体见 [CodeWiki_Generation_Engine_Pipeline](codewiki-generation-engine-pipeline.md)。
+- **与运行期检索/编译的关系**：[fsoft-engine_search](fsoft-engine-search.md) 与 [overview](../../CodeWiki.md) 依赖上游 FSoft 结构分析产出 `schemaVersion/components/calls`；`lib/search/analyzer.js` 的 `analyzeWorkspace` 在非 ASCII 路径下经 `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1` 启动子进程。本模块用中文空格 fixture 提前验证这类路径与依赖图链路，避免运行期才暴露分析器语义或路径问题。编译流水线整体见 [CodeWiki_Generation_Engine_Pipeline](codewiki-generation-engine-pipeline.md)。
 
 ## 典型使用顺序
 
