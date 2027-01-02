@@ -1,5 +1,5 @@
 ---
-title: engine_3：原生编译裁决链、跨轮受管状态与 OpenAI 协议适配
+title: engine_3：原生引擎生产通道（编排、跨轮状态、模型协议转换）
 type: module
 source_files:
   - lib/engine/native-run.js
@@ -9,160 +9,123 @@ tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine_3.md
 ---
-# engine_3：原生编译裁决链、跨轮受管状态与 OpenAI 协议适配
+# engine_3：原生引擎生产通道（编排、跨轮状态、模型协议转换）
 
-本页是 `CodeWiki_Generation_Engine_Pipeline` 的 `engine_3` 子模块文档，覆盖原生引擎生产通道的三层关键基础设施：
+## 模块定位
 
-1. **一次完整编译的裁决链**（`lib/engine/native-run.js`）：把「环境校验 → 增量决议 → 引擎执行 → 质量门/校对 → 受管状态采集 → 原子落地 → 严格终态合成」固定成一条不可互相洗白的直线，确保「引擎说 done 就 done」这类缺陷不再复发。
-2. **跨轮受管状态底座**（`lib/engine/native-state.js`）：持久化 FSoft 组件级增量（rung 3）硬依赖的模块树、依赖图、metadata、文章底稿与 `state.json` 凭据，并通过水合/采集/回滚实现「状态与文章同事务」。
-3. **OpenAI-compatible ↔ DSH LLM 纯转换层**（`lib/engine/openai-bridge.js`）：把引擎发出的 OpenAI 协议请求与响应无状态地折叠/映射到宿主的 `GenerateOptions` / `StreamChunk`，不含网络与密钥。
+`engine_3` 是 CodeWiki 生成引擎流水线中**原生（FSoft Python）引擎生产通道**的核心分组，承担「一次编译从环境校验到产物入库」的全部裁决与支撑职责。它把宿主 `JobService` 中数千行的调度逻辑与三类强内聚的能力拆开，使「终态到底由谁裁决」不再模糊：
 
-本模块位于宿主插件（[Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md)）与引擎执行、质量门、落地器之间。同流水线其他部分见 [engine.md](engine.md)（变更集、文章契约、协议客户端、落地器）、[engine_2.md](engine-2.md)（结果契约、LLM 桥、环境锁、页面映射）、[engine_4.md](engine-4.md)（产物收集、进程树、校对、Python 入口）、[Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md)（质量门、工作区快照、搜索与索引）；总览见 [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md)。
+| 核心组件 | 文件 | 职责 |
+| --- | --- | --- |
+| [engine_3_native_run](engine-3-native-run.md) | `lib/engine/native-run.js` | **单次完整编译编排与终态裁决**：`env`（doctor + engine-lock）→ 增量决议 → 水合 docs → 引擎（`full` 或 `update`）→ 质量门 → 受管状态采集 → 落地提交，并以 `weakest` 合成不可回退的终态 |
+| [engine_3_native_state](engine-3-native-state.md) | `lib/engine/native-state.js` | **跨轮受管状态层**：把引擎增量必需的 `module_tree.json`、依赖图、`metadata.json` 与上一轮文章持久化到 `.codewiki/_native-state/`，并在下一轮水合回临时 `docsDir`，同时维护 `state.json` 账本与未消费变化 |
+| [engine_3_openai_bridge](engine-3-openai-bridge.md) | `lib/engine/openai-bridge.js` | **OpenAI-compatible 与 DSH LLM 的纯转换层**：请求体映射、StreamChunk 折叠、SSE 逐帧中转、错误与 finish_reason 映射，全程无 I/O、无密钥 |
+
+这三者的共同目标，是让上游 FSoft 原生引擎在**不持有用户凭证、不污染仓库、不掩盖失败**的前提下，稳定地完成组件级增量编译。0.14.0 修复的正是「引擎报 `done` 就算完成，而产物根本没入库」这类缺陷，因此本分组把「裁决」提升为一等职责：每一步的结论都不能被下一步改写，环境漂移、质量门 `partial`、落地器回滚都不会被后续步骤掩盖成成功。
 
 ## 架构总览
 
 ```mermaid
 flowchart TB
-  subgraph Host["宿主调用方 index.js"]
-    J["JobService 调度与插件配置"]
+  subgraph Host["宿主与调度层"]
+    UI["index.js / JobService<br/>调度与进度消费"]
   end
 
-  subgraph M3["本模块 engine_3"]
-    NR["native-run.js<br/>runNativeJob 裁决链"]
-    NS["native-state.js<br/>受管状态持久化"]
-    OB["openai-bridge.js<br/>纯协议转换"]
+  subgraph E3["engine_3：原生引擎生产通道"]
+    RUN["engine_3_native_run<br/>runNativeJob 编排与终态裁决"]
+    ST["engine_3_native_state<br/>跨轮受管状态与账本"]
+    OB["engine_3_openai_bridge<br/>OpenAI 协议纯转换"]
   end
 
-  subgraph Deps["直接依赖"]
-    DOC["manifest.js::doctor<br/>engine_2.md"]
-    CL["client.js::runEngine<br/>engine.md"]
-    BR["llm-bridge.js::startLlmBridge<br/>engine_2.md"]
-    CS["change-set.js::collectChangeSet<br/>engine.md"]
-    MAP["mapping.js / output.js<br/>engine_2.md / engine_4.md"]
-    GW["quality-gate.js::gateNativeOutput<br/>engine_5.md"]
-    AP["apply-plan.js::applyNativeOutput<br/>engine.md"]
-    PR["proofread.js::proofreadPages<br/>engine_4.md"]
-    SN["workspace-snapshot.js::createWorkspaceSnapshot<br/>engine_5.md"]
-    TD["techdocs.js::captureSite<br/>engine_5.md"]
+  subgraph E2["engine_2：契约与环境"]
+    CT["contract.js<br/>engineResult / engineProgress"]
+    CL["client.js<br/>runEngine 进程协议"]
+    LB["llm-bridge.js<br/>startLlmBridge 本地 HTTP"]
+    MF["manifest.js<br/>doctor / buildLockBody"]
   end
 
-  J -->|"deps 注入 + 配置"| NR
-  NR --> DOC
-  NR --> CS
-  NR --> SN
-  NR --> NS
-  NR --> BR
-  NR --> CL
-  NR --> GW
-  NR --> PR
-  NR --> AP
-  NR --> MAP
-  NR --> TD
-  BR -.->|"toLlmRequest / chunksToCompletion / streamChunkToSse"| OB
-  CL <-->|"OpenAI-compatible HTTP"| BR
+  subgraph E1["engine：落地与门禁"]
+    AP["apply-plan.js<br/>applyNativeOutput"]
+    GT["quality-gate.js<br/>gateNativeOutput"]
+  end
+
+  subgraph Native["原生引擎"]
+    ENT["python/entry.py<br/>FSoft 引擎"]
+  end
+
+  subgraph Store["存储"]
+    NSD[".codewiki/_native-state/<br/>state.json + docs/"]
+    TMP["临时 docsDir"]
+  end
+
+  UI -->|"注入 llm / config / signal"| RUN
+  RUN --> MF
+  RUN --> CL
+  RUN --> LB
+  RUN --> GT
+  RUN --> AP
+  RUN --> CT
+  RUN --> ST
+  ST -->|"hydrateDocsDir 复制"| TMP
+  TMP -->|"captureDocsDir 采集"| ST
+  ST --> NSD
+  LB --> OB
+  LB -->|"占位 key 本地 HTTP"| ENT
+  CL -->|"JSONL 进程协议"| ENT
+  ENT --> TMP
+  TMP --> GT
+  GT --> AP
+  AP -->|"extraFiles + pruneRoots 同事务"| NSD
+  RUN -->|"归一化 EngineResult"| UI
 ```
 
-### 裁决链主流程
-
-`runNativeJob` 是本模块的编排核心，所有分支都汇聚到统一的 `settle()` 出口，且终态由「最弱的一环」决定（权重 `cancelled < failed < partial < done`）：
-
-```mermaid
-flowchart LR
-  E1["env<br/>doctor + engine-lock"] --> E2["增量决议<br/>change-set + 受管状态"]
-  E2 --> E3["水合 docsDir<br/>hydrateDocsDir"]
-  E3 --> E4["工作区快照<br/>临时 commit"]
-  E4 --> E5["模型桥 + 引擎<br/>generate / update"]
-  E5 --> E6["原始树留档<br/>archiveDocsTree"]
-  E6 --> E7["质量门 + 语义校对<br/>gate / proofread"]
-  E7 --> E8["采集受管状态<br/>state.json + 锁 + TechDocs"]
-  E8 --> E9["落地器<br/>index / 基线 / commit"]
-  E9 --> E10["严格终态<br/>weakest(engine, gate, apply)"]
-```
-
-关键不变量（与 [engine_2.md](engine-2.md) 的 `contract.js`、[Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md) 的 `quality-gate.js`、[engine.md](engine.md) 的 `apply-plan.js` 不变量叠加）：
-
-| 编号 | 不变量 | 实现位置 |
-| --- | --- | --- |
-| 1 | 锁不一致 / 依赖不闭合 → 直接 `failed`，**不跑引擎** | `runNativeJob` 环境校验段（`doctor` 的 `probe-failed` / `drift` / `unhealthy`） |
-| 2 | 引擎 `done` 不能替代质量门；门说 `partial` 终态就是 `partial` | `weakest(engineOutcome, gateOutcome, applyOutcome)` |
-| 3 | 落地器说 `partial` / `failed`，终态不许 `done`（产物没入库即未交付） | `applyBlockersOf` + `finalOutcome` 合成 |
-| 4 | `failed` / `cancelled` / `partial` 一律不推进基线，未消化变化留到下一轮 | `advanceBaselineOk` 与 `applyNativeOutput({ advanceBaseline })` |
-| 5 | 取消是终态；取消后不再 gate/apply，但落地已完成时不抹掉已提交事实 | 三处 `signal?.aborted` 检查 + `signal?.aborted && applyRes?.applied !== true` |
-| 6 | 增量消费成立仅当 `update_record.outcome=incremental/no_change` 且 gate/apply 全 `done` | `persistState` / `advanceBaselineOk` / `noChangeDrift` |
-
-### 受管状态的数据流
-
-FSoft 的组件级增量要读上一轮留下的四类输入，而这些文件默认位于每轮新建的临时 `docsDir`。`native-state.js` 在仓库 `.codewiki/_native-state/` 中维护权威副本（`_` 前缀确保 `cw index` 与落地器收录校验自动跳过），形成「基线快照 → 水合 → 引擎 → 采集 → 同事务提交」的闭环：
-
-```mermaid
-flowchart LR
-  S0[".codewiki/_native-state/<br/>docs/ + state.json"]
-  S1["临时 docsDir<br/>水合 overwrite:true"]
-  S2["Python 引擎<br/>原地 patch / 图 diff"]
-  S3["产物留档<br/>仓库外 rawTreeRoot"]
-  S4["采集 extraFiles<br/>state.json + 锁 + TechDocs"]
-  S5["applyNativeOutput<br/>同 pre-image / 回滚 / commit"]
-
-  S0 -->|"hydrateDocsDir 复制"| S1
-  S1 --> S2
-  S2 -->|"archiveDocsTree 事实来源"| S3
-  S2 -->|"captureDocsDir"| S4
-  S4 --> S5
-  S5 -->|"仅完整成功推进基线"| S0
-```
-
-## 子模块文档索引与概览
-
-| 子模块页面 | 源文件与核心组件 | 职责摘要 |
-| --- | --- | --- |
-| [engine_3_native_run.md](engine-3-native-run.md) | `lib/engine/native-run.js::noop`（`runNativeJob` 等） | 原生编译编排与严格终态裁决 |
-| [engine_3_native_state.md](engine-3-native-state.md) | `lib/engine/native-state.js::stateDocFiles` | 跨轮受管状态与未消费账本 |
-| [engine_3_openai_bridge.md](engine-3-openai-bridge.md) | `lib/engine/openai-bridge.js::base` | OpenAI-compatible ↔ DSH LLM 纯转换 |
-
-### [engine_3_native_run.md](engine-3-native-run.md) — 原生编译编排与严格终态裁决
-
-`lib/engine/native-run.js`：`runNativeJob` 以全依赖注入方式编排一次原生编译，产出带 `baselineEligible` / `baselineAdvanced` / `incremental` / `gate` / `apply` / `engineLock` 现场证据的 `EngineResult`。包含增量决议（rung=0 显式全量、水合、缺页/陈链收敛、`missingRepair` 凭据）、工作区快照对齐、语义校对、受管状态采集与图组件漂移检测 `findGraphComponentDrift`、孤儿/残留/废弃页清理、TechDocs 与引擎锁同事务落盘、桥熔断统计上报。导出 `DEFAULT_ENGINE_ENTRY`、`DEFAULT_UPDATE_OPTIONS`（`rung: '3'`）、`DEFAULT_ENGINE_TIMEOUT_MS`（180 分钟）。
-
-### [engine_3_native_state.md](engine-3-native-state.md) — 跨轮受管状态与未消费账本
-
-`lib/engine/native-state.js`：以 `.codewiki/_native-state/`（常量 `NATIVE_STATE_DIR`）保存增量硬依赖文件（`module_tree.json`、`metadata.json`、`temp/dependency_graphs/` 等，见 `stateDocFiles` / `STATE_REQUIRED_DOCS` / `isStateDocPath`）。提供 `readState`、`isUpdateEligible`、`hydrateDocsDir`、`captureDocsDir`、`archiveDocsTree`、`buildStatePayload` / `stateFileItem` / `stateFingerprint` 与未提交改动的跨轮携带 `mergeUnconsumed`。`graphFileName` 按 Unicode 字母数字规则对齐 Python `sanitize_repo_name`。
-
-### [engine_3_openai_bridge.md](engine-3-openai-bridge.md) — OpenAI-compatible ↔ DSH LLM 纯转换
-
-`lib/engine/openai-bridge.js`：无 I/O、无密钥的纯函数转换层。请求方向以 `toLlmRequest` 将 OpenAI `chat.completion` 消息、`tools`、采样参数映射为 DSH `GenerateOptions`（system 抽槽、assistant `tool_calls` 保持原始 JSON 字符串、assistant 历史消息带 `source.kind='model'`）；响应方向以 `chunksToCompletion` / `streamChunkToSse` / `sseFrame` 折叠或逐帧中转 `StreamChunk`，`finishReasonToOpenAI` / `finishFailureToHttp` 区分正常终止与上游故障，`usageToOpenAI` 把不含缓存的 `inputTokens` 折算成 OpenAI `prompt_tokens`。占位 key 约束见 `PLACEHOLDER_KEY_PATTERN`。
-
-## 关键协作与运行条件
+## 单轮协作时序
 
 ```mermaid
 sequenceDiagram
-  participant Host as "index.js（宿主）"
-  participant NR as "native-run.js"
-  participant BR as "llm-bridge.js"
-  participant CL as "client.js"
-  participant PY as "entry.py（FSoft）"
-  participant GW as "quality-gate.js"
-  participant AP as "apply-plan.js"
+  participant H as JobService
+  participant N as runNativeJob
+  participant S as native-state
+  participant B as startLlmBridge / openai-bridge
+  participant E as entry.py
+  participant A as applyNativeOutput
 
-  Host->>NR: runNativeJob(repoRoot, scope, deps)
-  NR->>NR: doctor 环境与锁校验
-  NR->>NR: 增量决议 + hydrateDocsDir
-  NR->>BR: startLlmBridge(emptyStreakLimit, effortByStage)
-  BR-->>NR: url + placeholderKey + stats/setStage/close
-  NR->>CL: runEngine(action=generate|update, payload)
-  CL->>PY: spawn + 单行请求 JSON
-  PY->>BR: /v1/chat/completions（占位 key）
-  BR->>BR: toLlmRequest / streamChunkToSse
-  BR-->>PY: OpenAI 响应或 SSE
-  PY-->>CL: progress / result（JSON-lines）
-  CL-->>NR: EngineResult
-  NR->>BR: stats() 后 close()
-  NR->>GW: gateNativeOutput + proofreadPages 修正死链后重判
-  GW-->>NR: report
-  NR->>AP: applyNativeOutput(report, extraFiles, deleteFiles, advanceBaseline)
-  AP-->>NR: ApplyResult
-  NR-->>Host: settle() 严格终态 + 现场证据
+  H->>N: runNativeJob(repoRoot, scope, deps)
+  N->>N: doctor + engine-lock 校验（漂移即 failed，不跑引擎）
+  N->>S: readState / mergeUnconsumed / isUpdateEligible
+  N->>S: hydrateDocsDir(overwrite:true) 或保留冻结现场续跑
+  N->>B: startLlmBridge(llm, provider, model, emptyStreakLimit)
+  N->>E: runEngine(action=update|generate)
+  E->>B: POST /v1/chat/completions（占位 key）
+  B-->>E: chat.completion JSON 或 SSE 帧
+  E-->>N: EngineResult + updateOutcome
+  N->>B: stats() 然后 close()
+  N->>N: archiveDocsTree 原始树留档 → 校对 → 质量门
+  N->>S: captureDocsDir / buildStatePayload / stateFileItem
+  N->>A: applyNativeOutput(advanceBaseline, extraFiles, deleteFiles)
+  A-->>N: 写盘 / 索引 / 基线 / 提交结果
+  N-->>H: 归一化 EngineResult（最弱环节终态 + 现场证据）
 ```
 
-- **依赖注入边界**：`deps` 可替换 `doctor`、`runEngine`、`gate`、`apply`、`bridge`、`collectChangeSet`、`snapshot`、`captureSite`、`proofreadPages`、`findOrphanPages` 等（以及 `deps.applyDeps`、`deps.updateOptions`、`deps.config`），使测试能用假引擎配合真实质量门/落地器同时覆盖接线与裁决。
-- **超时与熔断**：`DEFAULT_ENGINE_TIMEOUT_MS = 180 * 60 * 1000`（按真机实测约 174 分钟留出余量）；`DEFAULT_UPDATE_OPTIONS = { rung: '3' }` 显式声明组件级增量，避免上游默认值漂移；连续空产出熔断阈值 `emptyStreakLimit`（默认 3）由桥与引擎侧共同持有，`historyCompactionKeep`（默认 3）控制历史文件读压缩。
-- **环境要求**：`package.json` 声明 `node >= 24.9.0`、`type: module`，FSoft Python 环境由 `tools/fsoft-engine/setup-env.sh` 准备；`lib/engine/python/entry.py` 的入口路径由 `DEFAULT_ENGINE_ENTRY` 给出（详见 [engine_4.md](engine-4.md)）。
+## 关键不变量
+
+1. **环境不闭合就不跑引擎**：`probe-failed`、指纹漂移、`pip check` 未通过一律判 `failed`（`engine-missing` 或 `engine-deps`），不降级到旧通道、不自动装包。
+2. **引擎 `done` 不能替代质量门**：门判 `partial`，终态即 `partial`；落地器 `partial` 或 `failed` 时终态不许是 `done`。
+3. **只有完整成功才推进基线**：`partial`、`failed`、`cancelled` 与状态漂移轮一律保留上一轮受管状态，仅交付已写文章；`state.json` 与文章共享同一份 pre-image、同一次回滚、同一个提交。
+4. **水合是复制而非移动**：仓库内 `.codewiki/_native-state/` 是下一轮权威，临时 `docsDir` 是引擎写盘目标，任何一侧被写坏都不影响另一侧；受管目录首段以 `_` 开头，被 `cw index` 与落地器一并跳过。
+5. **增量由证据决定**：`rung`、变化集、基线提交、受管文件完整性、引擎版本任一不成立都显式退全量并记 `fallbackReason`，绝不「假装 clean」。
+6. **凭证不出宿主**：桥只在进程环境传递随机占位 key，`toLlmRequest` 返回值永不含 `apiKey`，错误响应也不回显收到的 key。
+
+## 与其他模块的边界
+
+| 模块页面 | 边界 |
+| --- | --- |
+| [engine_3_native_run](engine-3-native-run.md) | 编排层：决定何时校验、何时水合、何时采集、何时落地，并合成终态 |
+| [engine_3_native_state](engine-3-native-state.md) | 状态层：受管文件清单、资格判定、水合与采集、原始树留档、未消化变化合并 |
+| [engine_3_openai_bridge](engine-3-openai-bridge.md) | 纯转换层：协议映射与错误语义，不持有连接、密钥或状态 |
+| [engine_2.md](engine-2.md) | `contract.js` 契约校验、`client.js` 进程协议、`manifest.js` 环境与锁、`llm-bridge.js` 服务器层、`mapping.js` |
+| [engine.md](engine.md) | `apply-plan.js` 写集/回滚/落地、`quality-gate.js` 门与基线评估、`change-set.js` |
+| [engine_4.md](engine-4.md) | `proofread.js`、`output.js`、Python 引擎入口与通道熔断 |
+| [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md) | 质量门、工作区快照、TechDocs、搜索与 vendored 平台工具 |
+| [Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md) | `index.js` JobService 调度、面板进度消费与宿主 `llm` 服务注入 |
+| [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md) | 整条生成引擎流水线的阶段总览 |

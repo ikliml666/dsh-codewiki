@@ -1,5 +1,5 @@
 ---
-title: CodeWiki 生成引擎流水线总览
+title: CodeWiki 生成引擎流水线（CodeWiki_Generation_Engine_Pipeline）总览
 type: module
 source_files:
   - lib/article-contract.js
@@ -27,91 +27,115 @@ tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline.md
 ---
-# CodeWiki 生成引擎流水线总览
+# CodeWiki 生成引擎流水线（CodeWiki_Generation_Engine_Pipeline）总览
 
-`CodeWiki_Generation_Engine_Pipeline` 是 CodeWiki 生成引擎的编排与落地流水线，位于宿主插件 [Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md) 与上游平台 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md) 之间。它把 git 变更、环境指纹、FSoft 原生 Python 引擎输出、质量门报告和跨轮受管状态统一收敛为可回滚、可推进基线的 `.codewiki/` 写集与 `CodeWiki.md` 入口页。
+`CodeWiki_Generation_Engine_Pipeline` 是 dsh-codewiki 插件中把「一次 Wiki 编译」从环境校验推进到产物入库的完整引擎链路。它对接 FSoft 原生 Python 引擎（`CLIDocumentationGenerator`），在 Node 宿主与 Python 引擎之间架起唯一的进程边界与模型边界，并把整条链路上最容易失真的环节——变更采集、协议终态、模型通道、文章质量、写盘事务——收敛为可机读、可回滚、可证伪的结论。
 
-## 目的与核心不变量
+模块的核心目标是消除「静默乐观」：采集不全不得当成没有变化，引擎已死不得当成仍在写作，文章格式损坏不得继续入库，索引或基线失败不得留下脏库。因此每一层都显式输出证据与降级信号（`ok`、`fallback`、`blockers`、`problems`、`updateOutcome`），终态由最弱环节裁决，不允许后续步骤把 `partial` 或 `failed` 洗成 `done`。
 
-该流水线围绕以下硬不变量组织：
-
-1. **变化不能丢**：`lib/change-set.js` 合并 committed / staged / unstaged / untracked 四路改动，采集不全时显式给出 `state` 与 `fallback='full'`，不假装 clean。
-2. **坏文章不能静默入库**：`lib/article-contract.js`、`lib/article-repair.js`、`quality-gate.js` 与 `lib/engine/apply-plan.js` 共用文章契约口径；只有内容本身是模型输出泄漏时才判删。
-3. **入库必须成立且原子**：`lib/engine/client.js` 以 JSON-lines 协议与 `result` 消息作为语义权威；`lib/engine/apply-plan.js` 以预快照 + 回滚保证写盘、索引与基线一致，自动提交失败不回滚产物，只记 `commit-failed` 并将终态降为 `partial`。
-4. **终态从严、基线谨慎**：`lib/engine/native-run.js::runNativeJob` 按最弱一环合成终态，权重为 `cancelled < failed < partial < done`；`failed`、`cancelled`、`partial` 一律不推进基线，未消化变化留到下一轮。
-5. **凭证与模型通道安全**：`lib/engine/llm-bridge.js` 仅绑定 `127.0.0.1` 随机端口并使用占位 key，不读凭证文件、不转发 `Authorization`；连续空产出或上游失败时返回 `400 empty_response_breaker`。
-
-## 架构总览
+## 模块架构
 
 ```mermaid
 flowchart TB
-  subgraph Host["宿主插件 index.js"]
-    H1["配置与命令入口"]
-    H2["JobService 调度"]
+  subgraph HOST["宿主与编排层"]
+    UI["Extension_UI / Command Controller<br/>JobService 调度与进度消费"]
   end
 
-  subgraph Pipeline["CodeWiki_Generation_Engine_Pipeline"]
-    E3["engine_3.md<br/>native-run.js 裁决链"]
-    E1["engine.md<br/>change-set.js / client.js / apply-plan.js"]
-    E2["engine_2.md<br/>contract.js / llm-bridge.js / manifest.js / mapping.js"]
-    E4["engine_4.md<br/>entry.py / output.js / proofread.js / process-tree.js"]
+  subgraph PIPE["CodeWiki_Generation_Engine_Pipeline"]
+    subgraph E1["engine 控制与落地层"]
+      CS["engine_change_tracking<br/>只读 git 四路变更采集"]
+      PC["engine_protocol_client<br/>JSON-lines 协议客户端"]
+      AG["engine_article_governance<br/>文章契约与存量治理"]
+      AP["engine_apply_plan<br/>原子写盘 / 索引 / 基线 / 提交"]
+    end
+    subgraph E2["engine_2 边界与翻译层"]
+      CT["contract<br/>结果 / 进度 / 错误契约"]
+      LB["llm-bridge<br/>本机 loopback 模型桥"]
+      MF["manifest<br/>环境指纹与 engine-lock"]
+      MP["mapping<br/>FSoft docs 到写集描述"]
+    end
+    subgraph E3["engine_3 原生引擎生产通道"]
+      NR["engine_3_native_run<br/>单轮编排与终态裁决"]
+      NS["engine_3_native_state<br/>跨轮受管状态与账本"]
+      OB["engine_3_openai_bridge<br/>OpenAI 协议纯转换"]
+    end
+    subgraph E4["engine_4 运行期护栏"]
+      OUT["output / proofread<br/>产物校验与死链修复"]
+      PT["process-tree<br/>进程树终止"]
+      GUARD["channel_breaker / context_budget / leaf_progress_guard<br/>进程内熔断与预算护栏"]
+    end
   end
 
-  subgraph Adjacent["协作边界"]
-    GW["quality-gate.js"]
-    CW["cw index / cw meta update"]
-    GIT["git commit"]
+  subgraph EXT["相邻组件与外部依赖"]
+    QG["engine_5 quality-gate 质量门"]
+    PY["FSoft Python 引擎 entry.py"]
+    CW["cw CLI 与 git CLI"]
+    FS[".codewiki/ 与 CodeWiki.md"]
   end
 
-  H1 --> H2
-  H2 --> E3
-  E3 --> E1
-  E3 --> E2
-  E3 --> GW
-  E1 <-->|"JSON-lines 协议"| E4
-  E4 -->|"/v1/chat/completions"| E2
-  E2 -->|"OpenAI 响应或 SSE"| E4
-  GW -->|"report"| E1
-  E1 -->|"cw index / cw meta update"| CW
-  E1 -->|"提交产物"| GIT
+  UI -->|"runNativeJob 调度"| NR
+  NR -->|"doctor / buildLockBody"| MF
+  NR -->|"增量决议"| CS
+  CS -->|"ChangeSet"| NR
+  NR -->|"hydrate / capture"| NS
+  NR -->|"startLlmBridge"| LB
+  LB --> OB
+  OB -->|"宿主 llm.stream"| UI
+  NR -->|"runEngine 请求"| PC
+  PC <-->|"stdin 请求 / stdout JSONL"| PY
+  LB -->|"占位 key 的 chat/completions"| PY
+  PY --> GUARD
+  PY -->|"docs 树"| OUT
+  PC -->|"取消时杀整树"| PT
+  PT --> PY
+  OUT -->|"problems"| QG
+  QG -->|"契约检查与修复"| AG
+  QG -->|"gate report"| AP
+  MP -->|"写集描述"| QG
+  AP -->|"存量体检"| AG
+  AP -->|"原子写盘 / 删除"| FS
+  AP -->|"cw index / cw meta update / git commit"| CW
+  CT -.->|"词汇表"| PC
+  CT -.->|"终态不变式"| NR
 ```
 
-## 端到端协作时序
+## 一次编译的推进链路
 
 ```mermaid
-sequenceDiagram
-  participant Host as "index.js 宿主"
-  participant Run as "native-run.js"
-  participant Client as "client.js"
-  participant Entry as "entry.py"
-  participant Bridge as "llm-bridge.js"
-  participant Gate as "quality-gate.js"
-  participant Apply as "apply-plan.js"
-
-  Host->>Run: runNativeJob(repoRoot, scope, deps)
-  Run->>Run: doctor 环境与锁校验
-  Run->>Client: runEngine(action=generate/update, payload)
-  Client->>Entry: spawn + 单行请求 JSON
-  Entry->>Bridge: /v1/chat/completions
-  Bridge-->>Entry: OpenAI 响应或 SSE
-  Entry-->>Client: hello / progress / result(JSON-lines)
-  Client-->>Run: EngineResult
-  Run->>Gate: gateNativeOutput 与 proofreadPages 后重判
-  Gate-->>Run: report
-  Run->>Apply: applyNativeOutput(report, extraFiles, advanceBaseline)
-  Apply-->>Run: ApplyResult
-  Run-->>Host: 严格终态与现场证据
+flowchart LR
+  S1["环境校验<br/>doctor + engine-lock"] --> S2["增量决议与水合<br/>native-state / ChangeSet"]
+  S2 --> S3["引擎执行<br/>client 协议 + 模型桥"]
+  S3 --> S4["产物校验与校对<br/>output / proofread"]
+  S4 --> S5["质量门<br/>quality-gate + 文章契约"]
+  S5 --> S6["受管状态采集<br/>原始树留档"]
+  S6 --> S7["原子落地<br/>写盘 / 索引 / 基线 / 提交"]
+  S7 --> S8["终态归一<br/>取最弱环节结论"]
 ```
+
+关键不变量贯穿整条链路：
+
+1. **环境不闭合就不跑引擎**：指纹漂移、依赖未闭合、上游源码锁不一致一律判 `failed`，不降级、不自动装包。
+2. **引擎 `done` 不能替代质量门**：门判 `partial` 则终态即 `partial`；落地器回滚或提交失败时终态不得是 `done`。
+3. **只有完整成功才推进基线**：增量资格由变化集、基线提交、受管文件完整性与引擎版本共同决定，任一不成立就显式退全量并记 `fallbackReason`。
+4. **凭证不出宿主**：Python 引擎只拿到随机占位 key，真实凭证仅存在于宿主 `llm` 服务内部；桥不读凭证文件、不转发 `Authorization`、不记录正文与 key。
+5. **事务性落地**：写集、删除集、受管状态与 `engine-lock` 共享同一份 pre-image 与回滚机制，索引或基线失败整体还原。
 
 ## 核心组件文档
 
-| 文档 | 覆盖结构 | 核心职责 |
-| --- | --- | --- |
-| [engine.md](engine.md) | `engine_article_governance`、`engine_change_tracking`、`engine_apply_plan`、`engine_protocol_client` | 四路 git 变更采集、文章契约与修复、Node ↔ Python JSON-lines 协议客户端、原生产物预快照与原子落地 |
-| [engine_2.md](engine-2.md) | `lib\engine\contract.js`、`lib\engine\llm-bridge.js`、`lib\engine\manifest.js`、`lib\engine\mapping.js` | 跨进程结果 / 进度 / 错误契约、本机 loopback 模型桥、环境诊断与 `.codewiki/engine-lock.json`、FSoft docs 到写集描述映射 |
-| [engine_3.md](engine-3.md) | `engine_3_native_run`、`engine_3_native_state`、`engine_3_openai_bridge` | `runNativeJob` 裁决链、`.codewiki/_native-state/` 跨轮受管状态、OpenAI-compatible ↔ DSH LLM 纯转换 |
-| [engine_4.md](engine-4.md) | `engine_4_output_validation`、`engine_4_runtime_patches`、`engine_4_entry_protocol` | 产物自洽性校验与死链校对、受管进程树终止、Python `entry.py` 协议入口、模型通道熔断与增量叶子并行补丁 |
+| 组件文档 | 覆盖范围 |
+| --- | --- |
+| [engine](engine.md) | 控制与落地总览：变更采集、协议客户端、文章治理与事务落地四个子页的协作关系 |
+| [engine_change_tracking](engine-change-tracking.md) | 只读 `git` 的四路变更采集、路径归一与降级矩阵 |
+| [engine_protocol_client](engine-protocol-client.md) | Node 与 Python 引擎的 JSON-lines 协议、超时 / 静默判断、取消与终态裁决 |
+| [engine_article_governance](engine-article-governance.md) | 文章契约检查、围栏修复、存量文章「先修再删」判据与编译产物存在性检测 |
+| [engine_apply_plan](engine-apply-plan.md) | `applyNativeOutput` 事务主流程、写集封闭、pre-image 快照、回滚与提交校验 |
+| [engine_2](engine-2.md) | 跨进程契约、宿主模型回路桥、环境指纹与产物映射四件边界设施 |
+| [engine_3](engine-3.md) | 原生引擎生产通道：编排与终态裁决、跨轮受管状态、模型协议纯转换 |
+| [engine_3_native_run](engine-3-native-run.md) | `runNativeJob` 单轮完整编排：校验、水合、执行、门禁、采集、落地与终态合成 |
+| [engine_3_native_state](engine-3-native-state.md) | `.codewiki/_native-state/` 受管状态、增量资格判定、水合与采集、未消费变化 |
+| [engine_3_openai_bridge](engine-3-openai-bridge.md) | OpenAI-compatible 请求 / 响应 / SSE 与宿主 `llm.stream` 的无 I/O 转换 |
+| [engine_4](engine-4.md) | 引擎运行期护栏：Node 侧产物校验与进程树治理、Python 侧协议入口与进程内熔断 |
+| [engine_4_engine](engine-4-engine.md) | `output.js` / `proofread.js` / `process-tree.js` 与 `entry.py`、`channel_breaker.py`、`context_budget.py` |
+| [engine_4_engine_2](engine-4-engine-2.md) | 跨任务叶子断点仓库与无净进展熔断等 Python 侧持久化护栏 |
 
-## 相邻协作边界
-
-宿主命令、配置与面板由 [Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md) 提供；质量门、工作区快照、搜索与索引由 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md) 及 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md) 提供。
+相邻模块（不在本页范围内，但与引擎链路强耦合）：质量门与工作区/搜索能力见 [engine_5](engine-5.md)，环境装配与验证脚本见 [fsoft-engine](fsoft-engine.md)，面板步骤条与配置命名空间见 [Extension_UI,_Command_Controller,_and_Host_Integration](extension-ui-command-controller-and-host-integration.md)。

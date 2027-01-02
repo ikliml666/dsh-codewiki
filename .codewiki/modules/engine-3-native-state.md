@@ -178,7 +178,7 @@ stateDocFiles(stateDir = NATIVE_STATE_DIR)
 
 **`isStateDocPath(rel)` 的筛选规则**（判据是「下一轮增量是否需要读它」，而不是「它是否在 docs 里」）：
 
-1. 排除 `dsh_leaf_checkpoint.json` 及其 `.` 后缀断点文件（叶子断点，不跨轮）；
+1. 排除 `dsh_leaf_checkpoint.json`、`dsh_leaf_plan.json`、`dsh_leaf_progress.jsonl` 及其 `.` 后缀文件（叶子断点 / 计划 / 进度日志，不跨轮）；
 2. 排除所有 `*.prev.json`（`snapshot_old_graph()` 当轮从主图复制的临时副本，跨轮从不读，入库只会让每轮多背一份全量图）；
 3. 所有 `.md` 收录（文章：updater 原地 patch 的目标）；
 4. `temp/` 下仅收录 `STATE_TEMP_FILES` 白名单与 `STATE_TEMP_DIRS` 前缀；

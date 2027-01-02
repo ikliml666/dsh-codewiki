@@ -23,7 +23,7 @@ fsoft_page: Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engi
 4. **内容寻址引用**（`lib/search/refs.js`）：生成并校验 `codewiki_search` 结果到 `codewiki_read` 之间的稳定引用。
 5. **上下文信号**（`lib/search/signals.js`）：按 agent 维护最近读取文件历史，供排序与结果版本使用。
 
-本模块不直接注册工具、不持有 SQLite 索引，而是被 [fsoft-engine.md](fsoft-engine.md) 中的 `lib/search/tools.js::createSearchTools` 编排调用；索引存储由同页的 `lib/search/store.js::WorkspaceIndex` 提供，Python 入口与源码面过滤由 [engine_5_python_runtime.md](engine-5-python-runtime.md) 提供，进程树终止由 [engine_4.md](engine-4.md) 中的 `lib/engine/process-tree.js::terminateProcessTree` 提供，Wiki 可见性与编译产物判定见 [engine_5_quality_gate.md](engine-5-quality-gate.md)。整体模块划分见 [engine_5.md](engine-5.md) 与 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md)。
+本模块不直接注册工具、不持有 SQLite 索引，而是被 [fsoft-engine.md](fsoft-engine.md) 中的 `lib/search/tools.js::createSearchTools` 编排调用；索引存储由同页的 `lib/search/store.js::WorkspaceIndex` 提供，Python 入口与源码面过滤由 [engine_5_python_runtime.md](engine-5-python-runtime.md) 提供，进程树终止由 [engine_4_engine.md](engine-4-engine.md) 中的 `lib/engine/process-tree.js::terminateProcessTree` 提供，Wiki 可见性与编译产物判定见 [engine_5_quality_gate.md](engine-5-quality-gate.md)。整体模块划分见 [engine_5.md](engine-5.md) 与 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md)。
 
 ### 核心组件清单
 

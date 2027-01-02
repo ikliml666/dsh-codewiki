@@ -210,7 +210,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `engines.node` | `>=24.9.0` | Node 运行时下限 |
 | `engines.dsh` | `>=0.2.0-rc.0 <0.5.0-0` | DeepSeek Harness 宿主版本区间 |
-| `dependencies` | `@deepseek-ai/schemastery: ^3.18.4`、`@vscode/ripgrep: ^1.18.0` | 配置 schema 与仓库搜索的仅有两个 npm 依赖 |
+| `dependencies` | `@deepseek-ai/schemastery: ^3.18.4`、`@vscode/ripgrep: ^1.18.0`、`yaml: ^2.9.1` | 配置 schema、仓库搜索与 YAML 解析（`yaml` 用于解析仓库内的 `.yml` / `.yaml` 文件），仅有的三个 npm 依赖 |
 | `dsh.client.platform` | `"web"` | 启用 web 面板半边（配合 `./client` 导出） |
 | `dsh.bundle.patch` | `"./cordis.patch.yml"` | 随包自动合并到 profile 的 cordis 补丁；安装方式与配置键见 [Extension_UI,_Command_Controller,_and_Host_Integration/cordis.patch.yml.md](cordis-patch-yml.md) |
 

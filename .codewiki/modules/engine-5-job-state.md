@@ -234,15 +234,15 @@ flowchart TB
 | `adoptOrphan(job, { instanceId, now })` | 改写 `owner`、`ownerAdoptedAt`、`heartbeatAt`、`updatedAt` |
 | `findActiveJob(jobs, cwd, { keyOf = normKey })` | 同仓只需一个活动任务，返回**最新**那条（历史遗留可能让同一仓库挂着多条活动记录，应恢复最近一次提交） |
 | `reassignSession(job, sessionId, { now })` | 同一仓库被另一会话再次提交时，记账指向新会话；`sessionOwnerHistory` 保留最近 10 条变更历史 |
-| `mergeJobLists({ mine, disk, dirtyIds })` | 仅当「本实例没改过（`!dirtyIds.has(id)`）且磁盘 `updatedAt` 更新」时用磁盘版本覆盖内存版本；返回按 `createdAt` 升序的 `jobs` 与 `changed`；否则慢 tick 会用过期快照洗掉对方的 `note`/`batchRef` |
+| `mergeJobLists({ mine, disk, dirtyIds })` | 仅当「本实例没改过（`!dirtyIds.has(id)`）且磁盘 `updatedAt` 更新」时用磁盘版本覆盖内存版本；返回按 `createdAt` 升序的 `jobs` 与 `changed`；否则慢 tick 会用过期快照洗掉对方的 `note`/`batchRef`。两条额外保护：磁盘上的 `cancelRequested === true` 会透传进内存版本（即便本实例有未落盘改动、或内存版本已是终态），多 profile 实例并发写同一文件时取消请求不会被洗掉；终态不复活——内存已是终态而磁盘快照仍在 `articles`/`queued` 时保留内存版本，磁盘已是终态而内存未到终态时反而直接用磁盘版本 |
 
 `planForeignJob` 解决的是「宿主重启后排队项永久卡死」：旧实现遇到别的实例停更的 job 一律 `continue`，于是宿主重启前提交的 `queued` 项既占着闸门窗口，又让同仓幂等一直命中它，用户连重新提交都做不到。现在按阶段区分：`submitting` 任何来源都作废；`queued` 且 `auto === true` 作废（与下一轮自动扫描重复，几小时前的旧请求没有继续排队价值）；用户手动提交的排队项 `ADOPT` 后按 FIFO 继续。
 
 ### 原生通道快照与重放裁决
 
-`snapshotNativeRun(job, { channel, attempt = 1, docsDir, moduleConcurrency = 1, rawTreeRoot, now })` 生成 `NATIVE_SNAPSHOT_VERSION = 1` 的可重放执行配置快照，只收「下次还能原样再下发的执行配置」：
+`snapshotNativeRun(job, { channel, attempt = 1, docsDir, rawTreeRoot, now })` 生成 `NATIVE_SNAPSHOT_VERSION = 1` 的可重放执行配置快照，只收「下次还能原样再下发的执行配置」：
 
-- 收：`channel.{python, entry, timeoutMs, scope}`、`scope`、`kind`、`language`、`moduleConcurrency`、`rawTreeRoot`、`docsDir`、`attempt`、`capturedAt`。
+- 收：`channel.{python, entry, timeoutMs, scope}`、`scope`、`kind`、`language`、`rawTreeRoot`、`docsDir`、`attempt`、`capturedAt`。
 - 明确不收：`llm` 服务、bridge（随机端口 + 占位 key）、`onProgress`/`onLog` 回调、任何 provider 凭证——它们属于「当前宿主」，重启后必须由新宿主重建，持久化只会留下过期指针（桥端口已死）或泄密面。
 
 `planNativeReplay(job, { maxAttempts = NATIVE_MAX_ATTEMPTS_DEFAULT, exists })` 决定宿主重启后该不该重跑本轮原生编译（默认上限 3 次）：
