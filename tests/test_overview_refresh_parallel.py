@@ -254,5 +254,46 @@ class ParentOverviewThreadingTest(unittest.TestCase):
             self.assertTrue((docs / "grp2.md").is_file())
 
 
+class MermaidStderrConcurrencyTest(unittest.TestCase):
+    """并发 validate_mermaid_content 时 stderr 静音必须并发安全（不关闭真 stderr）。"""
+
+    def test_concurrent_parse_restores_real_stderr(self):
+        import io
+        import types
+        from codewiki.src.be import utils
+
+        async def parse_mermaid_py(content):
+            await asyncio.sleep(0.05)
+            sys.stderr.write("noise\n")
+            return ""
+
+        fake_pkg = types.ModuleType("mermaid_parser")
+        fake_parser = types.ModuleType("mermaid_parser.parser")
+        fake_parser.parse_mermaid_py = parse_mermaid_py
+        fake_pkg.parser = fake_parser
+
+        real_stderr = sys.stderr
+        fake_err = io.StringIO()
+        sys.stderr = fake_err
+
+        async def main():
+            return await asyncio.gather(
+                utils._try_pythonmonkey_parse("a"),
+                utils._try_pythonmonkey_parse("b"),
+            )
+
+        try:
+            with mock.patch.object(utils, "_PYTHONMONKEY_BROKEN", False), \
+                    mock.patch.object(utils, "_main_loop", None), \
+                    mock.patch.dict(sys.modules, {"mermaid_parser": fake_pkg, "mermaid_parser.parser": fake_parser}):
+                results = asyncio.run(main())
+            self.assertEqual(results, ["", ""])
+            self.assertIs(sys.stderr, fake_err, "并发结束后必须恢复原 stderr")
+            self.assertFalse(fake_err.closed, "真 stderr 不得被并发路径关闭")
+            self.assertEqual(fake_err.getvalue(), "", "解析噪声必须被静音")
+        finally:
+            sys.stderr = real_stderr
+
+
 if __name__ == "__main__":
     unittest.main()

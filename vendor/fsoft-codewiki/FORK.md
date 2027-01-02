@@ -100,6 +100,8 @@
 | `generate_parent_module_docs` 的 `backend.complete` 改 `asyncio.to_thread` | 同步 HTTP 在事件循环线程里阻塞，异步并发形同虚设 |
 | `UsageLedger.in_phase` 的 `phase`/`target` 从 dataclass 共享属性改 ContextVar（`phase`/`target` 变只读 property） | 并发任务互相覆盖共享属性，账本 target 会记到别的页上；ContextVar 随 `asyncio.to_thread` 上下文复制进线程 |
 | `find_stale_items` 去掉 `deleted_page` 链接检测（签名 6 参 → 3 参）；`StaleScanner.run` 去掉 `removed_pages`/`page_replacements`；orchestrator 去掉 `_nearest_page` 与 replacements；prompts 去掉链接条款 | 死链/缺页改由 JS 语义校对单发一次模型请求处理（`lib/engine/proofread.js` 并发默认 2、不再 6 页截断），stale-fix 的逐页 agent 循环（50+ 轮）不再为链接空转 |
+| 新增 `be/concurrency.py`：`read_concurrency_env` 统一 stale-fix / 父总览 / 聚类三处的 env 并发解析（缺省 2/4，1–8 严格校验，报错带变量名）；`pool_map_with_context` 让 `ThreadPoolExecutor` 的每个任务在提交线程 context 的独立副本里执行（`cluster_modules.py` 两处线程池、orchestrator `_recluster` 线程池） | 三处 env 解析逐行重复；`UsageLedger.in_phase` 改 ContextVar 后裸线程不继承上下文，worker 里调 `complete` 读不到 phase，账本 phase 静默退回默认 `"generate"`（旧共享属性实现能读到） |
+| `be/utils.py` `_try_pythonmonkey_parse` 的 stderr 静音改 `_muted_stderr()` 引用计数共享重定向（`_NullStderr`，不 close 任何句柄） | 原实现每个调用各自 `sys.stderr = open(devnull)` 并 close 旧值：同层父总览并发调 `validate_mermaid_content` 时，后结束者会把真正的 `sys.stderr` 关掉并留下指向已关闭句柄的 `sys.stderr` |
 
 ## 升级上游
 

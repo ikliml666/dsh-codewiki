@@ -16,6 +16,7 @@ from typing import Any
 
 from codewiki.src.be.agent_tools.deps import CodeWikiDeps
 from codewiki.src.be.backend import LLMBackend
+from codewiki.src.be.concurrency import read_concurrency_env
 from codewiki.src.be.dependency_analyzer.models.core import Node
 from codewiki.src.be.updater import pages as P
 from codewiki.src.be.updater.graph_diff import GraphDiff
@@ -27,22 +28,8 @@ from codewiki.src.config import Config
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_FIX_CONCURRENCY = 2
-
-
 def _stale_fix_concurrency() -> int:
-    raw = os.environ.get("CODEWIKI_STALE_FIX_CONCURRENCY")
-    if raw is None or not raw.strip():
-        return _DEFAULT_FIX_CONCURRENCY
-    try:
-        value = int(raw)
-    except ValueError:
-        raise ValueError(
-            f"CODEWIKI_STALE_FIX_CONCURRENCY must be an integer in 1..8, got {raw!r}"
-        ) from None
-    if not 1 <= value <= 8:
-        raise ValueError(f"CODEWIKI_STALE_FIX_CONCURRENCY must be in 1..8, got {value}")
-    return value
+    return read_concurrency_env("CODEWIKI_STALE_FIX_CONCURRENCY")
 
 
 def find_stale_items(

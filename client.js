@@ -1331,23 +1331,14 @@ window.__ModuleLoader__.load({
               const noProg = Number(noProgRaw)
               if (!Number.isInteger(noProg) || noProg < 0 || noProg > 30) return t('invalidLeafNoProgressLimit')
             }
-            // 陈旧引用修复并发：1–8，缺省按默认 2。
-            const staleConcRaw = d?.staleFixConcurrency
-            if (staleConcRaw !== undefined && staleConcRaw !== null && staleConcRaw !== '') {
-              const staleConc = Number(staleConcRaw)
-              if (!Number.isInteger(staleConc) || staleConc < 1 || staleConc > 8) return t('invalidStaleFixConcurrency')
-            }
-            // 父总览刷新并发：1–8，缺省按默认 2。
-            const overviewConcRaw = d?.overviewRefreshConcurrency
-            if (overviewConcRaw !== undefined && overviewConcRaw !== null && overviewConcRaw !== '') {
-              const overviewConc = Number(overviewConcRaw)
-              if (!Number.isInteger(overviewConc) || overviewConc < 1 || overviewConc > 8) return t('invalidOverviewRefreshConcurrency')
-            }
-            // 语义校对并发：1–8，缺省按默认 2。
-            const proofConcRaw = d?.proofreadConcurrency
-            if (proofConcRaw !== undefined && proofConcRaw !== null && proofConcRaw !== '') {
-              const proofConc = Number(proofConcRaw)
-              if (!Number.isInteger(proofConc) || proofConc < 1 || proofConc > 8) return t('invalidProofreadConcurrency')
+            // 并发类参数（陈旧引用修复 / 父总览刷新 / 语义校对）：1–8，缺省按默认 2。
+            for (const key of ['staleFixConcurrency', 'overviewRefreshConcurrency', 'proofreadConcurrency']) {
+              const raw = d?.[key]
+              if (raw === undefined || raw === null || raw === '') continue
+              const n = Number(raw)
+              if (!Number.isInteger(n) || n < 1 || n > 8) {
+                return t('invalid' + key[0].toUpperCase() + key.slice(1))
+              }
             }
             return null
           }
@@ -1597,21 +1588,12 @@ window.__ModuleLoader__.load({
                 value: String(draft.leafNoProgressLimit ?? 6),
                 onChange: (e) => setPath('leafNoProgressLimit', e.target.value === '' ? 6 : Number(e.target.value)),
               })),
-              row(t('staleFixConcurrency'), t('staleFixConcurrencyHint'), el('input', { 'data-dscw-input': '',
-                type: 'number', min: 1, max: 8, step: 1,
-                value: String(draft.staleFixConcurrency ?? 2),
-                onChange: (e) => setPath('staleFixConcurrency', e.target.value === '' ? 2 : Number(e.target.value)),
-              })),
-              row(t('overviewRefreshConcurrency'), t('overviewRefreshConcurrencyHint'), el('input', { 'data-dscw-input': '',
-                type: 'number', min: 1, max: 8, step: 1,
-                value: String(draft.overviewRefreshConcurrency ?? 2),
-                onChange: (e) => setPath('overviewRefreshConcurrency', e.target.value === '' ? 2 : Number(e.target.value)),
-              })),
-              row(t('proofreadConcurrency'), t('proofreadConcurrencyHint'), el('input', { 'data-dscw-input': '',
-                type: 'number', min: 1, max: 8, step: 1,
-                value: String(draft.proofreadConcurrency ?? 2),
-                onChange: (e) => setPath('proofreadConcurrency', e.target.value === '' ? 2 : Number(e.target.value)),
-              })),
+              ...['staleFixConcurrency', 'overviewRefreshConcurrency', 'proofreadConcurrency'].map((key) =>
+                row(t(key), t(`${key}Hint`), el('input', { 'data-dscw-input': '',
+                  type: 'number', min: 1, max: 8, step: 1,
+                  value: String(draft[key] ?? 2),
+                  onChange: (e) => setPath(key, e.target.value === '' ? 2 : Number(e.target.value)),
+                }))),
 
               el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'stages' },
                 el('div', { 'data-dscw-rl': '' },

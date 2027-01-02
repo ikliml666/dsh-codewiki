@@ -43,8 +43,8 @@ bring the affected documentation pages up to date with the smallest correct edit
      page is better rebuilt from scratch, do NOT rebuild it yourself: return verdict "rewrite"
      for this page and leave it untouched (the normal module agent will regenerate it).
    - Pages outside this leaf's own page are maintained separately (ancestor overviews and
-     repository overview are refreshed after leaf updates; dangling links are handled by a
-     dedicated scan). Do not edit or view unrelated pages.
+     repository overview are refreshed after leaf updates; dangling links are repaired by a
+     separate proofread pass). Do not edit or view unrelated pages.
 4. Output discipline: keep prose concise and factual. Use small, targeted `str_replace` patches
    (`old_str` anchored with a few surrounding lines, minimal `new_str`) rather than rewriting
    whole sections or whole files. Never output a page body in plain text — write only via the

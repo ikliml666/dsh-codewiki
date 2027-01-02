@@ -147,6 +147,22 @@ test('proofreadPages：默认并发 2、1 串行、结果按队列顺序', async
   }
 })
 
+test('proofreadPages：非法 concurrency 直接报错而非静默跳过', async () => {
+  const { docsDir, sources } = makeDocs(1)
+  try {
+    const { chat } = makeChat(1)
+    for (const bad of [0, -1, 1.5, Number.NaN]) {
+      await assert.rejects(
+        () => proofreadPages({ docsDir, sources, chat, concurrency: bad }),
+        RangeError,
+        `concurrency=${String(bad)} 必须抛 RangeError`,
+      )
+    }
+  } finally {
+    fs.rmSync(docsDir, { recursive: true, force: true })
+  }
+})
+
 test('proofreadPages：默认 maxPages 不再截断到 6 页', async () => {
   const { docsDir, sources } = makeDocs(8)
   try {

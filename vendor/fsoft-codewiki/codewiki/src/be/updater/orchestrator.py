@@ -11,6 +11,7 @@ import traceback
 from typing import Any
 
 from codewiki.src.be.backend import LLMBackend
+from codewiki.src.be.concurrency import pool_map_with_context, read_concurrency_env
 from codewiki.src.be.cluster_batch_cache import (
     clustering_cache_scope,
     delete_clustering_batch_cache,
@@ -61,22 +62,8 @@ from codewiki.src.utils import file_manager
 
 logger = logging.getLogger(__name__)
 
-_OVERVIEW_REFRESH_DEFAULT_CONCURRENCY = 2
-
-
 def _overview_refresh_concurrency() -> int:
-    raw = os.environ.get("CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY")
-    if raw is None or not raw.strip():
-        return _OVERVIEW_REFRESH_DEFAULT_CONCURRENCY
-    try:
-        value = int(raw)
-    except ValueError:
-        raise ValueError(
-            f"CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY must be an integer in 1..8, got {raw!r}"
-        ) from None
-    if not 1 <= value <= 8:
-        raise ValueError(f"CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY must be in 1..8, got {value}")
-    return value
+    return read_concurrency_env("CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY")
 
 
 def _graph_diff_from_dict(d: dict[str, Any]) -> GraphDiff:
@@ -243,7 +230,7 @@ class IncrementalUpdater:
         if len(targets) > 1:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=min(len(targets), 4)) as pool:
-                fetched = list(pool.map(_cluster_one, targets))
+                fetched = pool_map_with_context(pool, _cluster_one, targets)
         else:
             fetched = [_cluster_one(it) for it in targets]
 

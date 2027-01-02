@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import os
 import re
 import sys
@@ -197,6 +198,48 @@ if _MERMAID_REMOTE_TIMEOUT <= 0:
     _MERMAID_REMOTE_TIMEOUT = 3.0
 
 
+class _NullStderr:
+    encoding = "utf-8"
+    errors = "replace"
+
+    def write(self, s):
+        return len(s)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+
+_MUTE_STDERR_LOCK = threading.Lock()
+_MUTE_STDERR_DEPTH = 0
+_MUTE_STDERR_SAVED = None
+
+
+@contextlib.contextmanager
+def _muted_stderr():
+    """并发安全的 stderr 静音：引用计数式共享重定向，不 close 任何句柄。
+
+    PythonMonkey 解析期间会往 sys.stderr 写噪声。原实现每个调用各自替换并
+    close 旧值：同层总览并发（validate_mermaid_content 并发）时后结束者会把
+    真正的 sys.stderr 关掉，并留下指向已关闭句柄的 sys.stderr。
+    """
+    global _MUTE_STDERR_DEPTH, _MUTE_STDERR_SAVED
+    with _MUTE_STDERR_LOCK:
+        if _MUTE_STDERR_DEPTH == 0:
+            _MUTE_STDERR_SAVED = sys.stderr
+            sys.stderr = _NullStderr()
+        _MUTE_STDERR_DEPTH += 1
+    try:
+        yield
+    finally:
+        with _MUTE_STDERR_LOCK:
+            _MUTE_STDERR_DEPTH -= 1
+            if _MUTE_STDERR_DEPTH == 0:
+                sys.stderr = _MUTE_STDERR_SAVED
+
+
 async def _try_pythonmonkey_parse(diagram_content: str) -> str | None:
     """Attempt to parse via PythonMonkey/mermaid-parser-py.
 
@@ -216,35 +259,31 @@ async def _try_pythonmonkey_parse(diagram_content: str) -> str | None:
         _PYTHONMONKEY_BROKEN = True
         return None
 
-    old_stderr = sys.stderr
-    sys.stderr = open(os.devnull, "w")
-    try:
-        if (
-            _main_loop is not None
-            and _main_loop.is_running()
-            and threading.get_ident() != _main_loop_thread_ident
-        ):
-            fut = asyncio.run_coroutine_threadsafe(parse_mermaid_py(diagram_content), _main_loop)
-            await asyncio.wrap_future(fut)
-        else:
-            await parse_mermaid_py(diagram_content)
-        return ""
-    except Exception as e:
-        error_str = str(e)
-        # PythonMonkey 1.3.1 only supports Python 3.8-3.11; on newer Pythons
-        # every JS call raises this. Latch the failure once so subsequent
-        # diagrams skip the broken path and go straight to mermaid-py.
-        if "cannot find a running Python event-loop" in error_str:
-            _PYTHONMONKEY_BROKEN = True
+    with _muted_stderr():
+        try:
+            if (
+                _main_loop is not None
+                and _main_loop.is_running()
+                and threading.get_ident() != _main_loop_thread_ident
+            ):
+                fut = asyncio.run_coroutine_threadsafe(parse_mermaid_py(diagram_content), _main_loop)
+                await asyncio.wrap_future(fut)
+            else:
+                await parse_mermaid_py(diagram_content)
+            return ""
+        except Exception as e:
+            error_str = str(e)
+            # PythonMonkey 1.3.1 only supports Python 3.8-3.11; on newer Pythons
+            # every JS call raises this. Latch the failure once so subsequent
+            # diagrams skip the broken path and go straight to mermaid-py.
+            if "cannot find a running Python event-loop" in error_str:
+                _PYTHONMONKEY_BROKEN = True
+                return None
+            match = re.search(r"Error:(.*?)(?=Stack Trace:|$)", error_str, re.DOTALL)
+            if match and is_parse_error(match.group(0)):
+                return match.group(0).strip()
+            # Unknown error from the JS parser — fall back rather than surface it.
             return None
-        match = re.search(r"Error:(.*?)(?=Stack Trace:|$)", error_str, re.DOTALL)
-        if match and is_parse_error(match.group(0)):
-            return match.group(0).strip()
-        # Unknown error from the JS parser — fall back rather than surface it.
-        return None
-    finally:
-        sys.stderr.close()
-        sys.stderr = old_stderr
 
 
 def _remote_result(status_code: int, body: str) -> DiagramResult:

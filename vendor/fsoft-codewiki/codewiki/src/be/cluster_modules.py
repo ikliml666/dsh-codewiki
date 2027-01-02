@@ -1,7 +1,6 @@
 import ast
 import json
 import logging
-import os
 import re
 import traceback
 from collections import Counter, defaultdict
@@ -16,6 +15,7 @@ from codewiki.src.be.cluster_batch_cache import (
     clustering_cache_scope,
     clustering_request_fingerprint,
 )
+from codewiki.src.be.concurrency import pool_map_with_context, read_concurrency_env
 from codewiki.src.be.dependency_analyzer.models.core import Node
 from codewiki.src.be.llm_services import call_llm
 from codewiki.src.be.module_naming import resolve_unique_name, sanitize_module_name
@@ -55,9 +55,7 @@ _CLUSTER_FINISHED_CALLS = 0
 def _resolve_cluster_concurrency(config: Config) -> int:
     raw = getattr(config, "cluster_batch_concurrency", None)
     if raw is None:
-        raw = os.getenv("CODEWIKI_CLUSTER_CONCURRENCY")
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return 4
+        return read_concurrency_env("CODEWIKI_CLUSTER_CONCURRENCY", default=4)
     try:
         concurrency = int(raw)
     except (TypeError, ValueError):
@@ -616,7 +614,7 @@ def cluster_modules(
 
     if missing and concurrency > 1 and len(missing) > 1:
         with ThreadPoolExecutor(max_workers=min(concurrency, len(missing))) as pool:
-            for i, res, err in pool.map(_fetch_batch, missing):
+            for i, res, err in pool_map_with_context(pool, _fetch_batch, missing):
                 partials[i] = res
                 if err is not None:
                     errors[i] = err
@@ -733,7 +731,7 @@ def cluster_modules(
             )
 
         with ThreadPoolExecutor(max_workers=concurrency) as pool:
-            child_results = list(pool.map(_run_subtask, sub_tasks))
+            child_results = pool_map_with_context(pool, _run_subtask, sub_tasks)
     else:
         child_results = [
             cluster_modules(

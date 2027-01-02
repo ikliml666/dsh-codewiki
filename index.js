@@ -204,6 +204,12 @@ export function updateOptionsOf(cfg) {
   return opts
 }
 
+// 1–8 的整数并发参数：缺省、非整数或越界一律退回默认 2（不静默钳制）。
+const boundedConcurrency = (raw, fallback = 2) => {
+  const n = Number(val(raw))
+  return Number.isInteger(n) && n >= 1 && n <= 8 ? n : fallback
+}
+
 // 配置 → 内部运行参数。
 export function liveConfig(config) {
   const c = config ?? {}
@@ -246,20 +252,11 @@ export function liveConfig(config) {
       return Number.isFinite(raw) && raw >= 0 ? Math.min(Math.round(raw), 30) : 6
     })(),
     // 陈旧引用修复并发页数：1–8 的整数；缺省、非整数或越界一律退回默认 2（不静默钳制）。
-    staleFixConcurrency: (() => {
-      const raw = Number(val(c.staleFixConcurrency))
-      return Number.isInteger(raw) && raw >= 1 && raw <= 8 ? raw : 2
-    })(),
+    staleFixConcurrency: boundedConcurrency(c.staleFixConcurrency),
     // 父总览刷新并发：1–8 的整数；缺省、非整数或越界一律退回默认 2（不静默钳制）。
-    overviewRefreshConcurrency: (() => {
-      const raw = Number(val(c.overviewRefreshConcurrency))
-      return Number.isInteger(raw) && raw >= 1 && raw <= 8 ? raw : 2
-    })(),
+    overviewRefreshConcurrency: boundedConcurrency(c.overviewRefreshConcurrency),
     // 语义校对并发：1–8 的整数；缺省、非整数或越界一律退回默认 2（不静默钳制）。
-    proofreadConcurrency: (() => {
-      const raw = Number(val(c.proofreadConcurrency))
-      return Number.isInteger(raw) && raw >= 1 && raw <= 8 ? raw : 2
-    })(),
+    proofreadConcurrency: boundedConcurrency(c.proofreadConcurrency),
     serialProjects: val(c.serialProjects) !== false,
     parallelLimit: (() => {
       const raw = Number(val(c.parallelProjects))
