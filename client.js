@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
       tauGroupHint: '留空使用上游默认值（标签右侧角标即默认值）；各项方向含义不同，悬停可查看完整说明。',
       secRunHint: '插件开关、索引与文章语言。',
       secScheduleHint: '定时自动增量编译与排除目录。',
-      secCompileHint: '写文章与校对共用这一个模型，全部在插件内完成。',
+      secCompileHint: '主编译模型；阶段模型在「阶段模型与档位」里单独选，留空跟随这里。',
       requestLimit: '单模块请求上限',
       requestLimitHint: '单个模块写作的 LLM 请求上限（1–1000）。写不完时引擎会续发补写提醒，每次提醒各吃一份预算；大模块撞上限会让整轮从完成掉成部分完成。',
       emptyStreakLimit: '空产出熔断',
@@ -389,7 +389,7 @@ window.__ModuleLoader__.load({
       tauGroupHint: 'Leave blank for upstream defaults (shown as the badge). Directions differ per threshold — hover for details.',
       secRunHint: 'Plugin switches, search index and article language.',
       secScheduleHint: 'Scheduled incremental compilation and excluded directories.',
-      secCompileHint: 'Articles and proofreading share this model; all inside the plugin.',
+      secCompileHint: 'Primary compile model; per-stage models are chosen under "Stage models & effort" and follow this one when blank.',
       requestLimit: 'Per-module request cap',
       requestLimitHint: 'LLM request budget for one module (1–1000). Unfinished modules get continuation reminders, each with its own budget; hitting the cap turns a whole run from complete into partial.',
       emptyStreakLimit: 'Empty-output breaker',
@@ -1551,7 +1551,9 @@ window.__ModuleLoader__.load({
             const modelValue = ref ? `${ref.provider}/${ref.model}` : ''
             const effortSt = ref ? st : effortsState
             const choices = choicesFrom(ref ? ref.provider : draft?.batchProvider, effortSt)
-            const efforts = choices.efforts
+            const efforts = choices.status === 'generic'
+              ? GENERIC_EFFORTS.map((id) => ({ id, name: id }))
+              : choices.efforts
             const toId = (e) => (typeof e === 'string' ? e : String(e?.id ?? ''))
             const knownIds = efforts.map(toId).filter(Boolean)
             const currentEffort = String(draft?.effortByStage?.[stage] ?? '')
@@ -1660,6 +1662,11 @@ window.__ModuleLoader__.load({
                   stageRow('articles', 'stageModelArticles', articlesRef, articlesEfforts),
                   stageRow('proofread', 'stageModelProofread', proofreadRef, proofreadEfforts),
                 ),
+                ...(() => {
+                  const st = choicesFrom(draft?.batchProvider, effortsState)
+                  if (st.status === 'catalog' || st.status === 'generic') return []
+                  return [el('div', { 'data-dscw-hint': '', key: 'stage-effort-status' }, effortHintFor(st.status, effortsState))]
+                })(),
                 el('div', { 'data-dscw-hint': '' }, t('stageOnlyNote')),
                 el('div', { 'data-dscw-hint': '' }, t('stageModelsHint')),
               ),

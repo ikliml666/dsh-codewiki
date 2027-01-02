@@ -105,7 +105,7 @@ export const Config = z.object({
   fallbackProvider: z.string().default('').volatile().description('备选提供商（可选）：与 fallbackModel 同时填写后启用；主模型限流、渠道拒绝、鉴权/不存在错误或持续故障时自动切换'),
   fallbackModel: z.string().default('').volatile().description('备选模型（可选）：主模型不可用时自动切换至该模型，本轮编译内持续使用它'),
   fallbackReasoningEffort: z.string().default('').volatile().description('备选模型思考程度（可选）：留空用备选模型自身默认档位'),
-  effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
+  effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（cluster 模块聚类 / articles 文章写作 / proofread 语义校对；只有这三个阶段调用模型），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底；配了阶段模型时留空 = 该模型默认档'),
   modelByStage: z.dict(z.string()).default({}).volatile().description('按阶段单独选模型：key 是阶段名（cluster/articles/proofread；只有这三个阶段调用模型），value 是 "provider/model"。缺省或留空 = 跟随主编译模型；配置后该阶段的思考档位取 effortByStage[stage]，留空用该模型默认档。备选模型仍是通道级兜底，主模型/阶段模型不可用时整轮切到备选'),
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：默认 300；写不完时先续发补写提醒，超预算叶子按失败跳过、不自动扩容重跑（避免烧额度死循环），留待后续增量补写'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
@@ -3139,9 +3139,9 @@ export function effortError(efforts, effort) {
 }
 
 // JS 语义校对通道（不经桥）：按阶段模型解析目标（modelByStage.proofread / effortByStage.proofread），
-// 并在目标模型不可用时整轮粘滞切到备选模型——口径与桥一致（429/401/403/404/5xx 或限流/鉴权/
-// 超时类错误切换；调用方 abort 与其它错误不切换，原样抛出）。chat 由调用方注入（provider/model/
-// reasoningEffort/prompt/signal → content）。
+// 并在目标模型不可用时整轮粘滞切到备选模型——429/401/403/404/5xx 或限流/鉴权/超时类错误立即切换
+// （桥内 5xx 需重试耗尽才切，这里单轮请求直接切）；调用方 abort 与其它错误不切换，原样抛出。
+// chat 由调用方注入（provider/model/reasoningEffort/prompt/signal → content）。
 export function createProofreadChat({ config, chat, onSwitch }) {
   const c = config
   const fbProvider = String(c.fallbackProvider ?? '').trim()
@@ -3197,6 +3197,7 @@ export async function validateStageModels({ modelByStage, effortByStage, mainEff
     const ref = parseModelRef(modelByStage?.[stage])
     const eff = String(effortByStage?.[stage] ?? '').trim()
     if (ref) {
+      if (!eff) continue
       const st = await resolveEfforts(ref.provider, ref.model)
       if (st.ok) {
         const bad = effortError(st.efforts, eff)

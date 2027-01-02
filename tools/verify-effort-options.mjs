@@ -255,7 +255,7 @@ await check('模型声明 low/high 时，阶段档位只列 (默认)+low+high', 
   for (const s of selects) assert.deepEqual(s.options, ['', 'low', 'high'], `${s.label} 选项不符：${JSON.stringify(s.options)}`)
 })
 
-await check('模型未声明档位时，阶段档位只留默认档（不混入通用档位）', async () => {
+await check('模型未声明档位时，阶段档位退回通用档位', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig },
     providers: MODELS,
@@ -264,7 +264,7 @@ await check('模型未声明档位时，阶段档位只留默认档（不混入�
   const tree = await settle(runtime, Card)
   const selects = stageSelects(tree)
   assert.ok(selects && selects.length === 3, '缺少阶段档位下拉')
-  for (const s of selects) assert.deepEqual(s.options, [''], `${s.label} 选项不符：${JSON.stringify(s.options)}`)
+  for (const s of selects) assert.deepEqual(s.options, ['', 'off', 'low', 'medium', 'high', 'xhigh', 'max'], `${s.label} 选项不符：${JSON.stringify(s.options)}`)
 })
 
 await check('旧配置值不在模型档位里时保留为选项，不静默丢弃', async () => {
