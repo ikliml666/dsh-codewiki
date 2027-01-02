@@ -120,7 +120,7 @@ window.__ModuleLoader__.load({
       fallbackModelPick: '选择模型',
       tauGroupTitle: 'Tau 阈值',
       tauGroupHint: '留空使用上游默认值（标签右侧角标即默认值）；各项方向含义不同，悬停可查看完整说明。',
-      secRunHint: '插件开关、索引、并发与文章语言。',
+      secRunHint: '插件开关、索引与文章语言。',
       secScheduleHint: '定时自动增量编译与排除目录。',
       secCompileHint: '写文章与校对共用这一个模型，全部在插件内完成。',
       requestLimit: '单模块请求上限',
@@ -158,13 +158,7 @@ window.__ModuleLoader__.load({
       batchReasoningEffortNone: '该模型未声明可选思考档位，只能用默认档。',
       batchReasoningEffortGeneric: '该模型目录未声明可选思考档位，以下为通用档位供手动指定；若模型不支持所选值，请求会自动回落模型默认档（不会失败）。',
       batchReasoningEffortError: '读取思考档位失败（{error}）——先用模型默认档。',
-      effortByStage: '按环节设档位',
-      effortByStageHint: '给单个环节单独指定思考档位；留空的环节用上面的「思考程度」兜底。',
       effortByStageFallback: '（用兜底档）',
-      effortByStageGraph: '依赖图 / 模块聚类',
-      effortByStageArticles: '文章写作',
-      effortByStageProofread: '语义校对',
-      effortByStageValidate: '质量门',
       secStages: '阶段模型与档位',
       secStagesHint: '给会调用模型的阶段单独选模型与思考档位；留空跟随主编译模型与全局兜底档。',
       secLimits: '请求与并发',
@@ -393,7 +387,7 @@ window.__ModuleLoader__.load({
       fallbackModelPick: 'Select a model',
       tauGroupTitle: 'Tau thresholds',
       tauGroupHint: 'Leave blank for upstream defaults (shown as the badge). Directions differ per threshold — hover for details.',
-      secRunHint: 'Plugin switches, index, concurrency and article language.',
+      secRunHint: 'Plugin switches, search index and article language.',
       secScheduleHint: 'Scheduled incremental compilation and excluded directories.',
       secCompileHint: 'Articles and proofreading share this model; all inside the plugin.',
       requestLimit: 'Per-module request cap',
@@ -431,13 +425,7 @@ window.__ModuleLoader__.load({
       batchReasoningEffortNone: 'This model declares no selectable efforts; only the default applies.',
       batchReasoningEffortGeneric: 'The model catalog declares no efforts for this model; the generic levels below can be set manually. If the model rejects the chosen level, the request automatically falls back to the model default (it will not fail).',
       batchReasoningEffortError: 'Could not read reasoning efforts ({error}) — keeping the model default.',
-      effortByStage: 'Per-stage effort',
-      effortByStageHint: 'Override the reasoning effort for individual stages; a blank stage falls back to the Reasoning effort above.',
       effortByStageFallback: '(use fallback)',
-      effortByStageGraph: 'Dependency graph / clustering',
-      effortByStageArticles: 'Article writing',
-      effortByStageProofread: 'Semantic proofread',
-      effortByStageValidate: 'Quality gate',
       secStages: 'Stage models & effort',
       secStagesHint: 'Pick a separate model and reasoning effort for stages that call the model; blank follows the primary model and fallback effort.',
       secLimits: 'Limits & concurrency',
@@ -679,9 +667,6 @@ window.__ModuleLoader__.load({
       '[data-dscw-4col] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }',
       '[data-dscw-mono] { font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 11.5px; font-weight: 600; letter-spacing: .01em; }',
       '[data-dscw-defchip] { font-size: 10.5px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-tertiary); background: color-mix(in srgb, var(--cw-line) 45%, transparent); padding: 0 5px; border-radius: 4px; line-height: 16px; }',
-      // 按环节设档位：2×2 卡片网格，默认档直接写在占位文案里
-      '[data-dscw-stages] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }',
-      '[data-dscw-stage] { display: flex; flex-direction: column; gap: 5px; min-width: 0; }',
       '[data-dscw-stagelabel] { font-size: 11.5px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
       '[data-dscw-divider] { height: 0.5px; background: color-mix(in srgb, var(--cw-line) 75%, transparent); margin: 8px 0; }',
       // 阶段模型：一行一个阶段（标签 | 模型下拉 | 思考档位下拉），窄屏堆叠
@@ -709,8 +694,8 @@ window.__ModuleLoader__.load({
       '[data-dscw-bar][data-state="error"] [data-dscw-savestate] { color: var(--dsw-alias-state-error-primary, var(--dsw-alias-label-primary)); }',
       '[data-dscw-notice] { font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-secondary); }',
       '[data-dscw-warn] { color: var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)); font-size: 11.5px; line-height: 17px; }',
-      '@media (max-width: 760px) { [data-dscw-row] { grid-template-columns: minmax(0, 1fr); gap: 7px; } [data-dscw-4col], [data-dscw-2col], [data-dscw-stages] { grid-template-columns: repeat(2, minmax(0, 1fr)); } [data-dscw-head], [data-dscw-secbody] { padding-left: 15px; padding-right: 15px; } }',
-      '@media (max-width: 480px) { [data-dscw-4col], [data-dscw-2col], [data-dscw-stages] { grid-template-columns: minmax(0, 1fr); } }',
+      '@media (max-width: 760px) { [data-dscw-row] { grid-template-columns: minmax(0, 1fr); gap: 7px; } [data-dscw-4col], [data-dscw-2col] { grid-template-columns: repeat(2, minmax(0, 1fr)); } [data-dscw-head], [data-dscw-secbody] { padding-left: 15px; padding-right: 15px; } }',
+      '@media (max-width: 480px) { [data-dscw-4col], [data-dscw-2col] { grid-template-columns: minmax(0, 1fr); } }',
       '[data-dscw-warn] { color: var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)); font-size: 11.5px; line-height: 17px; }',
       // 侧边栏面板
       // 侧边栏面板：一层是「进行中」的活卡（总百分比 + 分阶段百分比），一层是历史。
@@ -1130,12 +1115,14 @@ window.__ModuleLoader__.load({
           }
           const effortsState = useEfforts(draft?.batchProvider, draft?.batchModel)
           const fallbackEffortsState = useEfforts(draft?.fallbackProvider, draft?.fallbackModel)
-          // 阶段模型引用（"provider/model"）：只解析合法引用，非法值在保存前被 validateDraft 拦住。
-          const stageRefOf = (stage) => {
-            const raw = String(draft?.modelByStage?.[stage] ?? '').trim()
-            const i = raw.indexOf('/')
-            return i > 0 && i < raw.length - 1 ? { provider: raw.slice(0, i), model: raw.slice(i + 1) } : null
+          // 阶段模型引用（"provider/model"）解析，与 lib/engine/stage-models.js 的 parseModelRef 同口径
+          // （client.js 是浏览器端独立 bundle，无法 import Node 模块，这里内联同实现）。
+          const parseRef = (raw) => {
+            const s = String(raw ?? '').trim()
+            const i = s.indexOf('/')
+            return i > 0 && i < s.length - 1 ? { provider: s.slice(0, i), model: s.slice(i + 1) } : null
           }
+          const stageRefOf = (stage) => parseRef(draft?.modelByStage?.[stage])
           const clusterRef = stageRefOf('cluster')
           const articlesRef = stageRefOf('articles')
           const proofreadRef = stageRefOf('proofread')
@@ -1401,9 +1388,7 @@ window.__ModuleLoader__.load({
             if (mbs && typeof mbs === 'object' && !Array.isArray(mbs)) {
               for (const v of Object.values(mbs)) {
                 const s = String(v ?? '').trim()
-                if (!s) continue
-                const i = s.indexOf('/')
-                if (i <= 0 || i === s.length - 1) return t('invalidStageModel').replace('{value}', s)
+                if (s && !parseRef(s)) return t('invalidStageModel').replace('{value}', s)
               }
             }
             return null
@@ -1705,7 +1690,7 @@ window.__ModuleLoader__.load({
                 }))),
             ]),
 
-            // 2. 增量策略
+            // 4. 增量策略
             sectionShell('incremental', t('secIncremental'), t('secIncrementalHint'), [
               row(t('updateRung'), t('updateRungHint'), el('select', {
                 'data-dscw-select': '',
@@ -1742,7 +1727,7 @@ window.__ModuleLoader__.load({
               ),
             ]),
 
-            // 3. 运行与并发
+            // 5. 运行
             sectionShell('run', t('secRun'), t('secRunHint'), [
               switchRow(t('enabled'), t('enabledHint'), draft.enabled !== false, (v) => setPath('enabled', v)),
               switchRow(t('updateReminder'), t('updateReminderHint'), draft.updateReminder !== false, (v) => setPath('updateReminder', v)),
@@ -1774,7 +1759,7 @@ window.__ModuleLoader__.load({
               })),
             ]),
 
-            // 4. 调度与排除
+            // 6. 调度与排除
             sectionShell('schedule', t('secSchedule'), t('secScheduleHint'), [
               switchRow(t('mainBranchOnly'), t('mainBranchOnlyHint'), draft.mainBranchOnly !== false, (v) => setPath('mainBranchOnly', v)),
               switchRow(t('dirtyWorkspaceTask'), t('dirtyWorkspaceTaskHint'), draft.dirtyWorkspaceTask !== false, (v) => setPath('dirtyWorkspaceTask', v)),
@@ -1793,7 +1778,7 @@ window.__ModuleLoader__.load({
               })),
             ]),
 
-            // 5. 原生引擎
+            // 7. 原生引擎
             sectionShell('engine', t('secNative'), t('secNativeHint'), [
               switchRow(t('nativeEngine'), t('nativeEngineHint'), draft.nativeEngine !== false, (v) => setPath('nativeEngine', v)),
               row(t('nativeEnginePython'), t('nativeEnginePythonHint'), el('input', { 'data-dscw-input': '',

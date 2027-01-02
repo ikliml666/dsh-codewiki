@@ -157,13 +157,13 @@ const BASE = {
   enabled: true, updateReminder: true, autoCommit: true, workspaceOnly: true, techdocs: false, searchEnabled: true,
 }
 
-test('设置页：阶段模型选择、档位联动、备选折叠与分区导航', async () => {
+function setup(initial) {
   const mini = createMiniReact()
   const fetchCalls = []
   const mutations = []
   const timers = []
   let dict = {}
-  let snapshotValue = structuredClone(BASE)
+  let snapshotValue = structuredClone(initial)
 
   const mockPrimitives = {
     Switch: (p) => mini.React.createElement('input', { type: 'checkbox', checked: !!p?.checked, onChange: p?.onChange }),
@@ -242,7 +242,11 @@ test('设置页：阶段模型选择、档位联动、备选折叠与分区导�
     await mini.flush()
     await mini.flush()
   }
+  return { mini, fetchCalls, mutations, flushSave, SettingsCard }
+}
 
+test('设置页：阶段模型选择、档位联动、备选折叠与分区导航', async () => {
+  const { mini, fetchCalls, mutations, flushSave, SettingsCard } = setup(BASE)
   let tree = mini.render(SettingsCard)
   await mini.flush()
   tree = mini.render(SettingsCard)
@@ -320,5 +324,27 @@ test('设置页：阶段模型选择、档位联动、备选折叠与分区导�
   const limitInputs = queryAll(limitsSec, (n) => n.tag === 'input')
   assert.equal(limitInputs.length, 6, `limits 分区应有 6 个输入，实际 ${limitInputs.length}`)
 
+  mini.unmount()
+})
+
+test('设置页：草稿含非法阶段模型时保存被拦住（不 mutate，显示格式错误）', async () => {
+  const { mini, mutations, flushSave, SettingsCard } = setup({ ...BASE, modelByStage: { articles: 'bad-ref' } })
+  let tree = mini.render(SettingsCard)
+  await mini.flush()
+  tree = mini.render(SettingsCard)
+  // 改一个其它字段触发保存：validateDraft 会先校验 modelByStage 并拦住
+  const reqInput = queryAll(tree, (n) => n.tag === 'input' && n.props.type === 'number')[0]
+  assert.ok(reqInput, '应找到 requestLimit 输入')
+  reqInput.props.onChange({ target: { value: '400' } })
+  tree = mini.render(SettingsCard)
+  await mini.flush()
+  tree = mini.render(SettingsCard)
+  await flushSave()
+  tree = mini.render(SettingsCard)
+  assert.equal(mutations.length, 0, '非法阶段模型不得提交保存')
+  const bar = queryAll(tree, (n) => n.props['data-dscw-bar'] !== undefined)[0]
+  assert.equal(bar.props['data-state'], 'error')
+  const barText = textOf(bar)
+  assert.ok(barText.includes('阶段模型格式非法') && barText.includes('bad-ref'), `应显示格式错误：${barText}`)
   mini.unmount()
 })

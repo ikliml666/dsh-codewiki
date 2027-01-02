@@ -9,7 +9,7 @@ import test from 'node:test'
 import { parseModelRef, stageTarget } from '../lib/engine/stage-models.js'
 import { startLlmBridge } from '../lib/engine/llm-bridge.js'
 import { runNativeJob } from '../lib/engine/native-run.js'
-import { liveConfig } from '../index.js'
+import { liveConfig, createProofreadChat, validateStageModels } from '../index.js'
 
 const send = (bridge, body = {}) => fetch(`${bridge.url}/chat/completions`, {
   method: 'POST',
@@ -50,27 +50,27 @@ test('stageTarget：无阶段模型走主模型与兜底档；有阶段模型用
   // 都没配：主模型 + 全局兜底档
   assert.deepEqual(
     stageTarget({ stage: 'articles', ...base, modelByStage: {}, effortByStage: {} }),
-    { provider: 'p', model: 'm', reasoningEffort: 'high', overridden: false },
+    { provider: 'p', model: 'm', reasoningEffort: 'high' },
   )
   // 只配阶段档位：主模型 + 阶段档位
   assert.deepEqual(
     stageTarget({ stage: 'articles', ...base, modelByStage: {}, effortByStage: { articles: 'low' } }),
-    { provider: 'p', model: 'm', reasoningEffort: 'low', overridden: false },
+    { provider: 'p', model: 'm', reasoningEffort: 'low' },
   )
   // 配了阶段模型、档位留空：阶段模型 + 不套全局兜底档
   assert.deepEqual(
     stageTarget({ stage: 'articles', ...base, modelByStage: { articles: 'p2/m2' }, effortByStage: {} }),
-    { provider: 'p2', model: 'm2', reasoningEffort: undefined, overridden: true },
+    { provider: 'p2', model: 'm2', reasoningEffort: undefined },
   )
   // 配了阶段模型 + 阶段档位
   assert.deepEqual(
     stageTarget({ stage: 'cluster', ...base, modelByStage: { cluster: 'p2/m2' }, effortByStage: { cluster: 'medium' } }),
-    { provider: 'p2', model: 'm2', reasoningEffort: 'medium', overridden: true },
+    { provider: 'p2', model: 'm2', reasoningEffort: 'medium' },
   )
   // 非法引用按未配置处理（回退主模型），不抛错
   assert.deepEqual(
     stageTarget({ stage: 'cluster', ...base, modelByStage: { cluster: 'bad' }, effortByStage: {} }),
-    { provider: 'p', model: 'm', reasoningEffort: 'high', overridden: false },
+    { provider: 'p', model: 'm', reasoningEffort: 'high' },
   )
 })
 
@@ -190,6 +190,76 @@ test('runNativeJob：cfg.modelByStage 透传给桥', async () => {
     fs.rmSync(repo, { recursive: true, force: true })
     fs.rmSync(docsDir, { recursive: true, force: true })
   }
+})
+
+test('createProofreadChat：按 proofread 阶段模型路由，不可用时整轮粘滞切备选', async () => {
+  const calls = []
+  const switches = []
+  const config = {
+    batchProvider: 'p', batchModel: 'm', batchReasoningEffort: 'high',
+    modelByStage: { proofread: 'pp/pm' }, effortByStage: { proofread: 'low' },
+    fallbackProvider: 'fb', fallbackModel: 'fbm', fallbackReasoningEffort: 'medium',
+  }
+  const chat = async (t) => {
+    calls.push({ provider: t.provider, model: t.model, reasoningEffort: t.reasoningEffort })
+    if (calls.length === 1) {
+      const e = new Error('rate limited')
+      e.code = 'RATE_LIMIT'
+      e.status = 429
+      throw e
+    }
+    return 'fixed'
+  }
+  const fn = createProofreadChat({ config, chat, onSwitch: (d) => switches.push(d) })
+  assert.equal(await fn('p1'), 'fixed')
+  assert.deepEqual(calls[0], { provider: 'pp', model: 'pm', reasoningEffort: 'low' }, '先打 proofread 阶段模型')
+  assert.deepEqual(calls[1], { provider: 'fb', model: 'fbm', reasoningEffort: 'medium' }, '429 后切备选')
+  assert.equal(switches.length, 1)
+  assert.ok(switches[0].includes('pp/pm') && switches[0].includes('fb/fbm'), '切换说明写实际失败目标')
+  assert.equal(await fn('p2'), 'fixed')
+  assert.deepEqual(calls[2], { provider: 'fb', model: 'fbm', reasoningEffort: 'medium' }, '后续请求粘滞走备选')
+})
+
+test('createProofreadChat：无备选/abort/非可切换错误不切换，原样抛出', async () => {
+  const config = { batchProvider: 'p', batchModel: 'm', batchReasoningEffort: '', modelByStage: {}, effortByStage: {} }
+  const boom = async () => {
+    const e = new Error('bad request')
+    e.code = 'BAD_REQUEST'
+    e.status = 400
+    throw e
+  }
+  const fn = createProofreadChat({ config, chat: boom, onSwitch: () => { throw new Error('无备选不应切换') } })
+  await assert.rejects(() => fn('x'), /bad request/)
+
+  const abort = async () => {
+    const e = new Error('aborted')
+    e.name = 'AbortError'
+    throw e
+  }
+  const fn2 = createProofreadChat({
+    config: { ...config, fallbackProvider: 'fb', fallbackModel: 'fbm' },
+    chat: abort,
+    onSwitch: () => { throw new Error('abort 不应切换') },
+  })
+  await assert.rejects(() => fn2('x'), /aborted/)
+})
+
+test('validateStageModels：未知阶段键/格式非法/档位不匹配都报错，合法配置通过', async () => {
+  const mainEfforts = { ok: true, efforts: [{ id: 'low' }, { id: 'high' }] }
+  const resolveEfforts = async (p, m) => (p === 'p2' && m === 'm2' ? { ok: true, efforts: [{ id: 'medium' }] } : mainEfforts)
+  const base = { mainEfforts, resolveEfforts }
+  await assert.rejects(() => validateStageModels({ ...base, modelByStage: { graph: 'p/m' }, effortByStage: {} }), /不是会调用模型的阶段/)
+  await assert.rejects(() => validateStageModels({ ...base, modelByStage: { cluster: 'bad' }, effortByStage: {} }), /格式非法/)
+  await assert.rejects(() => validateStageModels({ ...base, modelByStage: { cluster: 'p2/m2' }, effortByStage: { cluster: 'low' } }), /阶段模型（cluster）/)
+  await assert.rejects(() => validateStageModels({ ...base, modelByStage: {}, effortByStage: { articles: 'medium' } }), /阶段档位（articles）/)
+  await validateStageModels({ ...base, modelByStage: { cluster: 'p2/m2' }, effortByStage: { cluster: 'medium', articles: 'low' } })
+  // 档位表读不到（ok:false）时放行，与主模型档位校验同口径
+  await validateStageModels({
+    mainEfforts: { ok: false, efforts: [] },
+    resolveEfforts: async () => ({ ok: false, efforts: [] }),
+    modelByStage: { cluster: 'p2/m2' },
+    effortByStage: { cluster: 'whatever' },
+  })
 })
 
 test('liveConfig：modelByStage 只做 trim 与去空，非法引用原样保留交给提交校验', () => {
