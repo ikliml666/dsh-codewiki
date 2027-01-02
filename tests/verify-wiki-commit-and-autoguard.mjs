@@ -37,6 +37,16 @@ fs.writeFileSync(path.join(repo, '.codewiki', 'modules', 'm1.md'), '# m1\n')
 const r2 = commitWikiArtifacts(repo, { jobId: 'j-test-2' })
 assert.equal(r2.committed, true, `commitWikiArtifacts 在 checkpoint.lock 存在时必须成功: ${r2.reason}`)
 
+// 已跟踪的 wiki 文章被删除（旧页被重聚类移除）时，autoCommitWiki 不能被同路径二次 add 卡死
+fs.rmSync(path.join(repo, '.codewiki', 'modules', 'm1.md'))
+const r3 = autoCommitWiki(repo, { jobId: 'j-test-3' })
+assert.equal(r3.committed, true, `autoCommitWiki 在 wiki 删除跟踪文件时必须成功: ${r3.reason}`)
+const delStatus = git(repo, 'diff', '--name-status', 'HEAD~1', 'HEAD')
+assert.ok(
+  delStatus.split(/\r?\n/).some((l) => l.startsWith('D') && l.includes('.codewiki/modules/m1.md')),
+  `提交必须包含删除记录: ${delStatus}`,
+)
+
 const cwd = '/repo/dirty'
 const mk = (i, stage, blockers = []) => ({
   cwd, stage, createdAt: `2027-01-01T${String(i).padStart(2, '0')}:00:00Z`, blockers, changeSet: { baseCommit: 'b1' },

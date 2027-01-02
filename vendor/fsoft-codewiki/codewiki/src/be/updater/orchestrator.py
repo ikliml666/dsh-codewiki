@@ -78,6 +78,14 @@ def _graph_diff_from_dict(d: dict[str, Any]) -> GraphDiff:
     )
 
 
+def _subtree_component_ids(level: dict[str, Any]) -> list[str]:
+    """模块子树内所有节点 components 的去重排序并集（父节点聚合用）。"""
+    ids: set[str] = set()
+    for _, info in T.iter_nodes(level):
+        ids.update(T.components_of(info))
+    return sorted(ids)
+
+
 def _uniquify_subtree_names(
     sub: dict[str, Any], parent_name: str | None, reserved: set[str]
 ) -> dict[str, Any]:
@@ -238,8 +246,9 @@ class IncrementalUpdater:
                     cursor[parent[-1]]["children"] = {}
                     reserved = collect_module_tree_names(rest_tree)
                     info["children"] = _uniquify_subtree_names(sub, parent[-1], reserved)
-                    # 父节点改作纯容器后清掉旧 components，避免父/子重复归属同一组件
-                    info.pop("components", None)
+                    # 父节点保持树契约：components 是子节点并集（owner_map 以最深节点为归属，
+                    # 不产生重复归属）；缺键会让 prompt/artifact 等消费方 KeyError。
+                    info["components"] = _subtree_component_ids(info["children"])
                 else:
                     # Subtree clustering could not split into two viable children.
                     # Keep existing child ownership intact instead of flattening
