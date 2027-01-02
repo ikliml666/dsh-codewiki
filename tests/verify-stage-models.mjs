@@ -244,6 +244,48 @@ test('createProofreadChat：无备选/abort/非可切换错误不切换，原样
   await assert.rejects(() => fn2('x'), /aborted/)
 })
 
+test('createProofreadChat：无 status 的鉴权/通道错误按归一化表切换；并发在途请求改打备选不重复记切换', async () => {
+  const calls = []
+  const switches = []
+  const config = {
+    batchProvider: 'p', batchModel: 'm', batchReasoningEffort: '',
+    modelByStage: { proofread: 'pp/pm' }, effortByStage: {},
+    fallbackProvider: 'fb', fallbackModel: 'fbm',
+  }
+  const chat = async (t) => {
+    calls.push(`${t.provider}/${t.model}`)
+    if (t.provider === 'pp' && calls.length === 1) {
+      const e = new Error('invalid credential')
+      e.code = 'INVALID_CREDENTIAL'
+      throw e
+    }
+    return 'ok'
+  }
+  const fn = createProofreadChat({ config, chat, onSwitch: (d) => switches.push(d) })
+  assert.equal(await fn('a'), 'ok')
+  assert.deepEqual(calls, ['pp/pm', 'fb/fbm'], '无 status 的 INVALID_CREDENTIAL 也必须切备选')
+  assert.equal(switches.length, 1)
+
+  // 并发在途：两个请求同时发出打阶段模型；先失败的切备选，后失败的在途请求直接改打备选
+  const calls2 = []
+  const switches2 = []
+  const chat2 = async (t) => {
+    calls2.push(`${t.provider}/${t.model}`)
+    if (t.provider === 'pp') {
+      const e = new Error('server error')
+      e.code = 'SERVER'
+      throw e
+    }
+    return 'ok'
+  }
+  const fn2 = createProofreadChat({ config, chat: chat2, onSwitch: (d) => switches2.push(d) })
+  const results = await Promise.all([fn2('a'), fn2('b')])
+  assert.deepEqual(results, ['ok', 'ok'])
+  assert.equal(switches2.length, 1, '只记一次切换')
+  assert.equal(calls2.filter((c) => c === 'fb/fbm').length, 2, '两个请求都改打备选')
+  assert.equal(calls2.filter((c) => c === 'pp/pm').length, 2)
+})
+
 test('validateStageModels：未知阶段键/格式非法/档位不匹配都报错，合法配置通过', async () => {
   const mainEfforts = { ok: true, efforts: [{ id: 'low' }, { id: 'high' }] }
   const resolveEfforts = async (p, m) => (p === 'p2' && m === 'm2' ? { ok: true, efforts: [{ id: 'medium' }] } : mainEfforts)

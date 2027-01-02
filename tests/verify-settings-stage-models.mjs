@@ -305,7 +305,7 @@ test('设置页：阶段模型选择、档位联动、备选折叠与分区导�
   assert.ok(effortOp, '应提交 effortByStage')
   assert.deepEqual(plain(effortOp.value), { articles: 'low' })
 
-  // 6) 换阶段模型 → 该阶段旧档位被清掉（effortByStage 不再有 articles）
+  // 6) 换阶段模型 → 该阶段旧档位保留（不静默丢弃）
   rows = queryAll(tree, (n) => n.props['data-dscw-stagerow'] !== undefined)
   selectsOf(rows[1])[0].props.onChange({ target: { value: 'p1/m2' } })
   tree = mini.render(SettingsCard)
@@ -315,7 +315,9 @@ test('设置页：阶段模型选择、档位联动、备选折叠与分区导�
   const lastModelOp = mutations.flat().filter((op) => op.path[0] === 'modelByStage').at(-1)
   const lastEffortOp = mutations.flat().filter((op) => op.path[0] === 'effortByStage').at(-1)
   assert.deepEqual(plain(lastModelOp.value), { articles: 'p1/m2' })
-  assert.deepEqual(plain(lastEffortOp.value), {}, '换模型后该阶段档位覆盖应被清空')
+  assert.deepEqual(plain(lastEffortOp.value), { articles: 'low' }, '换模型后该阶段档位应保留')
+  rows = queryAll(tree, (n) => n.props['data-dscw-stagerow'] !== undefined)
+  assert.equal(selectsOf(rows[1])[1].props.value, 'low', '换模型后档位下拉仍显示原档位')
 
   // 7) limits 分区里有 6 个数字输入（requestLimit/emptyStreakLimit/leafNoProgressLimit/3 个并发）
   const secs = queryAll(tree, (n) => n.props['data-dscw-sec'] !== undefined)

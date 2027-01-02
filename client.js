@@ -1538,12 +1538,6 @@ window.__ModuleLoader__.load({
               if (value) map[stage] = value
               else delete map[stage]
               out[key] = map
-              if (kind === 'model') {
-                // 换模型后旧档位可能不在新模型的档位表里：清掉该阶段的档位覆盖
-                const eff = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
-                delete eff[stage]
-                out.effortByStage = eff
-              }
               return out
             })
           }

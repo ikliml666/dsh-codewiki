@@ -3158,21 +3158,39 @@ export function createProofreadChat({ config, chat, onSwitch }) {
         model: c.batchModel,
         reasoningEffort: c.batchReasoningEffort,
       }))
+  // DSH finish.failure 的 code → HTTP status 归一化（与 lib/engine/openai-bridge.js 的
+  // finishFailureToHttp 同一张表）：适配器常不给 status，只给 code。
+  const statusOf = (err) => {
+    const raw = Number(err?.status)
+    if (Number.isInteger(raw) && raw >= 400 && raw <= 599) return raw
+    const code = String(err?.code ?? '').toUpperCase()
+    if (code === 'RATE_LIMIT' || code === 'ACCOUNT_QUOTA' || code === 'QUOTA') return 429
+    if (code === 'AUTH' || code === 'INVALID_CREDENTIAL' || code === 'MISSING_CREDENTIAL' || code === 'ACCOUNT_TOKEN_INVALID') return 401
+    if (code === 'INVALID_REQUEST' || code === 'UNSUPPORTED_OPTION' || code === 'UNSUPPORTED_REASONING_EFFORT' || code === 'CONTEXT_WINDOW_EXCEEDED' || code === 'INVALID_MODEL_MAX_TOKENS') return 400
+    if (code === 'TIMEOUT') return 504
+    if (code === 'EMPTY_RESPONSE' || code === 'SERVER' || code === 'TRANSPORT' || code === 'STREAM_CLOSED' || code === 'MALFORMED_RESPONSE' || code === 'UPSTREAM_ERROR') return 502
+    return 0
+  }
   const switchable = (err) => {
     if (err?.name === 'AbortError') return false
-    const status = Number(err?.status) || 0
-    const code = String(err?.code ?? '').toUpperCase()
-    if (status === 429 || status === 401 || status === 403 || status === 404 || status >= 500) return true
-    return /RATE_LIMIT|AUTH|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|TIMEOUT|UPSTREAM|OVERLOADED/.test(code)
+    const status = statusOf(err)
+    // 0 = 无 status 且 code 未知（网络异常等通道故障）：按通道不可用处理，切备选。
+    if (status === 0) return true
+    return status === 429 || status === 401 || status === 403 || status === 404 || status >= 500
   }
   return async (prompt, signal) => {
     const target = targetOf()
     try {
       return await chat({ ...target, prompt, signal })
     } catch (err) {
-      if (!hasFallback || usingFallback || signal?.aborted || !switchable(err)) throw err
-      usingFallback = true
-      onSwitch?.(`语义校对模型 ${target.provider}/${target.model} 不可用（${String(err?.message ?? err).slice(0, 200)}），已切换至备选模型 ${fbProvider}/${fbModel}`)
+      if (signal?.aborted || !switchable(err)) throw err
+      const alreadyOnFallback = usingFallback && target.provider === fbProvider && target.model === fbModel
+      if (!hasFallback || alreadyOnFallback) throw err
+      if (!usingFallback) {
+        usingFallback = true
+        onSwitch?.(`语义校对模型 ${target.provider}/${target.model} 不可用（${String(err?.message ?? err).slice(0, 200)}），已切换至备选模型 ${fbProvider}/${fbModel}`)
+      }
+      // 并发在途请求（切换前已发出的旧目标）同样改打备选重发，不重复记切换。
       return chat({ ...targetOf(), prompt, signal })
     }
   }
