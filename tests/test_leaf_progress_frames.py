@@ -66,9 +66,15 @@ class LeafProgressPipeTests(unittest.TestCase):
         entry._reset_detail()
         self.tmp.cleanup()
 
-    def _write_progress(self, n):
-        rows = "".join('{"key": "leaf-%d"}\n' % i for i in range(n))
+    def _emit(self, active, done_keys, state="merged"):
+        """写账本行、把本轮 active 叶子集合放进上下文后发一条叶子进度日志。"""
+        rows = "".join('{"key": "%s"}\n' % k for k in done_keys)
         (self.store / "progress.jsonl").write_text(rows, encoding="utf-8")
+        token = fr._CURRENT_LEAF_KEYS.set(frozenset(active))
+        try:
+            fr._emit_leaf_progress(self.store, state)
+        finally:
+            fr._CURRENT_LEAF_KEYS.reset(token)
 
     def _bridge(self):
         tracker = FakeTracker()
@@ -79,12 +85,12 @@ class LeafProgressPipeTests(unittest.TestCase):
 
     def test_leaf_log_drives_pages_written_and_percent(self):
         tracker = self._bridge()
+        active = ["leaf-%d" % i for i in range(18)]
         frames = []
         with patch.object(entry, "emit", side_effect=frames.append):
             tracker.start_stage(2, "Incremental Update")
             self.logger.info("Updating leaf engine_4 (mode=update)")
-            self._write_progress(5)
-            fr._emit_leaf_progress(self.store, 18, "merged")
+            self._emit(active, active[:5], "merged")
             frames.clear()
             tracker.update_stage(0.5, "正在写 engine_4")
         frame = frames[-1]
@@ -95,13 +101,14 @@ class LeafProgressPipeTests(unittest.TestCase):
 
     def test_zero_completed_leaves_reports_zero_not_changed_paths(self):
         tracker = self._bridge()
+        active = ["leaf-%d" % i for i in range(18)]
         frames = []
         with patch.object(entry, "emit", side_effect=frames.append):
             tracker.start_stage(2, "Incremental Update")
             # 基线之后新增一篇文档 → written_now 报「改动 1 篇」
             (self.docs / "new_page.md").write_text("# new", encoding="utf-8")
             # 但本轮叶子还没完成任何一片：已写篇数必须是 0，不能回退到改动路径数
-            fr._emit_leaf_progress(self.store, 18, "running")
+            self._emit(active, [], "running")
             frames.clear()
             tracker.complete_stage("")
         frame = frames[-1]
@@ -111,27 +118,29 @@ class LeafProgressPipeTests(unittest.TestCase):
 
     def test_leaf_progress_log_does_not_clobber_current_module(self):
         self._bridge()
-        self._write_progress(11)
+        active = ["leaf-%d" % i for i in range(18)]
         self.logger.info("Updating leaf engine_4_entry_protocol (mode=update)")
-        fr._emit_leaf_progress(self.store, 18, "merged")
+        self._emit(active, active[:11], "merged")
         self.assertEqual(entry._DETAIL["leaf_done"], 11)
         self.assertEqual(entry._DETAIL["leaf_total"], 18)
         self.assertTrue(entry._DETAIL["leaf_active"])
         self.assertEqual(entry._DETAIL["module"], "engine_4_entry_protocol")
         self.assertEqual(entry.detail_suffix(), "，已完成 11/18 个模块，正在写 engine_4_entry_protocol")
 
-    def test_leaf_progress_is_capped_at_total(self):
+    def test_done_counts_active_keys_once_ignoring_duplicates_and_foreign_rows(self):
         self._bridge()
-        self._write_progress(20)
-        fr._emit_leaf_progress(self.store, 18, "merged")
-        self.assertEqual(entry._DETAIL["leaf_done"], 18)
+        active = ["leaf-0", "leaf-1"]
+        self._emit(active, ["leaf-0", "leaf-0", "leaf-foreign", "leaf-1"], "merged")
+        self.assertEqual(entry._DETAIL["leaf_done"], 2)
+        self.assertEqual(entry._DETAIL["leaf_total"], 2)
 
-    def test_empty_total_is_noop(self):
+    def test_resume_running_log_starts_from_completed_leaves(self):
         self._bridge()
-        self._write_progress(3)
-        fr._emit_leaf_progress(self.store, 0, "merged")
-        self.assertFalse(entry._DETAIL["leaf_active"])
-        self.assertEqual(entry._DETAIL["leaf_done"], 0)
+        active = ["leaf-%d" % i for i in range(18)]
+        self._emit(active, active[:11], "running")
+        self.assertEqual(entry._DETAIL["leaf_done"], 11)
+        self.assertEqual(entry._DETAIL["leaf_total"], 18)
+        self.assertEqual(entry.detail_suffix(), "，已完成 11/18 个模块")
 
 
 if __name__ == "__main__":

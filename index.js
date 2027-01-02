@@ -2917,6 +2917,7 @@ function progressToolDefinition(cfg, svc) {
                 progress: { oneOf: [{ type: 'number' }, { type: 'null' }] },
                 writtenCount: { type: 'number' },
                 failedCount: { type: 'number' },
+                nativePagesWritten: { oneOf: [{ type: 'number' }, { type: 'null' }], description: '原生引擎已完成叶子数（增量轮）：活动期「写 N 篇」优先取它，终态回退 writtenCount' },
                 cancelRequested: { type: 'boolean' },
                 taskList: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, state: { type: 'string' } } } },
                 batchProgress: { oneOf: [{ type: 'object' }, { type: 'null' }] },

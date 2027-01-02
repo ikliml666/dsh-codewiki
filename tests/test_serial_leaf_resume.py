@@ -261,6 +261,10 @@ print("STORE_LEFT", (fr.checkpoint_root(r"{self.repo}") / "plan.json").is_file()
         self.assertEqual([x["val"] for x in traces if x["kind"] == "leaf_always_limit_fail"], ["B@200"])
         # 2) record.calls 保留 error，entry._failed_calls_of 读得到（不被洗白成 done）
         self.assertIn("ERRCALLS 1", p1.stdout, p1.stdout)
+        # 失败叶子不落账也不发 merged 进度日志：A 完成是 1/2，不能被 B 推成 2/2
+        leaf_logs = [l.split("LEAFLOG ", 1)[1] for l in p1.stdout.splitlines() if "LEAFLOG " in l]
+        self.assertIn("DSH leaf progress: 1/2 (merged) pages=1", leaf_logs, leaf_logs)
+        self.assertNotIn("DSH leaf progress: 2/2 (merged) pages=2", leaf_logs, leaf_logs)
         # 3) B.md 已回滚到基线内容（而非半成品 "# partial B"），且断点未清
         self.assertEqual((self.docs1 / "B.md").read_text(encoding="utf-8"), "BASELINE_B\n")
         store = fr.checkpoint_root(self.repo)
