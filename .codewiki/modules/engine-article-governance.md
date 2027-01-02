@@ -5,6 +5,8 @@ source_files:
   - lib/article-contract.js
   - lib/article-repair.js
   - lib/compiled-wiki.js
+  - lib/auto-update-guard.js
+  - lib/dirty-workspace-cleaner.js
 tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine/engine_article_governance.md
@@ -27,7 +29,7 @@ fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine/engine_article_governance
 | --- | --- | --- |
 | `lib/article-contract.js` | `TYPE_BY_DIR`、`ROOT_TYPES`、`REQUIRED_SECTIONS`、`REQUIRED_FIELDS`、`NATIVE_ARTICLE_OPTS`、`SEVERITY` | 文章类型、章节与问题分级的统一常量 |
 | `lib/article-contract.js` | `parseFrontmatter`、`parseYamlLite`、`extractSections`、`fencesBalanced`、`collectWikiLinks`、`stripCode`、`hasDuplicateFrontmatter`、`inspectArticle` | 纯函数解析与契约检查主入口 `inspectArticle` |
-| `lib/article-repair.js` | `assemble`、`repairFences`、`repairArticle` | 存量页「keep / repair / drop」判定与就地修补 |
+| `lib/article-repair.js` | `assemble`、`repairFences`、`repairArticle`、`repairArticleInner` | 存量页「keep / repair / drop」判定与就地修补（`repairArticle` 在核心逻辑 `repairArticleInner` 之外复核 frontmatter YAML） |
 | `lib/compiled-wiki.js` | `isVisibleWikiPath`、`hasCompiledWiki` | 判定 `.codewiki/` 下是否存在可见文章 |
 
 ## 架构与依赖关系
@@ -36,7 +38,7 @@ fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine/engine_article_governance
 flowchart TB
   subgraph GOV["engine_article_governance（本模块）"]
     AC["lib/article-contract.js<br/>inspectArticle / parseFrontmatter / stripCode"]
-    AR["lib/article-repair.js<br/>repairArticle / repairFences / assemble"]
+    AR["lib/article-repair.js<br/>repairArticle / repairArticleInner / repairFences / assemble"]
     CW["lib/compiled-wiki.js<br/>isVisibleWikiPath / hasCompiledWiki"]
   end
 
@@ -109,7 +111,7 @@ flowchart TB
 
 ### 解析与扫描函数
 
-- `parseFrontmatter(content)`：只认文首第一个 `---` 块（会剥离 BOM、兼容 `\r\n`），返回 `{ fields, body, endLine, closed, raw }`；未闭合时 `fields: null`。
+- `parseFrontmatter(content)`：只认文首第一个 `---` 块（会剥离 BOM、兼容 `\r\n`），返回 `{ fields, body, endLine, closed, raw }`；未闭合时 `fields: null`。结束标记必须顶格（`^---\s*$`），块标量或正文里缩进的 `  ---` 属于内容，不会截断 frontmatter。
 - `parseYamlLite(raw)`：无依赖极简 YAML，支持 `key: value`、行内 `[a, b]` 与 `key:` 后跟 `- item` 列表；`unquote` 对双引号标量优先 `JSON.parse` 以正确还原转义序列（如 `"C:\\src\\a.py"`），失败回退切引号以兼容 YAML 专有的 `\e`；单引号标量按 YAML 规则将 `''` 还原为 `'`。
 - `extractSections(body)`：扫描围栏外的 `## 标题`，返回 `[{ title, content, line }]`；围栏内的 `##` 不算章节。
 - `fencesBalanced(body)`：统计 `` ``` `` / `~~~` 围栏标记数量是否为偶数，返回 `{ balanced, count }`。
@@ -172,32 +174,52 @@ flowchart TD
 
 ### `repairArticle(text, rel)` 决策流程
 
+`repairArticle` 是薄封装：核心决策下沉到 `repairArticleInner`，随后对结果中「闭合的 frontmatter」再复核一次严格 YAML。
+
 ```mermaid
 flowchart TD
-  A["repairArticle(text, rel)"] --> B{"原文非空？"}
+  A["repairArticle(text, rel)"] --> INNER["repairArticleInner(text, rel)"]
+  INNER --> B{"原文非空？"}
   B -->|否| DROP1["drop：正文为空"]
   B -->|是| C["剥外层 markdown 围栏<br/>含未闭合围栏的开头行"]
-  C --> D{"parseFrontmatter 成功？"}
+  C --> D{"parseFrontmatter 闭合且<br/>YAML 含 title/type 锚点？"}
   D -->|是| D1["unwrapNestedFm 展开嵌套块<br/>fillFields 补必填字段<br/>按 rel 首段目录纠正 type"]
   D1 --> D2{"有改动？"}
   D2 -->|是| REP1["repair：assemble(fm, body)"]
   D2 -->|否| KEEP1["keep：src"]
-  D -->|否| E["定位 fmStart（--- 起点）<br/>并回溯代码围栏起点 bodyStart"]
-  E --> F{"bodyStart > 0 且<br/>切口后存在合法 frontmatter？"}
+  D -->|否| E0["丢弃坏 YAML 的 fm 壳保留正文<br/>定位 isRealFrontmatterAt 的起点 fmStart<br/>并回溯代码围栏起点 bodyStart"]
+  E0 --> F{"短前言（非空行 ≤10、无标题）<br/>且切口后存在合法 frontmatter？"}
   F -->|是| F1["剥掉前言后递归 repairArticle"]
   F1 --> REP2["repair：拼接剥前言结果"]
   F -->|否| G{"文首 24 行命中 LEAK_MARKERS？"}
   G -->|是| DROP2["drop：文首混进模型输出"]
   G -->|否| H{"首行是 --- 或 --- frontmatter<br/>且首个标题位于其后？"}
-  H -->|是| H1["补结束 ---、展开嵌套块、fillFields"]
+  H -->|是| H1["补结束 ---、展开嵌套块、fillFields<br/>仅当 YAML 含 title/type 锚点才修"]
   H1 --> REP3["repair：assemble(fmText, body)"]
   H -->|否| I["按目录补一份 frontmatter"]
   I --> REP4["repair：assemble(fillFields('', body), body)"]
+  REP1 --> OUT["输出 keep / repair / drop"]
+  REP2 --> OUT
+  REP3 --> OUT
+  REP4 --> OUT
+  KEEP1 --> OUT
+  DROP1 --> OUT
+  DROP2 --> OUT
+  OUT -->|"drop 直接返回"| RET["返回 repairArticle 结果"]
+  OUT -->|"非 drop"| POST["复核闭合 frontmatter 的严格 YAML"]
+  POST --> P{"parseRealFmObject + hasAnchor 通过？"}
+  P -->|是| RET
+  P -->|否| P1["剥除坏 fm 壳：有正文则用纯正文重建闭合 frontmatter，否则仅剥壳"]
+  P1 --> RET
 ```
 
 关键细节：
 
 - `FM_OPEN = /^---(\s+frontmatter)?\s*$/i`：兼容 `--- frontmatter` 这类带手误尾词的分隔符。
+- `parseRealFmObject(fmText)`：用 `YAML.parse(..., { strict: true, uniqueKeys: false })` 严格解析 frontmatter，非法或不是对象时返回 `null`；`hasAnchor(obj)` 要求对象含 `title` 或 `type` 且二者都不是对象（嵌套映射）。两者共同判定 frontmatter 块是否合法，避免把坏 YAML 当成可用字段。
+- `isRealFrontmatterAt(lines, idx)`：自 `idx` 起寻找顶格结束标记，并要求中间内容经上述校验确为非空 frontmatter 对象；用于定位正文前的真实 frontmatter，避免把正文中间的 `---` 当成起点。
+- `repairArticleInner` 中的短前言判定收紧为「无 Markdown 标题、非空行不超过 10 行」，且切口处须经 `isRealFrontmatterAt` 确认是真实 frontmatter；未闭合 frontmatter 的补齐也须通过 `hasAnchor` 才执行。
+- `repairArticle` 的兜底复核：若 `repairArticleInner` 输出以 `---` 开头且存在闭合标记，但严格 YAML 不合法，则剥除坏 fm 壳；正文非空时按纯正文重建闭合 frontmatter，正文为空则仅剥壳，均记入 `reasons`。
 - `unwrapNestedFm`：将 `frontmatter:\n  type: x\n  ...` 展开成顶层字段，缩进两格的行去缩进后保留。
 - `fillFields`：按正文一级标题或文件名（`android-settings-ia-reorg.md → android settings ia reorg`）补 `title`，按目录补 `type`，并补 `source_files: []`、`tags: []`；已有字段一律不覆盖。
 - `firstHeadingLine`：为未闭合 frontmatter 定位正文起点——未闭合头后面必跟正文标题，两者间只隔空行。

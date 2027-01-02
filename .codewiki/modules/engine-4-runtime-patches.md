@@ -3,7 +3,6 @@ title: engine_4_runtime_patches：模型通道熔断与增量叶子并行补丁
 type: module
 source_files:
   - lib/engine/python/channel_breaker.py
-  - lib/engine/python/fsoft_runtime.py
 tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine_4/engine_4_runtime_patches.md
@@ -317,5 +316,5 @@ sequenceDiagram
 - 跨进程契约与模型桥：[engine_2.md](engine-2.md)（`contract.js` 的 `BLOCKER_KINDS` 含 `model-channel-tripped`，`llm-bridge.js` 提供 400 `empty_response_breaker` 与同语义衰减计数）。
 - 原生调度与受管状态：[engine_3.md](engine-3.md)（`native-run.js::runNativeJob` 统一下发阈值、并发度与 `resumeBaselineDocsDir`；`native-state.js` 提供受管基线）。
 - 上游协议与落地：[engine.md](engine.md)（`runEngine` 协议读写与超时/静默裁决、`apply-plan.js` 产物落地）。
-- 共享 Python 运行时与分析平台：[Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md)（`history_compaction.py::compact_messages`、`full_parallel_runtime.py::write_tree_exclusive`、`tree_coverage.py::adopt_unowned_files`、`quality-gate.js`）。
+- 共享 Python 运行时与分析平台：`history_compaction.py::compact_messages`、`full_parallel_runtime.py::write_tree_exclusive`、`tree_coverage.py::adopt_unowned_files`、`quality-gate.js`。
 - 宿主扩展 UI 与命令控制：[Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md)（消费进度与 blocker 文案、提供取消信号来源）。

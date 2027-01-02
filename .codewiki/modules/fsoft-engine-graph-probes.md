@@ -28,7 +28,7 @@ FSoft 引擎的性能修复已从运行期补丁层 `lib/engine/python/graph_run
 2. **两份源码必须跑在不同进程**：`codewiki` 一旦被 import 就缓存进 `sys.modules`，同一解释器内修改 `sys.path` 不会换实现。因此 `probe-graph-patch.py` 与 `probe-graph-callsites.py` 都以 `--self-build` / `--self-collect` 子进程模式执行单次采集，再由父进程汇总判定。
 3. **必须有防呆检查**：早期版本在同一进程里连续 `collect()`，补丁层删除后两侧实际跑的是同一份源码，「0 差异」恒真、等于什么都没验。现在所有双树比对脚本都先校验两份关键分析器文件内容确实不同，否则以退出码 3 拒绝给出结论。
 
-此外，源码分析面的排除清单（vendor/、`.codewiki/`、孤立 gitlink）已从协议入口 `lib/engine/python/entry.py` 抽到 `lib/engine/python/source_surface.py` 的 `source_exclude_patterns()`：入口在模块顶层劫持 `sys.stdout`，探针若直接 import 它，自己的 `print(json)` 会被吞进 stderr，导致父进程读不到 JSON。相关 Python 运行时的公共职责见 [engine_5_python_runtime](engine-5-python-runtime.md)。
+此外，源码分析面的排除清单（vendor/、`.codewiki/`、孤立 gitlink）已从协议入口 `lib/engine/python/entry.py` 抽到 `lib/engine/python/source_surface.py` 的 `source_exclude_patterns()`：入口在模块顶层劫持 `sys.stdout`，探针若直接 import 它，自己的 `print(json)` 会被吞进 stderr，导致父进程读不到 JSON。相关 Python 运行时的公共职责见 [overview.md](../../CodeWiki.md)。
 
 ## 2. 组件清单与职责
 

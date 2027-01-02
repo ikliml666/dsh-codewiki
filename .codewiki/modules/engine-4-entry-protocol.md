@@ -3,6 +3,7 @@ title: FSoft 原生引擎 JSON-lines 薄入口（entry.py）
 type: module
 source_files:
   - lib/engine/python/entry.py
+  - lib/engine/python/fsoft_runtime.py
 tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine_4/engine_4_entry_protocol.md

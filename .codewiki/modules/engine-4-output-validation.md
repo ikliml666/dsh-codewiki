@@ -98,7 +98,7 @@ flowchart TB
 - `stripCode` 来自 [engine.md](engine.md) 覆盖的 `article-contract.js`；`applyNativeOutput` 的写盘/回滚语义也在 [engine.md](engine.md)。
 - `gateNativeOutput`、`toQualityIssues`、`isWikiOnly`、`scanPageLinks`、`isExternalTarget`、`toPosix` 见 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md)。
 - `runEngine` 的引擎协议与静默/超时检测见 [engine.md](engine.md) 与 [engine_4_entry_protocol.md](engine-4-entry-protocol.md)；Python 侧补丁见 [engine_4_runtime_patches.md](engine-4-runtime-patches.md)。
-- 宿主侧任务取消入口（`index.js::cancel`、`onAbort`）见 [Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md](index-js.md)。
+- 宿主侧任务取消入口 `index.js::cancel` 先经 `mergeFromDisk()` 吸收其他实例已提交的 job，终态之外置 `cancelRequested`、无执行器的 `queued` 任务立即落 `cancelled`，再经 `nativeAborters.abort()` 触发 `client.js::runEngine` 的 `killTree`；`onAbort` 只负责 `runCw` 的 `SIGKILL`。详见 [Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md](index-js.md)。
 
 ## 产物读取与校验流程
 
@@ -201,9 +201,9 @@ sequenceDiagram
   GATE-->>NATIVE: report.defects
   NATIVE->>DEAD: deadLinkSources(report.defects)
   DEAD-->>NATIVE: 源页列表按 POSIX 排序
-  NATIVE->>PROOF: proofreadPages(docsDir, sources, chat, maxPages, signal)
+  NATIVE->>PROOF: proofreadPages({ docsDir, sources, chat, maxPages, signal })
   PROOF->>DISK: listPageNames 递归列真实页名
-  loop 队列内每页且未取消
+  loop 队列内每页且 signal 未 abort
     PROOF->>DISK: 读取 source 原文
     PROOF->>PROOF: missingLinksOf 找失效链接
     PROOF->>CHAT: buildProofreadPrompt 含原文 清单 失效目标
@@ -222,7 +222,7 @@ sequenceDiagram
 - **`listPageNames(docsDir)`**：与 `collectOutput` 的页枚举口径一致，递归收集 `.md`，跳过隐藏目录与 `temp/`。
 - **`buildProofreadPrompt`**：同时给出本页原文、真实页名清单、门报出的失效目标；要求只改链接、不改叙述/标题/代码块/表格/锚点/frontmatter；失效目标有对应真实页则改成相对路径，否则降级为纯文字（保留措辞去掉 `[]()`）；无需改动时输出 `NO_CHANGE`。返回格式为 `<PAGE>` 包裹的完整正文。
 - **`parseProofreadReply(reply)`**：提取 `<PAGE>...</PAGE>` 段并识别末尾 `NO_CHANGE`；返回 `{ ok, unchanged, text }`。
-- **`proofreadPages`**：默认 `DEFAULT_MAX_PAGES = 6`，每篇一次模型请求；只处理 `knownSet` 中存在且 `missingLinksOf` 非空的页。安全性闸门有两道：若原文有 frontmatter 而结果缺 frontmatter，保留原文；若校对后失效链接数没有**严格减少**（`after.length >= missing.length`），保留原文。返回结果 `{ checked, changed, failed, notes }`。
+- **`proofreadPages`**：以对象参数调用（`{ docsDir, sources, chat, maxPages = DEFAULT_MAX_PAGES, signal = null }`）；`chat` 不是函数或真实页名清单为空时直接返回空结果；`sources` 去重并归一为 POSIX 路径后按 `maxPages` 截断，只处理 `knownSet` 中存在且 `missingLinksOf` 非空的页，每篇一次模型请求，`signal.aborted` 时停止循环。安全性闸门有两道：若原文有 frontmatter 而结果缺 frontmatter，保留原文并记 note；若校对后失效链接数没有**严格减少**（`after.length >= missing.length`），保留原文并记 note；页面不可读或 `chat` 抛错则写入 `failed`。返回结果 `{ checked, changed, failed, notes }`。
 - **`missingLinksOf(text, source, knownSet)`**：与质量门同源的判据，同时识别 `[文字](x.md)`（经 `scanPageLinks`）与 `[[x]]` / `[[x|文字]]` 两种语法；使用 `stripCode` 忽略代码里的示例；`isExternalTarget` 排除协议外链；对省略 `.md` 的 wiki 词条目标补 `.md` 再判；任一候选写法命中 `knownSet` 即算有效；忽略指向 `../` 的仓外目标。
 
 ## 受管进程树终止
@@ -275,4 +275,4 @@ flowchart TD
 - 阶段 3 如何把本模块的 `problems` 分流成 `defects` / `degradations`、`empty-module-tree` 为何映射为降级而非缺陷、渲染期如何复用 `pageAliases`：见 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md) 与 [engine.md](engine.md)。
 - `runEngine` 如何在超时/静默/取消/结果宽限时调用 `terminateProcessTree`：见 [engine.md](engine.md) 与 [engine_4_entry_protocol.md](engine-4-entry-protocol.md)。
 - `runNativeJob` 如何把校对插入 `gate → proofread → gate → apply` 裁决链：见 [engine_3/engine_3_native_run.md](engine-3-native-run.md)；`validateEngineResult` 的结果契约见 [engine_2.md](engine-2.md)。
-- 宿主侧配置、取消请求与工具注册：见 [Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md) 及其 [index.js 子页](index-js.md)。
+- 宿主侧配置、`cancel` 经 `nativeAborters` 传播取消以及工具注册：见 [Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md) 及其 [index.js 子页](index-js.md)。

@@ -67,7 +67,7 @@ flowchart TB
 | --- | --- | --- |
 | 终态语义与更新记录 | `lib/update-record.js` 的纯函数与两个 IO 助手 | 宿主 `index.js` 何时调用、如何挂到 `job`；见 [Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md](index-js.md) |
 | 变更采集与增量计划 | 只消费 `ChangeSet` / `plan` 的摘要字段 | `lib/change-set.js` 的 `collect`，见 [CodeWiki_Generation_Engine_Pipeline/engine/engine_change_tracking.md](engine-change-tracking.md) |
-| 产物质量闸门 | 把 `qualityIssues` 归为 `quality` blocker | `lib/engine/quality-gate.js` 的 `gateNativeOutput`，见 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_quality_gate.md](engine-5-quality-gate.md) |
+| 产物质量闸门 | 把 `qualityIssues` 归为 `quality` blocker | `lib/engine/quality-gate.js` 的 `gateNativeOutput`，见 Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_quality_gate.md |
 | 引擎依赖闭合 | 提供构建闭合 venv 的脚本 | `lib/engine/manifest.js` 的 `doctor` / `writeLock` 校验并写 `.codewiki/engine-lock.json`，见 [CodeWiki_Generation_Engine_Pipeline/engine_2.md](engine-2.md) |
 | 面板展示 | `describeOutcome` 提供三态文案 | `client.js` 的 `CodewikiPanel` 渲染 `outcome`、`blockers`、`blockerCount`，见 [Extension_UI,_Command_Controller,_and_Host_Integration/client.js.md](client-js.md) |
 
@@ -210,7 +210,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `engines.node` | `>=24.9.0` | Node 运行时下限 |
 | `engines.dsh` | `>=0.2.0-rc.0 <0.5.0-0` | DeepSeek Harness 宿主版本区间 |
-| `dependencies` | `@deepseek-ai/schemastery: ^3.18.4`、`@vscode/ripgrep: ^1.18.0` | 配置 schema 与仓库搜索的仅有两个 npm 依赖 |
+| `dependencies` | `@deepseek-ai/schemastery: ^3.18.4`、`@vscode/ripgrep: ^1.18.0`、`yaml: ^2.9.1` | 配置 schema、仓库搜索与 YAML 解析的三个 npm 依赖 |
 | `dsh.client.platform` | `"web"` | 启用 web 面板半边（配合 `./client` 导出） |
 | `dsh.bundle.patch` | `"./cordis.patch.yml"` | 随包自动合并到 profile 的 cordis 补丁；安装方式与配置键见 [Extension_UI,_Command_Controller,_and_Host_Integration/cordis.patch.yml.md](cordis-patch-yml.md) |
 
@@ -322,7 +322,7 @@ flowchart LR
 - [CodeWiki_Generation_Engine_Pipeline/engine/engine_change_tracking.md](engine-change-tracking.md) — `ChangeSet` 采集
 - [CodeWiki_Generation_Engine_Pipeline/engine_2.md](engine-2.md) — `doctor`、`writeLock`、契约与 LLM 桥
 - [CodeWiki_Generation_Engine_Pipeline/engine_3/engine_3_native_run.md](engine-3-native-run.md) — 原生引擎执行器与基线裁决
-- [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_quality_gate.md](engine-5-quality-gate.md) — `gateNativeOutput`、`baselineEligible`
+- Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_quality_gate.md — `gateNativeOutput`、`baselineEligible`
 - [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md](fsoft-engine.md) — 搜索索引、工具与 vendored 平台总览
 - [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_vendored_regression.md](fsoft-engine-vendored-regression.md) — vendored 分析器回归与 fixtures
 - [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_graph_probes.md](fsoft-engine-graph-probes.md) — 图探针脚本集

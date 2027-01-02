@@ -19,7 +19,7 @@ fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine_2.md
 | 文件 | 核心职责 | 关键导出 |
 | --- | --- | --- |
 | `lib\engine\contract.js` | 定义并校验跨进程结果 / 进度 / 错误契约，钉死终态语义不变量 | `normalizeBlocker`、`validateEngineResult`（及 `engineResult`、`engineProgress`、`engineError`、`ENGINE_CONTRACT_VERSION`、`ENGINE_STAGES`、`UPDATE_OUTCOMES`、`BLOCKER_KINDS`、`ENGINE_ERROR_CODES`） |
-| `lib\engine\llm-bridge.js` | 启动本机 loopback OpenAI 兼容桥，把引擎的模型请求翻译为宿主 `llm.stream`，并做上游重试与通道熔断 | `startLlmBridge`、`setStage`、`onClientGone`、`onReqAbort` |
+| `lib\engine\llm-bridge.js` | 启动本机 loopback OpenAI 兼容桥，把引擎的模型请求翻译为宿主 `llm.stream`，并做上游重试、备选模型粘滞切换与通道熔断 | `startLlmBridge`、`setStage`、`onClientGone`、`onReqAbort` |
 | `lib\engine\manifest.js` | 只读诊断引擎环境、计算版本/Python/上游 commit 指纹、比对并落盘 `.codewiki/engine-lock.json` | `doctor`、`writeLock`（及 `probeEnvironment`、`fingerprintOf`、`compareLock`、`buildLockBody`、`readLock`、`UPSTREAM_COMMIT`） |
 | `lib\engine\mapping.js` | 将 FSoft 原生 `docs` 树映射为 `CodeWiki.md` + `.codewiki/` 写集描述，并检测缺页与陈旧页 | `findMissingModuleDocs`（及 `mapFsoftOutput`、`moduleSlug`、`moduleDocRelPath`、`staleDocPages`） |
 
@@ -160,7 +160,7 @@ flowchart TB
   - `checks` 是 doctor 自检明细，只有 doctor 动作会填，其它动作恒为空数组——消费方应理解为「这项动作没有自检」，而不是「全部检查失败」。
   - `artifacts.rawTreeDir` 是引擎自报的原始树指针，`artifacts.rawTree` 是宿主在消费前留下的整棵原始 docs 树快照，两者不可混用。
   - `engine.commit` 来自引擎自报的运行现场（被编译仓库 HEAD），只作证据，不参与环境漂移判定（见 `manifest.js` 的 `UPSTREAM_COMMIT`）。
-- **`engineProgress(input)`**：`stage` 必须是 `ENGINE_STAGES` 之一否则抛错；`percent` 钳制到 0–100 并四舍五入；字段只增不减，旧 job 缺字段按 0 / `null` 解释。与 `tick` 和面板共用。
+- **`engineProgress(input)`**：`stage` 必须是 `ENGINE_STAGES` 之一否则抛错；`percent` 钳制到 0–100 并四舍五入；字段只增不减，旧 job 缺字段按 0 / `null` 解释；可选透传 `pagesWritten`（数值）与 `detail`（字符串），缺省为 `undefined`。与 `tick` 和面板共用。
 - **`engineError(input)`**：`code` 未登记时归入 `engine-unknown` 并把原文（截断 200 字）保留在 `rawCode`；`message` 截断 4000 字；自动计算 `retryable`。
 - **`validateEngineResult(value)`**：用于「可能来自外部 / 旧版本 / 磁盘」的对象，**不抛错**，返回 `{ok, errors}`。检查 `contractVersion`、终态与 blocker 不变量、五个计数非负有限数、`blockers` 数组与每项 `kind` 已登记、`failed` 有 `error`、`updateOutcome` 枚举合法。
 
@@ -178,7 +178,7 @@ flowchart LR
   subgraph Bridge["llm-bridge.js（本机回环）"]
     GATE["Bearer 占位 key 校验<br/>PLACEHOLDER_KEY_PATTERN + 全等"]
     TRANS["toLlmRequest / streamChunkToSse<br/>engine_3.md openai-bridge.js"]
-    LOG["结构化日志<br/>method/path/status/ms/chunk 类型/usage"]
+    LOG["结构化日志<br/>method/path/status/ms/tools/ttftMs/decodeMs/chunk 类型/usage"]
   end
   subgraph Host["宿主"]
     LLM["llm.stream(GenerateOptions)"]
@@ -194,7 +194,7 @@ flowchart LR
   GATE -.->|"不读凭证文件 · 不转发 Authorization · 不记 key"| LOG
 ```
 
-三条安全约束缺一不可：绑定 `127.0.0.1` 阻断外网；端口 0 随机分配让同机其它进程猜不到；每次启动随机生成、不复用不落盘的占位 key 校验挡住误连与端口扫描。桥**不读**任何凭证文件、**不接收**真实 `api_key`、**不转发** `Authorization`；访问与错误日志只记 `method` / `path` / 状态 / 耗时 / 请求 id 与 chunk 类型计数，正文与 key 一律不落日志。
+三条安全约束缺一不可：绑定 `127.0.0.1` 阻断外网；端口 0 随机分配让同机其它进程猜不到；每次启动随机生成、不复用不落盘的占位 key 校验挡住误连与端口扫描。桥**不读**任何凭证文件、**不接收**真实 `api_key`、**不转发** `Authorization`；访问与错误日志只记 `method` / `path` / 状态 / 耗时 / 请求 id、chunk 类型计数与 `usage`，200 响应还记工具调用摘要 `tools`（`summarizeToolCalls`，只留调用名与少量参数字段）、首 token 等待 `ttftMs` 与生成耗时 `decodeMs`，正文与 key 一律不落日志。
 
 ### 3.2 协议面与启动接口
 
@@ -205,6 +205,7 @@ flowchart LR
 | `llm` | 必填 | 宿主 llm 服务，只使用 `llm.stream`，否则抛错 |
 | `provider` / `model` | 必填 | 宿主 provider id（如 `volces-ark`）与模型 id（如 `glm-5.3-flash`） |
 | `reasoningEffort` / `effortByStage` | `undefined` / `{}` | 思考档位；`setStage(stage)` 由 `native-run` 在 `onProgress` 中同步，按阶段查 `effortByStage[stage]`，未配则回落到 `reasoningEffort` |
+| `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` | `''` / `''` / `''` | 备选模型。`fallbackProvider` 与 `fallbackModel` 均非空时启用；主模型不可用或空产出压力到阈值时粘滞切换到备选，本轮后续请求直接打备选，不再回跳；备选请求使用 `fallbackReasoningEffort`（未配则不显式指定档位） |
 | `timeoutMs` | `10 * 60 * 1000` | 单次上游模型调用超时，超时转 `504 TIMEOUT` |
 | `emptyStreakLimit` | `3` | 连续空产出熔断阈值，0 表示关闭 |
 | `upstreamRetries` | `4` | 单次请求中的最大重试次数（共试 `1 + retryBudget` 次） |
@@ -216,7 +217,7 @@ flowchart LR
 | 路由 | 行为 |
 | --- | --- |
 | `GET /healthz` | 200 `{ok: true, provider, model}`，不含模型信息以外的凭证 |
-| `GET /v1/models` | 200 单模型列表，供引擎与探针做连通性检查 |
+| `GET /v1/models` | 200 单模型列表（主模型 `model` / `provider`），供引擎与探针做连通性检查 |
 | `POST /v1/chat/completions` | 非流式（`chunksToCompletion`）与流式（`streamChunkToSse`），请求体上限 `MAX_BODY_BYTES = 32MB` |
 | 其它 | 404；`/v1` 下 Bearer 与随机占位 key 不匹配一律 `401 invalid_api_key`，错误体不回显收到的 key |
 
@@ -231,15 +232,19 @@ flowchart TB
   R400["400 empty_response_breaker<br/>rejectedAfterBreak++<br/>不打上游"]
   PARSE["readBody + JSON.parse + toLlmRequest"]
   R400B["400 invalid_request_error"]
-  LOOP["桥内重试循环 attempt = 0..retryBudget"]
-  CALL["llm.stream(options, signal)<br/>AbortController + timeoutMs"]
-  CHUNK["统计 chunk 类型<br/>产出型 = text-delta / tool-call-delta"]
+  LOOP["桥内重试循环 attempt = 0..retryBudget<br/>按 activeTarget 选主/备选 reqOptions"]
+  CALL["llm.stream(reqOptions, signal)<br/>AbortController + timeoutMs"]
+  CHUNK["统计 chunk 类型与 attemptUsage<br/>产出型 = text-delta / tool-call-delta"]
   LIVE{"流已写出产出分片？"}
+  FB{"主模型不可用且已配备选？<br/>429 / 401 / 403 / 404 / 重试耗尽"}
+  SWITCH["switchToFallback<br/>粘滞切备选并重发当前请求"]
+  R429["429 限流：rateLimitFailures++<br/>记录 lastRateLimit · 不等待不重试<br/>直接回 429 给引擎"]
   FAIL{"有失败？"}
   NORETRY["发流内 error 对象 + [DONE]<br/>不重试避免正文重复"]
   RETRY{"retryable 且 attempt < budget？"}
   SLEEP["retryDelayMs 退避<br/>retryAfterMs 优先 · 指数+抖动"]
   OK["上游成功：upstreamErrorStreak = 0<br/>markProduced → noteOutcome"]
+  OKFB{"主模型空产出达阈值且已配备选？"}
   END["SSE [DONE] 或 chunksToCompletion"]
 
   REQ --> CHK
@@ -252,29 +257,40 @@ flowchart TB
   LOOP --> CALL
   CALL --> CHUNK
   CHUNK --> FAIL
-  FAIL -->|"是"| LIVE
+  FAIL -->|"是"| FB
+  FB -->|"是 · 未开流"| SWITCH
+  SWITCH --> LOOP
+  FB -->|"否 · 429 限流"| R429
+  FB -->|"否 · 其它"| LIVE
+  R429 -->|"noteUpstreamFailure 记账"| TRIP
   LIVE -->|"是"| NORETRY
   LIVE -->|"否"| RETRY
   RETRY -->|"是"| SLEEP
   SLEEP --> LOOP
   RETRY -->|"否 · 记录上游失败"| TRIP
   FAIL -->|"否 · 检查 ac.signal.aborted"| OK
-  OK --> END
-  OK -->|"noteOutcome 达阈值"| TRIP
+  OK --> OKFB
+  OKFB -->|"是 · 未开流"| SWITCH
+  OKFB -->|"否"| END
+  OK -->|"noteOutcome 达阈值且无备选"| TRIP
 ```
 
 **空产出与上游失败的双重熔断**：
 
-- `noteOutcome(produced)` 统计「上游 200 却无正文、无工具调用」的调用（只吃 reasoning / usage / finish 也算空）。计数采用**衰减**而非「有产出即清零」：有产出时 `emptyStreak = max(0, emptyStreak - 1)`，空产出时 +1。这与 [engine_4.md](engine-4.md) 中的 Python `ChannelBreaker` 语义一致——并行写作时健康叶子不断把故障计数冲回 0 会让熔断永不触发，衰减语义下故障占比过半才持续上涨，通道真正恢复时照样归零。真机正常任务最大游程 1、故障任务 27，阈值 3 之间无过渡带。
+- `noteOutcome(produced)` 统计「上游 200 却无正文、无工具调用」的调用（只吃 reasoning / usage / finish 也算空）。计数采用**衰减**而非「有产出即清零」：有产出时 `emptyStreak = max(0, emptyStreak - 1)`，空产出时 +1。这与 [engine_4.md](engine-4.md) 中的 Python `ChannelBreaker` 语义一致——多个环节共享通道时健康流量不断把故障计数冲回 0 会让熔断永不触发，衰减语义下故障占比过半才持续上涨，通道真正恢复时照样归零。真机正常任务最大游程 1、故障任务 27，阈值 3 之间无过渡带。配置了备选模型且主模型仍在 `primary` 时，空产出达阈值不直接熔断，而是先切备选重试。
 - `noteUpstreamFailure(err)` 统计连续上游错误，达 `upstreamBreakerLimit`（默认 12）即熔断，避免各叶子反复撞不可恢复的 4xx 烧完重试预算。
 - 熔断后直接回 `400` + `error.code = 'empty_response_breaker'`。选 400 是因为 OpenAI SDK 只对 `408/409/429/>=500` 自动重试，且 `>=500` 会被 pydantic-ai 归为 `ModelUnavailableError` 命中 fallback，等于对坏上游再烧一遍；400 是唯一既不重试也不触发 fallback 的拒绝码，引擎侧 `channel_breaker` 据此把整轮判停，已写文章照常落盘。
 - 被熔断挡下的请求在读取 body 与建立会话记录之前返回，既不进上游计费，也不在面板上产生新记录。
+
+**备选模型粘滞切换**：`fallbackProvider` 与 `fallbackModel` 均非空时启用备选。主模型遇到 429 限流（含 `access_rejected` / `[U002]` / `4011` 渠道拒绝）、401 / 403 / 404，或 `retryable` 失败耗尽重试预算，且流式尚未写出正文时，`switchToFallback(reason)` 把 `activeTarget` 切到 `fallback`、清零 `emptyStreak` 与 `upstreamErrorStreak`、记一条 `kind='model-switch'` 日志，并把 `attempt` 重置后重发当前请求；之后本轮所有请求直接以备选模型构造 `toLlmRequest`，响应 SSE 与 completion 的 `model` 字段也切为 `fbModel`，不再回跳主模型以免故障期抖动。主模型空产出压力达 `emptyStreakLimit` 时同样触发切换（仅限未开流）。若流已写出正文/工具分片则不切换重发，避免拼接两份正文。
+
+**429 限流即时判停**：无备选或已切到备选后仍遇 429（`isRateLimitFailure`：`code === 'RATE_LIMIT'` 或 `status === 429`，但排除 `QUOTA_CODES`），不等待、不重试，立即 `rateLimitFailures++` 并记录 `lastRateLimit`（含 `status`、`code`、`message`、`retryAfterMs`、`at`，渠道拒绝另标 `channelRejection: true`），随后 `noteUpstreamFailure` 并把 429 回给引擎，由引擎 `channel_breaker` 判整轮结束、上层自动重新提交任务接力。
 
 **退避与取消**：`retryDelayMs` 优先使用上游 `retryAfterMs`（上限 60s），否则 `min(800 * 2^attempt, 15000)` + 抖动。`sleep` 同样监听 abort 信号。流式响应在首个产出分片前先缓存 chunk，这样「只带 reasoning/usage/finish 的失败」尚未写出 200 头，可直接返回 HTTP 状态码让 SDK 按状态重试；一旦 `streamLive` 则失败时改写流内 error 对象，不再重试。
 
 **取消信号**：`onClientGone` 在 `res` 的 `close` 事件（响应未写完）触发请求级 `reqAc.abort()`，贯穿整个重试周期；`onReqAbort` 把请求级中止传递到单次尝试的 `ac`。客户端断连记 499 `client disconnected`；上游超时记 504；其他流错误记 502（含 `retryAfterMs` 提示）。同时还要处理「上游流被 signal 中止后不抛错而直接结束迭代」的情况，防止误落 200 成功出口。
 
-**统计快照 `stats()`**：`requests`、`streamRequests`、`authRejected`、`failures`、`emptyResponses`、`emptyStreak`、`emptyStreakMax`、`rejectedAfterBreak`、`tripped`、`lastError`、`upstreamErrors`、`upstreamRetries`、`upstreamErrorStreak`。日志事件类型包括 `upstream-error`、`empty-breaker`、`upstream-retry` 与逐请求 finish 记录（含 `chunks` 类型计数与 `usage`）。
+**统计快照 `stats()`**：`requests`、`streamRequests`、`authRejected`、`failures`、`emptyResponses`、`emptyStreak`、`emptyStreakMax`、`rejectedAfterBreak`、`tripped`、`lastError`、`upstreamErrors`、`upstreamRetries`、`upstreamErrorStreak`，以及 `rateLimitFailures`、`lastRateLimit`、`switchesToFallback`、`fallbackRequests`、`usedFallback`、`inputTokens`、`outputTokens`、`cachedTokens`。每次 attempt 的 `usage` 都逐次累加进桥统计（流中途断开或切备选重发时前面 attempt 烧掉的 token 也算真实成本）。日志事件类型包括 `upstream-error`、`empty-breaker`、`upstream-retry`、`model-switch` 与逐请求 finish 记录（含 `tools` 摘要、`ttftMs` / `decodeMs`、`chunks` 类型计数与 `usage`）。
 
 ---
 
@@ -353,7 +369,7 @@ FSoft 原生引擎产出 `overview.md` + 模块页 + `module_tree.json` + `metad
 
 1. **不臆造 `source_files`**。只能来自 `componentFiles` 或 `module_tree.components` 的真实组件→文件证据，拿不到就是空数组 + warning。编造它会让未消化的变化被静默基线化。
 2. **不静默丢弃**。未映射页全部进 `unmapped` 并带可机读 `reason`，由上层决定 `partial`。
-3. **不覆盖**。`A_B` 与 `A-B` 都规范化为 `a-b` 时两页都进 `unmapped`，先占用者也会被撤出 `articles`，不许后到者赢。
+3. **不覆盖**。`A_B` 与 `A-B` 都规范化为 `a-b` 时，先占用者保留 `a-b.md`，后到者由 `uniqueSlugPath` 顺延为 `a-b-2.md`（直至不冲突），并在该页 `warnings` 中记录与哪页冲突及改用的文件名；冲突不再把两页都踢进 `unmapped`。
 4. **不改技术内容**。只搬路径与类型，正文一字不动；链接规范化在引擎侧完成，原始树另存。
 
 ### 5.2 映射数据流
@@ -379,7 +395,7 @@ flowchart TB
     NODE{"树中有同名节点？"}
     EMPTYTREE{"tree.size === 0？<br/>whole-repository 模式"}
     UNATTR["attribution=unattributed<br/>sourceFiles=[] + warning"]
-    SLUG["moduleSlug → kebab-case<br/>冲突检测 usedSlug"]
+    SLUG["moduleSlug → kebab-case<br/>uniqueSlugPath 冲突顺延 -2/-3<br/>冲突时追加 warning"]
     SF["sourceFilesOf<br/>componentFiles 优先<br/>否则 cid.split('::')[0]<br/>fileExists 过滤死路径"]
     ART["articles.push<br/>type=module · pageKind=leaf/parent/artifact<br/>sourceFiles · warnings"]
   end
@@ -398,8 +414,7 @@ flowchart TB
   EMPTYTREE -->|"否"| UNM
   NODE -->|"是"| SLUG
   EMPTYTREE -->|"是 → 继续"| SLUG
-  SLUG -->|"冲突"| UNM
-  SLUG -->|"唯一"| SF
+  SLUG --> SF
   SF --> ART
   FE --> SF
   TREE --> IDX
@@ -420,6 +435,7 @@ flowchart TB
 - `indexModuleTree` 递归遍历 `module_tree.json`，按顶层模块名建立 `Map`，记录**完整层级 `modulePath`**（含自身）。只记名字会让「模块从上层搬到更深一层」看起来像「页已存在」，把真实缺页漏掉。
 - `sourceFilesOf(components, componentFiles, fileExists)`：`componentFiles[key]` 显式映射优先（调用方给的证据，指错由 `validateOutput` 的 `source-missing` 如实报出）；否则从形如 `src/a.py::Class.method` 的组件 id 取 `::` 前文件部分，并在提供 `fileExists` 时过滤掉已删除文件——`module_tree` 是引擎增量合并的产物，删掉的文件不会从旧树消失，照收会让 `source_files` 带死路径，每轮判 `source-missing` 导致终态恒 `partial`、基线永不推进。无 `::` 且无映射则跳过，不猜。`normalizeSourceFiles` 统一 POSIX 路径、去 `./` 前缀并去重。
 - `moduleSlug(name)`：ASCII 字母数字保留，其余折叠成 `-`，去首尾 `-`，转小写。
+- `uniqueSlugPath(slug, usedSlug)`：以 `.codewiki/modules/<slug>.md` 为基准，若已被占用则依次尝试 `<slug>-2.md`、`<slug>-3.md`……，返回 `{wikiPath, conflictWith}`；`conflictWith` 非空时由 `mapFsoftOutput` 在该页 `warnings` 中追加冲突说明，不再丢弃任何一页。
 - **whole-repository 模式**：`module_tree.json` 为 `{}`，页名不在树里不等于孤儿页，仍进入 `articles`，但 `sourceFiles: []`、`attribution: 'unattributed'` 并附 warning；绝不伪造归属。
 - `moduleDocRelPath(modulePath, layout)`：与上游 `doc_layout.module_doc_relpath()` 同口径，`hierarchical`（默认）为 `<父路径...>/<模块名>.md`，`flat` 为 `<模块名>.md`，空路径返回 `overview.md`。
 
@@ -449,7 +465,7 @@ sequenceDiagram
 
   NR->>MAN: doctor({probe, repoRoot, engineRoot})
   MAN-->>NR: {ok, status, current, diffs, advice}
-  NR->>BR: startLlmBridge({llm, provider, model, effortByStage})
+  NR->>BR: startLlmBridge({llm, provider, model, effortByStage, fallback*})
   BR-->>NR: {url, placeholderKey, port, setStage, stats, close}
   NR->>CL: runEngine({action, payload: bridgeUrl + placeholderKey, onProgress})
   CL->>PY: stdin 请求行 JSON + EOF
@@ -458,7 +474,7 @@ sequenceDiagram
     CL->>NR: onProgress(p) → engineProgress 构造并校验
     NR->>BR: setStage(p.stage)
     PY->>BR: POST /v1/chat/completions (Bearer placeholderKey)
-    BR->>BR: 占位 key 校验 · 上游重试 · 空产出/失败熔断
+    BR->>BR: 占位 key 校验 · 上游重试 · 备选粘滞切换 · 429 判停 / 空产出熔断
     BR-->>PY: OpenAI 响应或 SSE 流
   end
   PY->>CL: stdout result 帧
@@ -477,7 +493,7 @@ sequenceDiagram
 关键不变量串联：
 
 1. `contract.js` 保证进度帧 `stage` 一定在 `ENGINE_STAGES` 中（因此 `setStage` 能按阶段选推理档位），且终态不会把 `partial` 洗成 `done`。
-2. `llm-bridge.js` 熔断时回 `400 empty_response_breaker`，引擎侧 `ChannelBreaker` 把整轮判停并产出 `model-channel-tripped` 类 blocker，属于 `contract.js` 的登记词表。
+2. `llm-bridge.js` 熔断时回 `400 empty_response_breaker`，引擎侧 `ChannelBreaker` 把整轮判停并产出 `model-channel-tripped` 类 blocker，属于 `contract.js` 的登记词表；配置了备选模型时先粘滞切备选，429 限流则即时回给引擎判停。
 3. `manifest.js` 的 `doctor` 决定是否允许进入生成；`buildLockBody` 与文章同批落地，避免无变化轮凭空提交。
 4. `mapping.js` 的 `unmapped`、`warnings` 与 `sourceFiles` 证据由 [engine_5.md](engine-5.md) 的 `quality-gate.js` 转成 `defects` / `degradations`，再由 [engine.md](engine.md) 的 `apply-plan.js` 决定是否推进基线与自动提交。
 

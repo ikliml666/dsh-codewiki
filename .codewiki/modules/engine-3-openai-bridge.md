@@ -72,7 +72,7 @@ flowchart TD
   OB["本模块<br/>openai-bridge.js::base"]
   PY["engine_4.md<br/>channel_breaker.py / entry.py"]
 
-  UI -->|"注入宿主 llm 服务"| NR
+  UI -->|"注入宿主 llm 服务（ctx.inject(['llm'])）"| NR
   NR -->|"启动桥：llm/provider/model/effortByStage/emptyStreakLimit"| LB
   NR -->|"onProgress → bridge.setStage(stage)"| LB
   LB -->|"toLlmRequest / finishFailureToHttp /<br/>finishReasonToOpenAI / chunksToCompletion / streamChunkToSse"| OB
@@ -303,7 +303,7 @@ sequenceDiagram
 
 ## 配置与运行环境
 
-本模块自身无配置项；相关设置由宿主插件配置提供，见 [cordis.patch.yml](cordis-patch-yml.md) 与 `index.js` 的 `Config`：`batchProvider`、`batchModel`、`batchReasoningEffort`、`effortByStage`、`emptyStreakLimit`、`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`。运行包与依赖声明见 [package.json](fsoft-engine.md)（Node ≥ 24.9.0，DSH ≥ 0.2.0-rc.0 < 0.5.0-0），Python 环境安装脚本见 [setup-env.sh](fsoft-engine.md)。
+本模块自身无配置项；相关设置由宿主插件配置提供，见 [cordis.patch.yml](cordis-patch-yml.md) 与 `index.js` 的 `Config`：`batchProvider`、`batchModel`、`batchReasoningEffort`、`effortByStage`、`emptyStreakLimit`、`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`。`index.js::apply` 在启动/重载时调用 `warnRetiredConfigKeys` 对 schema 外的废弃键告警，并通过 `ctx.inject(['llm'])` 注入宿主 `llm` 服务（供 `runNativeJob` 启动桥）。运行包与依赖声明见 [package.json](fsoft-engine.md)（Node ≥ 24.9.0，DSH ≥ 0.2.0-rc.0 < 0.5.0-0），Python 环境安装脚本见 [setup-env.sh](fsoft-engine.md)。
 
 ## 关联文档
 
