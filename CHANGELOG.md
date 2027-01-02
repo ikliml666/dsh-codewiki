@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- **重聚类把父节点清成无 `components` 的纯容器，后续写页 prompt 格式化抛 `KeyError: 'components'`（任务 job-mye045nl-3 两叶失败）**：`_recluster` 回写重聚类子树后 `info.pop("components", None)` 打破树契约（每个节点都有 `components`/`children`），`prompt_template._format_module_tree_str` 遍历到该节点即崩。现 `_recluster` 把父节点 `components` 重算为子树各节点 components 的去重排序并集（`_subtree_component_ids`；`owner_map` 以最深节点为归属，不产生重复归属）；`_format_module_tree_str` 对历史缺键或非 list 的节点按无组件渲染；新增回归测试覆盖父节点聚合与缺键树格式化。
+- **wiki 删除已跟踪页面后自动提交失败（`git add -u` 报 `pathspec '<path>' did not match any files`）**：`addWikiPaths` 中 `ls-files -co` 的 `-c` 同时列出「已跟踪但工作区已删」的路径，与 `--deleted` 清单重叠；先 `git add -- <files>` 已把删除暂存，随后 `git add -u -- <removed>` 对同一路径匹配不到而失败。现 `files` 排除 `removed` 集合，删除项只走 `git add -u` 一路；`verify-wiki-commit-and-autoguard.mjs` 补删除跟踪页后 `autoCommitWiki` 成功且提交含删除记录的断言。
 - **增量面板「已写 N 篇」与百分比整轮不动（一直停在文档总数 31 篇）**：① `fsoft_runtime` 补回叶子进度日志发射端——冻结计划确定后发 `DSH leaf progress: done/total (running) pages=done`，每片叶子成功落账后发 `(merged)` 版本，`entry.py` 的 `_DetailHandler` 据此推进 `leaf_done/leaf_total`，10 秒心跳帧按 `articles_percent(leaf_done, leaf_total)` 刷新百分比；② `entry.display_written` 在增量轮 `leaf_active` 时改报 `leaf_done`（0 篇也如实报 0），不再回退到 `written_now()` 的「相对基线改动路径数」——该数上限就是文档总数，第一帧即饱和；③ `codewiki_progress` 活动期「写 N 篇」优先用 `nativePagesWritten`（终态仍用真实写入篇数）。
 - **重聚类父路径多层时抛 `KeyError: 'engine_5'` 中断增量（任务显示部分完成）**：`_recluster` 回写重聚类子树前用 `cursor = cursor[seg]` 逐段下钻，第一段取到模块 info 后第二段直接在 info 字典里找模块名，父路径长度 ≥ 2（如 `("Workspace_Search...", "engine_5")`）必抛 `KeyError: '<模块名>'`，异常未被捕获、更新器中断，本轮已写内容被判 partial。改为前段经 `children` 下钻、末段节点清空 `children`；新增多层父路径重聚类测试。
 - **断点临时目录触发存量体检回滚 + 无 frontmatter 正文被错误剥段 + 孤儿页反复落盘（三者叠加导致「写 24 篇却整批回滚 failed / 顽固 partial」）**：

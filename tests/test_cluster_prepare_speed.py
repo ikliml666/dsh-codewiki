@@ -573,7 +573,8 @@ class ReclusterTests(unittest.TestCase):
                 "path": "src/root", "components": ["src/root/a.py::x"], "children": {
                     "engine_5": {
                         "path": "src/root/engine_5",
-                        "components": ["src/root/a.py::x", "src/root/b.py::x"],
+                        # 旧父列表含一个已不在新图的 stale 组件：只有按子节点重算的并集才能对上 set(graph)
+                        "components": ["src/root/a.py::x", "src/root/b.py::x", "src/root/stale.py::x"],
                         "children": {
                             "OldSub": {"path": "src/root/engine_5/sub", "components": ["src/root/b.py::x"], "children": {}},
                         },
@@ -603,8 +604,14 @@ class ReclusterTests(unittest.TestCase):
         engine_children = tree["Root"]["children"]["engine_5"]["children"]
         self.assertIn("NewSub", engine_children)
         self.assertNotIn("OldSub", engine_children)
-        self.assertNotIn("components", tree["Root"]["children"]["engine_5"])
+        # 父节点保持树契约（super-grouping / clustering 同约定）：components 是子节点并集，
+        # 缺键会让 prompt_template._walk、ensure_artifact_module.attach 等消费方 KeyError。
+        self.assertEqual(set(tree["Root"]["children"]["engine_5"]["components"]), set(graph))
         self.assertIn(("Root", "engine_5", "NewSub"), reclustered)
+        from codewiki.src.be.prompt_template import _format_module_tree_str
+
+        text = _format_module_tree_str(tree, "engine_5")
+        self.assertIn("NewSub", text)
 
     def test_recluster_usage_attribution_survives_nested_track_usage(self):
         from codewiki.src.be.api_usage import record_response, track_usage
@@ -653,6 +660,31 @@ class ReclusterTests(unittest.TestCase):
             self.assertIsNotNone(c["usage"])
             self.assertEqual(c["usage"]["input_tokens"], 10)
             self.assertEqual(c["usage"]["output_tokens"], 5)
+
+    def test_format_module_tree_tolerates_legacy_node_without_components(self):
+        """磁盘上的历史树节点可能缺 components（job-mye045nl-3 的 module_tree.json）；
+        格式化 prompt（_walk）不得 KeyError，其余节点照常输出。"""
+        from codewiki.src.be.prompt_template import _format_module_tree_str
+
+        tree = {
+            "Root": {
+                "path": "src",
+                "components": ["src/a.py::A"],
+                "children": {
+                    "engine_5": {
+                        "path": "src/engine_5",
+                        "children": {
+                            "engine_5_engine": {"components": ["src/engine_5/engine.py::Engine"], "children": {}},
+                            "search": {"components": ["src/engine_5/search.py::search"], "children": {}},
+                        },
+                    },
+                },
+            },
+        }
+        text = _format_module_tree_str(tree, "engine_5")
+        self.assertIn("engine_5 (current module)", text)
+        self.assertIn("engine_5_engine", text)
+        self.assertIn("src/engine_5/search.py: search", text)
 
 
 class EntryClusterProgressTests(unittest.TestCase):

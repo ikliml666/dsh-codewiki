@@ -497,7 +497,10 @@ def _format_module_tree_str(
             if include_components:
                 # Group components by file
                 by_file = defaultdict(list)
-                for c in value["components"]:
+                # 历史树/外部写入的节点可能缺 components（job-mye045nl-3 的 module_tree.json）；
+                # 缺键或非 list 只按无组件渲染，不让整份 prompt 格式化抛 KeyError。
+                comps = value.get("components")
+                for c in comps if isinstance(comps, list) else []:
                     if "::" in c:
                         fpath, name = c.split("::", 1)
                         by_file[fpath].append(name)
