@@ -12,7 +12,9 @@
                             "lib\\engine\\apply-plan.js::findOrphanPages",
                             "lib\\engine\\apply-plan.js::findStaleModulePages",
                             "lib\\engine\\apply-plan.js::findSupersededLegacyPages",
-                            "lib\\engine\\apply-plan.js::isArticleProductPath"
+                            "lib\\engine\\apply-plan.js::isArticleProductPath",
+                            "lib\\engine\\stage-models.js::parseModelRef",
+                            "lib\\engine\\stage-models.js::stageTarget"
                         ]
                     },
                     "engine_article_governance": {

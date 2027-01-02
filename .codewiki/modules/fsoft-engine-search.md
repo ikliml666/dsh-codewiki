@@ -87,7 +87,7 @@ flowchart TB
 
 ### 2.1 宿主集成方式
 
-- `index.js::apply` 在启动时调用 `installSearchTools(ctx, config)`；`liveConfig` 中 `searchEnabled` 默认 `false`（需显式开启），`searchIndexWaitMs` 默认 `5000`。
+- `index.js::apply` 在启动时调用 `installSearchTools(ctx, config)`；`liveConfig` 中 `searchEnabled` 默认 `false`（需显式开启），`searchIndexWaitMs` 默认 `5000`，`semanticEnabled` 默认 `false`。
 - `installSearchTools` 从宿主 `tools` 注册表中解析**可见层**的原始 `read` 与 `grep` 定义（`registry.get` 失败时回退 `registry.visible(agent).get`），并为每个 agent 注入一套 `createSearchTools` 实例；`indexes` 与 `contextSignals` 在全局共享，避免重复建索引。
 - `workspaceOf` 优先读取 `workingDirectory.get(session)`，回退 `session.header.cwd`；未提供时 `defaultWorkspaceOf` 从 `exec.agent.session.header.cwd` 取工作区，均不存在抛出 `WORKSPACE_UNAVAILABLE`。
 - `ctx.on('fs/observed', ...)` 监听宿主 `read` 的 `present` 事件，把 `target.displayPath` 记入 `contextSignals`，作为个性化排序的「最近读取」信号。
@@ -278,6 +278,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | `searchEnabled` | `index.js::liveConfig` | `false`（`=== true` 才启用） | 是否安装搜索工具并允许执行 |
 | `searchIndexWaitMs` | `index.js::liveConfig` | `5000`（下限 1） | 索引/结构分析等待超时 |
+| `semanticEnabled` | `index.js::liveConfig` | `false`（`=== true` 才启用） | 语义检索开关（`semantic` 模式默认不可用） |
 | `nativeEnginePython` | `index.js::liveConfig` / `cordis.patch.yml` | 空 → `DSH_CODEWIKI_PYTHON` → `python` | 结构分析器解释器 |
 | `DSH_PROFILE_DIR` | 环境变量 | `~/.dsh` | 缓存根目录定位 |
 | `DSH_CODEWIKI_PYTHON` | 环境变量 | `python` | 结构分析器解释器回退 |

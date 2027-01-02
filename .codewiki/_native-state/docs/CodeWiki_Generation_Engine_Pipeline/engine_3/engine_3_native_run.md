@@ -125,7 +125,7 @@ flowchart TB
 | `proofreadPages` | `proofread.js::proofreadPages` | 死链源页语义校对 |
 | `chat` | `null` | 校对用模型函数；缺省时校对不烧预算 |
 | `findOrphanPages` / `findStaleModulePages` / `findSupersededLegacyPages` / `findDeprecatedConceptPages` | `apply-plan.js` 同名函数 | 四类存量页判据 |
-| `config` | `{}` | `engineRoot`、`upstreamCommit`、`batchProvider`、`batchModel`、`batchReasoningEffort`、`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`、`effortByStage`、`engine` |
+| `config` | `{}` | `engineRoot`、`upstreamCommit`、`batchProvider`、`batchModel`、`batchReasoningEffort`、`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`、`effortByStage`、`modelByStage`、`engine` |
 | `stateDir` | `native-state.js::NATIVE_STATE_DIR` | 受管状态目录，默认 `.codewiki/_native-state` |
 | `updateOptions` | `{}` | 增量参数，与 `DEFAULT_UPDATE_OPTIONS` 合并传给 FSoft `_update_options()` |
 | `applyDeps` | `{}` | 透传给落地器 |
@@ -245,7 +245,7 @@ FSoft 只从 `<old_commit>..<new_commit>` 取 diff，而引擎实际读的是工
 
 ## 模型桥与引擎调用
 
-`startLlmBridge` 启动本地 HTTP 服务，每次生成随机占位 key，只在进程环境传递、不落盘、不进日志，日志仅记方法、路径、状态码与 chunk 类型计数。`onProgress` 把契约阶段同步给 `bridge.setStage(p.stage)`，供按阶段选择 `effortByStage`。
+`startLlmBridge` 启动本地 HTTP 服务，每次生成随机占位 key，只在进程环境传递、不落盘、不进日志，日志仅记方法、路径、状态码与 chunk 类型计数。`onProgress` 把契约阶段同步给 `bridge.setStage(p.stage)`，供桥按阶段选择模型（`modelByStage`）与 `effortByStage`，缺省用主模型与兜底档。
 
 `runEngineImpl` 按决议选择 `action`：
 
@@ -265,6 +265,8 @@ FSoft 只从 `<old_commit>..<new_commit>` 取 diff，而引擎实际读的是工
 | `emptyStreakLimit` | `emptyStreakLimit`（默认 3） | 桥与引擎两侧取同一个值，避免「引擎认为健康、桥已全部拒绝」的窗口 |
 | `leafNoProgressLimit` | `leafNoProgressLimit`（默认 6，`0` 关闭） | 叶子级无净进展熔断阈值：同一叶子的编辑反复回到已出现过的文件状态（A→B→A→B 振荡、同文件反复 `undo_edit`、删了重建）达阈值即停该叶并记 `partial`，不再烧满 `requestLimit` |
 | `staleFixConcurrency` | `staleFixConcurrency`（默认 2，取值 1–8） | 陈旧引用修复（Step 6.2）并发页数：写完叶子后按页并发出队修陈旧引用，每页只写自己那页；引擎据此设置 `CODEWIKI_STALE_FIX_CONCURRENCY` |
+| `overviewRefreshConcurrency` | `overviewRefreshConcurrency`（默认 2，取值 1–8） | 父总览刷新（Step 6.2b）并发：同层总览互不依赖，按层并发出队；引擎据此设置 `CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY` |
+| `modelByStage` | `cfg.modelByStage`（缺省 `{}`） | 分阶段模型覆盖；桥按当前阶段选模型，缺省用主模型 |
 | `updateOptions` | `DEFAULT_UPDATE_OPTIONS` + `deps.updateOptions` | 仅 `UPDATE` 时下发；`extra` 只带 `resume`（真实续跑结论） |
 | `commitId` | `consumedCommit` | 写入 `metadata.json:generation_info.commit_id`，即下一轮 updater 的 `old_commit` |
 | `techdocsDir` | `techdocsDir` | 上游直接写盘的站点目录，必须在仓库外 |
@@ -277,7 +279,7 @@ FSoft 只从 `<old_commit>..<new_commit>` 取 diff，而引擎实际读的是工
 
 ### 语义校对
 
-先跑一次纯读的 `gateImpl` 拿到 `deadLinkSources(report.defects ?? report.problems)`，仅对有失效跨页链接的源页调用 `proofreadPages`（`chat` 缺省时跳过）。校对修正文而非放宽判据：若 `proof.changed` 非空，重新 `runGate()`；改不掉就照旧判 `partial`。
+先跑一次纯读的 `gateImpl` 拿到 `deadLinkSources(report.defects ?? report.problems)`，仅对有失效跨页链接的源页调用 `proofreadPages`（并发页数由 `proofreadConcurrency` 控制，默认 2、取值 1–8；每页一次模型请求，页间独立；`chat` 缺省时跳过）。校对修正文而非放宽判据：若 `proof.changed` 非空，重新 `runGate()`；改不掉就照旧判 `partial`。
 
 ### 受管状态与跨轮凭据
 

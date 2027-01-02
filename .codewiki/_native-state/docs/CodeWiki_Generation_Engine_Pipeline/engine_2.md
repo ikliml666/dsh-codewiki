@@ -166,7 +166,7 @@ flowchart LR
   subgraph Bridge["llm-bridge.js（本机回环）"]
     GATE["Bearer 占位 key 校验<br/>PLACEHOLDER_KEY_PATTERN + 全等"]
     TRANS["toLlmRequest / streamChunkToSse<br/>engine_3.md openai-bridge.js"]
-    LOG["结构化日志<br/>method/path/status/ms/chunk 类型/usage/tools/ttftMs/decodeMs<br/>model-switch 事件"]
+    LOG["结构化日志<br/>method/path/status/ms/stage/chunk 类型/usage/tools/ttftMs/decodeMs<br/>model-switch 事件"]
   end
   subgraph Host["宿主"]
     LLM["llm.stream(GenerateOptions)"]
@@ -182,7 +182,7 @@ flowchart LR
   GATE -.->|"不读凭证文件 · 不转发 Authorization · 不记 key"| LOG
 ```
 
-三条安全约束缺一不可：绑定 `127.0.0.1` 阻断外网；端口 0 随机分配让同机其它进程猜不到；每次启动随机生成、不复用不落盘的占位 key 校验挡住误连与端口扫描。桥**不读**任何凭证文件、**不接收**真实 `api_key`、**不转发** `Authorization`；访问与错误日志只记 `method` / `path` / 状态 / 耗时 / 请求 id、chunk 类型计数、`usage`、工具调用摘要与首 token/解码耗时，正文与 key 一律不落日志。
+三条安全约束缺一不可：绑定 `127.0.0.1` 阻断外网；端口 0 随机分配让同机其它进程猜不到；每次启动随机生成、不复用不落盘的占位 key 校验挡住误连与端口扫描。桥**不读**任何凭证文件、**不接收**真实 `api_key`、**不转发** `Authorization`；访问与错误日志只记 `method` / `path` / 状态 / 耗时 / 请求 id、请求发出时所处的 `stage`、chunk 类型计数、`usage`、工具调用摘要与首 token/解码耗时，正文与 key 一律不落日志。
 
 ### 3.2 协议面与启动接口
 
@@ -193,6 +193,7 @@ flowchart LR
 | `llm` | 必填 | 宿主 llm 服务，只使用 `llm.stream`，否则抛错 |
 | `provider` / `model` | 必填 | 宿主 provider id（如 `volces-ark`）与模型 id（如 `glm-5.3-flash`） |
 | `reasoningEffort` / `effortByStage` | `undefined` / `{}` | 思考档位；`setStage(stage)` 由 `native-run` 在 `onProgress` 中同步，按阶段查 `effortByStage[stage]`，未配则回落到 `reasoningEffort` |
+| `modelByStage` | `{}` | 按阶段覆盖模型；与 `effortByStage` 一起由内部 `targetOf(stage)`（委托 `stageTarget`）合成该阶段的 provider / model / reasoningEffort，未配回落主模型与 `reasoningEffort` |
 | `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` | `''` / `''` / `''` | 备选模型；`fbProvider` 与 `fbModel` 均非空时启用备选，切换后使用 `fallbackReasoningEffort`（未配则不传思考档位） |
 | `timeoutMs` | `10 * 60 * 1000` | 单次上游模型调用超时，超时转 `504 TIMEOUT` |
 | `emptyStreakLimit` | `3` | 连续空产出熔断阈值，0 表示关闭 |
@@ -264,7 +265,7 @@ flowchart TB
 
 - `noteOutcome(produced)` 统计「上游 200 却无正文、无工具调用」的调用（只吃 reasoning / usage / finish 也算空）。计数采用**衰减**而非「有产出即清零」：有产出时 `emptyStreak = max(0, emptyStreak - 1)`，空产出时 +1。这与 [engine_4.md](engine_4.md) 中的 Python `ChannelBreaker` 语义一致——多个环节共享通道时一个模块异常、其他模块还在正常写，清零语义会让健康流量不断把故障计数冲回 0，熔断永不触发，衰减语义下故障占比过半才持续上涨，通道真正恢复时照样归零。真机正常任务最大游程 1、故障任务 27，阈值 3 之间无过渡带。配置备选模型时，主模型空产出压力到阈值不立刻熔断整轮，而先 `switchToFallback` 切备选再试一次（仅限切换时未开流）；`noteOutcome` 在主模型阶段也跳过熔断置位。
 - `noteUpstreamFailure(err)` 统计连续上游错误，达 `upstreamBreakerLimit`（默认 12）即熔断，避免各叶子反复撞不可恢复的 4xx 烧完重试预算。
-- **备选模型粘滞切换**：`fallbackProvider` 与 `fallbackModel` 均非空时启用备选。主模型遇到 429 限流、401/403/404，或重试耗尽的可重试上游故障，且流式尚未写出正文分片时，`switchToFallback` 把 `activeTarget` 置为 `fallback`、清空调产出与失败游程、记 `model-switch` 事件，并用备选 provider/model/effort 重发当前请求；本轮后续请求直接打备选，不再回跳主模型，SSE 帧与 completion 的 `model` 也改用 `currentModel`。并发下若另一请求已切备选，本请求拿主模型 429 时也直接改打备选，不透传给引擎触发整轮限流判停。
+- **备选模型粘滞切换**：`fallbackProvider` 与 `fallbackModel` 均非空时启用备选。主模型遇到 429 限流、401/403/404，或重试耗尽的可重试上游故障，且流式尚未写出正文分片时，`switchToFallback` 把 `activeTarget` 置为 `fallback`、清空调产出与失败游程、记 `model-switch` 事件（正文写明失败的具体 `provider/model`，按阶段选模型时还会标出失败阶段），并用备选 provider/model/effort 重发当前请求；本轮后续请求直接打备选，不再回跳主模型，SSE 帧与 completion 的 `model` 也改用 `currentModel`。并发下若另一请求已切备选，本请求拿主模型 429 时也直接改打备选，不透传给引擎触发整轮限流判停。
 - **429 限流**：`isRateLimitFailure`（排除 `QUOTA_CODES`，认 `RATE_LIMIT` 或 HTTP 429）命中时不等待、不重试，立即 `rateLimitFailures++` 并记录 `lastRateLimit`（`status`、`code`、`message`、`retryAfterMs`、`at`，渠道拒绝额外标 `channelRejection`，由 `isChannelRejectionFailure` 识别 `access_rejected` / `[U002]` / `4011`），随后 `noteUpstreamFailure` 并把 429 回给引擎，由引擎侧 `channel_breaker` 判整轮结束，上层重新提交任务接力。
 - 熔断后直接回 `400` + `error.code = 'empty_response_breaker'`。选 400 是因为 OpenAI SDK 只对 `408/409/429/>=500` 自动重试，且 `>=500` 会被 pydantic-ai 归为 `ModelUnavailableError` 命中 fallback，等于对坏上游再烧一遍；400 是唯一既不重试也不触发 fallback 的拒绝码，引擎侧 `channel_breaker` 据此把整轮判停，已写文章照常落盘。
 - 被熔断挡下的请求在读取 body 与建立会话记录之前返回，既不进上游计费，也不在面板上产生新记录。
@@ -273,7 +274,7 @@ flowchart TB
 
 **取消信号**：`onClientGone` 在 `res` 的 `close` 事件（响应未写完）触发请求级 `reqAc.abort()`，贯穿整个重试周期；`onReqAbort` 把请求级中止传递到单次尝试的 `ac`。客户端断连记 499 `client disconnected`；上游超时记 504；其他流错误记 502（含 `retryAfterMs` 提示）。同时还要处理「上游流被 signal 中止后不抛错而直接结束迭代」的情况，防止误落 200 成功出口。
 
-**统计快照 `stats()`**：`requests`、`streamRequests`、`authRejected`、`failures`、`emptyResponses`、`emptyStreak`、`emptyStreakMax`、`rejectedAfterBreak`、`tripped`、`lastError`、`upstreamErrors`、`upstreamRetries`、`upstreamErrorStreak`、`rateLimitFailures`、`lastRateLimit`、`switchesToFallback`、`fallbackRequests`、`usedFallback`、`inputTokens`、`outputTokens`、`cachedTokens`。其中 token 统计按次累加每次 attempt 的消耗，流中途断开或切备选重发时先前烧掉的 token 也计入。日志事件类型包括 `upstream-error`、`empty-breaker`、`upstream-retry`、`model-switch` 与逐请求 finish 记录（成功时含 `tools` 工具调用摘要、`ttftMs` 首 token 等待与 `decodeMs` 生成耗时、`chunks` 类型计数与 `usage`）。
+**统计快照 `stats()`**：`requests`、`stageRequests`（按请求发出时的 `stage` 分桶计数）、`streamRequests`、`authRejected`、`failures`、`emptyResponses`、`emptyStreak`、`emptyStreakMax`、`rejectedAfterBreak`、`tripped`、`lastError`、`upstreamErrors`、`upstreamRetries`、`upstreamErrorStreak`、`rateLimitFailures`、`lastRateLimit`、`switchesToFallback`、`fallbackRequests`、`usedFallback`、`inputTokens`、`outputTokens`、`cachedTokens`。其中 token 统计按次累加每次 attempt 的消耗，流中途断开或切备选重发时先前烧掉的 token 也计入。日志事件类型包括 `upstream-error`、`empty-breaker`、`upstream-retry`、`model-switch` 与逐请求 finish 记录（成功时含 `tools` 工具调用摘要、`ttftMs` 首 token 等待与 `decodeMs` 生成耗时、`chunks` 类型计数与 `usage`，请求发出时 `currentStage` 非空则附 `stage`）。`stage` 是**请求开始时的阶段快照**：请求在途时引擎可能已推进到下一阶段，日志、`stageRequests` 分桶与按阶段选模型都必须按发出时算。
 
 ---
 
@@ -448,7 +449,7 @@ sequenceDiagram
 
   NR->>MAN: doctor({probe, repoRoot, engineRoot})
   MAN-->>NR: {ok, status, current, diffs, advice}
-  NR->>BR: startLlmBridge({llm, provider, model, effortByStage, fallbackProvider, fallbackModel})
+  NR->>BR: startLlmBridge({llm, provider, model, modelByStage, effortByStage, fallbackProvider, fallbackModel})
   BR-->>NR: {url, placeholderKey, port, setStage, stats, close}
   NR->>CL: runEngine({action, payload: bridgeUrl + placeholderKey, onProgress})
   CL->>PY: stdin 请求行 JSON + EOF
@@ -475,7 +476,7 @@ sequenceDiagram
 
 关键不变量串联：
 
-1. `contract.js` 保证进度帧 `stage` 一定在 `ENGINE_STAGES` 中（因此 `setStage` 能按阶段选推理档位），且终态不会把 `partial` 洗成 `done`。
+1. `contract.js` 保证进度帧 `stage` 一定在 `ENGINE_STAGES` 中（因此 `setStage` 能按阶段选模型与推理档位），且终态不会把 `partial` 洗成 `done`。
 2. `llm-bridge.js` 熔断时回 `400 empty_response_breaker`，引擎侧 `ChannelBreaker` 把整轮判停并产出 `model-channel-tripped` 类 blocker，属于 `contract.js` 的登记词表。
 3. `manifest.js` 的 `doctor` 决定是否允许进入生成；`buildLockBody` 与文章同批落地，避免无变化轮凭空提交。
 4. `mapping.js` 的 `unmapped`、`warnings` 与 `sourceFiles` 证据由 [engine_5.md](../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md) 的 `quality-gate.js` 转成 `defects` / `degradations`，再由 [engine.md](engine.md) 的 `apply-plan.js` 决定是否推进基线与自动提交。

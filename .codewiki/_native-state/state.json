@@ -2,24 +2,42 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "968102c424156a4da87ec92331888ccffe11a5a4",
-    "headCommit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2"
+    "baseCommit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+    "headCommit": "90fd5c9fc70c8e085fd5cfc9051ab3b2532e3741"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "968102c424156a4da87ec92331888ccffe11a5a4",
-    "headCommit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+    "baseCommit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+    "headCommit": "90fd5c9fc70c8e085fd5cfc9051ab3b2532e3741",
     "committed": [
       "CHANGELOG.md",
+      "README.md",
       "client.js",
       "index.js",
+      "lib/engine/llm-bridge.js",
       "lib/engine/native-run.js",
+      "lib/engine/proofread.js",
       "lib/engine/python/entry.py",
+      "lib/engine/stage-models.js",
+      "tests/test_batch3_perf.py",
+      "tests/test_context_budget.py",
+      "tests/test_overview_refresh_concurrency_setting.py",
+      "tests/test_overview_refresh_parallel.py",
       "tests/test_stale_fix_concurrency_setting.py",
       "tests/test_stale_fix_parallel.py",
-      "tests/verify-stale-fix-concurrency.mjs",
+      "tests/verify-overview-proofread-concurrency.mjs",
+      "tests/verify-settings-stage-models.mjs",
+      "tests/verify-stage-models.mjs",
+      "tools/verify-effort-options.mjs",
       "vendor/fsoft-codewiki/FORK.md",
-      "vendor/fsoft-codewiki/codewiki/src/be/updater/stale_scan.py"
+      "vendor/fsoft-codewiki/codewiki/src/be/backend.py",
+      "vendor/fsoft-codewiki/codewiki/src/be/cluster_modules.py",
+      "vendor/fsoft-codewiki/codewiki/src/be/concurrency.py",
+      "vendor/fsoft-codewiki/codewiki/src/be/documentation_generator.py",
+      "vendor/fsoft-codewiki/codewiki/src/be/updater/orchestrator.py",
+      "vendor/fsoft-codewiki/codewiki/src/be/updater/prompts.py",
+      "vendor/fsoft-codewiki/codewiki/src/be/updater/stale_scan.py",
+      "vendor/fsoft-codewiki/codewiki/src/be/utils.py"
     ],
     "staged": [],
     "unstaged": [],
@@ -37,8 +55,8 @@
   "forceFullReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 db187d5 与本次 cw 基线 968102c 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-myef1fdp-1-native（37 个文件）"
+    "持久化基线 968102c 与本次 cw 基线 703bb11 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-myei26hz-1-native（37 个文件）"
   ],
-  "updatedAt": "2027-01-02T13:03:57.967Z"
+  "updatedAt": "2027-01-02T14:17:51.461Z"
 }

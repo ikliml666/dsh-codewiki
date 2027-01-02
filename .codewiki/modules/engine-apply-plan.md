@@ -3,6 +3,7 @@ title: engine_apply_plan：阶段 3 原生产物落地器
 type: module
 source_files:
   - lib/engine/apply-plan.js
+  - lib/engine/stage-models.js
 tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine/engine_apply_plan.md
