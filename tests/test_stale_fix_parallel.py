@@ -40,7 +40,7 @@ class _FakeBackend:
             await asyncio.sleep(self.delay)
             page = Path(deps.absolute_docs_path) / f"{deps.current_module_name}.md"
             page.write_text(
-                page.read_text(encoding="utf-8").replace("(gone.md)", "(B.md)"),
+                page.read_text(encoding="utf-8").replace("old::X", "new::X"),
                 encoding="utf-8",
             )
         finally:
@@ -69,17 +69,17 @@ def _make_scanner(tmp, backend, pages=("A", "B", "C")):
     docs.mkdir()
     tree = {name: {"components": [], "children": {}} for name in pages}
     for name in pages:
-        (docs / f"{name}.md").write_text(f"# {name}\n\nSee [x](gone.md).\n", encoding="utf-8")
+        (docs / f"{name}.md").write_text(f"# {name}\n\n旧组件 old::X 说明。\n", encoding="utf-8")
     (docs / "module_tree.json").write_text(json.dumps(tree), encoding="utf-8")
     cfg = SimpleNamespace(repo_path=tmp, max_depth=1, get_prompt_addition=lambda: "")
     scanner = StaleScanner(cfg, backend, str(docs), {}, tree, UpdateRecord())
-    diff = SimpleNamespace(renamed={}, deleted=set(), interface=set())
+    diff = SimpleNamespace(renamed={"old::X": "new::X"}, deleted=set(), interface=set())
     return scanner, docs, diff
 
 
 def _run_scanner(tmp, backend, pages=("A", "B", "C")):
     scanner, docs, diff = _make_scanner(tmp, backend, pages)
-    summary = asyncio.run(scanner.run(diff, {}, set(), {"gone"}, {}))
+    summary = asyncio.run(scanner.run(diff, {}, set()))
     return scanner, summary, docs
 
 
@@ -96,8 +96,8 @@ class StaleFixConcurrencyTest(unittest.TestCase):
             self.assertTrue(all(c["kind"] == "stale_fix" for c in scanner.record.calls))
             for name in ("A", "B", "C"):
                 text = (docs / f"{name}.md").read_text(encoding="utf-8")
-                self.assertIn("(B.md)", text)
-                self.assertNotIn("(gone.md)", text)
+                self.assertIn("new::X", text)
+                self.assertNotIn("old::X", text)
 
     def test_env_one_keeps_serial(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,12 +121,21 @@ class StaleFixConcurrencyTest(unittest.TestCase):
             scanner, docs, diff = _make_scanner(tmp, backend)
             with mock.patch.dict(os.environ, {"CODEWIKI_STALE_FIX_CONCURRENCY": "3"}):
                 with self.assertRaises(_Breaker):
-                    asyncio.run(scanner.run(diff, {}, set(), {"gone"}, {}))
+                    asyncio.run(scanner.run(diff, {}, set()))
             self.assertEqual(sorted(backend.calls), ["B", "C"])
             for name in ("B", "C"):
                 text = (docs / f"{name}.md").read_text(encoding="utf-8")
-                self.assertIn("(B.md)", text, f"{name} 的并发修复必须在熔断异常重抛前带账落盘")
+                self.assertIn("new::X", text, f"{name} 的并发修复必须在熔断异常重抛前带账落盘")
             self.assertEqual(len(scanner.record.calls), 2)
+
+    def test_dangling_page_links_are_not_stale_fix_items(self):
+        from codewiki.src.be.updater.stale_scan import find_stale_items
+
+        diff = SimpleNamespace(renamed={}, deleted=set(), interface=set())
+        items = find_stale_items(
+            "# A\n\nSee [x](gone.md) and [[missing_page]].\n", diff, {}
+        )
+        self.assertEqual(items, [], "死链/缺页必须交 JS 语义校对，不再进入 stale-fix")
 
     def test_default_concurrency(self):
         with mock.patch.dict(os.environ, {}, clear=False):

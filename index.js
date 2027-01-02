@@ -109,6 +109,8 @@ export const Config = z.object({
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
   leafNoProgressLimit: z.number().default(6).volatile().description('叶子无净进展熔断（0–30，0 = 关闭）：同一片叶子的编辑连续这么多次写操作后文件状态仍是已出现过的旧状态（来回 str_replace/undo_edit 振荡，或同一文件反复撤销、删了重建）就中止该叶并记部分完成，不再把额度烧到单模块请求上限。默认 6：正常一次编辑几乎不会回到旧状态'),
   staleFixConcurrency: z.number().default(2).volatile().description('陈旧引用修复并发页数（1–8）：写完叶子后的陈旧引用修复（Step 6.2）按页并发出队，同时最多修几页。默认 2——每页只写自己那页、页间互不依赖；调高更快但模型请求更密、更易撞限流，1 = 串行'),
+  overviewRefreshConcurrency: z.number().default(2).volatile().description('父总览刷新并发（1–8）：增量收尾（Step 6.2b）按层并发生成受影响的父模块总览，同时最多几篇。默认 2——同层总览各读自己的直接子页、互不依赖；调高更快但模型请求更密、更易撞限流，1 = 串行'),
+  proofreadConcurrency: z.number().default(2).volatile().description('语义校对并发（1–8）：质量门报出死链后按页并发校对（每页一次模型请求），同时最多几篇。默认 2；调高更快但模型请求更密、更易撞限流，1 = 串行'),
   serialProjects: z.boolean().default(true).volatile().description('单项目串行：同一时刻只推进一个仓库的编译任务，其余排队（queued），当前任务收尾后自动轮到下一个。关闭后按 parallelProjects 并行推进多个仓库'),
   parallelProjects: z.number().default(2).volatile().description('并行推进的仓库编译任务上限（1–4）：关闭单项目串行后生效。默认 2——多仓库同时编译不再互相排队；额度紧张或限流时调回 1 或开启串行'),
   articleLanguage: z.string().default('中文').volatile().description('wiki 文章书写语言'),
@@ -202,6 +204,12 @@ export function updateOptionsOf(cfg) {
   return opts
 }
 
+// 1–8 的整数并发参数：缺省、非整数或越界一律退回默认 2（不静默钳制）。
+const boundedConcurrency = (raw, fallback = 2) => {
+  const n = Number(val(raw))
+  return Number.isInteger(n) && n >= 1 && n <= 8 ? n : fallback
+}
+
 // 配置 → 内部运行参数。
 export function liveConfig(config) {
   const c = config ?? {}
@@ -244,10 +252,11 @@ export function liveConfig(config) {
       return Number.isFinite(raw) && raw >= 0 ? Math.min(Math.round(raw), 30) : 6
     })(),
     // 陈旧引用修复并发页数：1–8 的整数；缺省、非整数或越界一律退回默认 2（不静默钳制）。
-    staleFixConcurrency: (() => {
-      const raw = Number(val(c.staleFixConcurrency))
-      return Number.isInteger(raw) && raw >= 1 && raw <= 8 ? raw : 2
-    })(),
+    staleFixConcurrency: boundedConcurrency(c.staleFixConcurrency),
+    // 父总览刷新并发：1–8 的整数；缺省、非整数或越界一律退回默认 2（不静默钳制）。
+    overviewRefreshConcurrency: boundedConcurrency(c.overviewRefreshConcurrency),
+    // 语义校对并发：1–8 的整数；缺省、非整数或越界一律退回默认 2（不静默钳制）。
+    proofreadConcurrency: boundedConcurrency(c.proofreadConcurrency),
     serialProjects: val(c.serialProjects) !== false,
     parallelLimit: (() => {
       const raw = Number(val(c.parallelProjects))
@@ -1680,6 +1689,10 @@ export function createJobService(config) {
         leafNoProgressLimit: c.leafNoProgressLimit,
         // 陈旧引用修复（Step 6.2）并发页数：1–8。默认 2。
         staleFixConcurrency: c.staleFixConcurrency,
+        // 父总览刷新（Step 6.2b）并发：1–8。默认 2。
+        overviewRefreshConcurrency: c.overviewRefreshConcurrency,
+        // 语义校对并发：1–8。默认 2。
+        proofreadConcurrency: c.proofreadConcurrency,
         // 原始树留档根（仓库外）：引擎产物在被映射/改写/裁剪之前先拷一份，
         // 失败只记 note 不影响终态——它是事实来源，不是交付物。
         rawTreeRoot: nativeRawTreeDir(),

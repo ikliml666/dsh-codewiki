@@ -13,81 +13,63 @@ fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine_4.md
 ---
 # engine_4 模块概览
 
-`engine_4` 属于 [CodeWiki_Generation_Engine_Pipeline](codewiki-generation-engine-pipeline.md) 的原生引擎运行层，围绕 vendored FSoft 引擎 `CLIDocumentationGenerator` 提供协议入口、运行期补丁与产物校验三类能力。它不重新实现依赖图、聚类、文章写作与增量 diff，这些由 FSoft 自身完成；`engine_4` 负责把 Node 侧一行 JSON 请求翻译为一次 FSoft 调用，把进度与终态翻成跨语言契约，在不改第三方源码的前提下注入熔断与守卫，并把产物自洽性判定为可机读的问题列表。
+`engine_4` 是 CodeWiki 生成引擎流水线中的**原生 FSoft 引擎运行层**，位于 Node 侧编排与 vendored Python FSoft 引擎之间。它不是编译器实现：依赖图、模块聚类、文章生成与增量 diff 均由 FSoft 自身完成；本模块负责把一次原生编译封装成**可机读、可观测、可取消、可校验**的跨语言运行过程，并在不改动第三方引擎源码的前提下，通过运行时补丁为上游客服故障设置保护。
 
-## 架构总览
+## 模块定位
+
+本模块处于原生引擎执行与产物进入质量门之间的关键边界，主要承担三类职责：
+
+- **协议与生命周期**：Node 侧通过单行 JSON 请求启动 Python 入口，入口以 JSON-lines 回传 `hello`、`progress`、`result`，并把 FSoft 的异常与终态翻译成稳定的 `EngineResult` 契约；同时保证 stdout 只承载协议消息、不读取本机凭证库，并处理 Windows 中文路径的 UTF-8 解码问题。
+- **运行时保护与增量适配**：在模型调用出口安装空产出熔断与限流整轮判停机制，在叶子执行处安装无进展守卫，并在增量轮接入文件归属补齐与断点续跑适配器，避免上游故障把整轮编译变成额度黑洞。
+- **产物自洽与清理**：对 FSoft 写出的 `docs` 目录生成结构化事实、写集计划与问题清单，对幻觉死链进行受控校对，并在取消或超时时可靠终止整棵子进程树。本层只判断产物自身是否自洽，目标格式闸门与最终写盘属于后续阶段。
+
+## 架构
 
 ```mermaid
 flowchart TB
-  subgraph Node["Node 侧（宿主 / 插件）"]
-    NR["native-run.js<br/>准备 payload、水合 docsDir、启动桥"]
-    CL["client.js::runEngine<br/>启动子进程、写一行 JSON 请求、读 JSON-lines"]
-    BR["llm-bridge.js<br/>127.0.0.1 loopback OpenAI 兼容桥"]
+  subgraph Host["Node 宿主侧与共享契约"]
+    CL["client.js::runEngine"]
+    NR["native-run.js"]
+    BR["llm-bridge.js"]
+    CT["contract.js / mapping.js"]
   end
 
-  subgraph E4["engine_4"]
-    ENTRY["engine_4_entry_protocol<br/>entry.py::main<br/>协议流与请求分派"]
-    PATCH["engine_4_runtime_patches<br/>channel_breaker.install<br/>空产出熔断与限流判停"]
-    VALID["engine_4_output_validation<br/>output.js / proofread.js / process-tree.js<br/>产物校验、校对、进程树终止"]
+  subgraph E4["engine_4 原生引擎运行层"]
+    EP["engine_4_entry_protocol<br/>entry.py 协议边界"]
+    RP["engine_4_runtime_patches<br/>运行时补丁层"]
+    OV["engine_4_output_validation<br/>产物校验 / 校对 / 进程树"]
   end
 
-  subgraph FSoft["vendored FSoft"]
-    ADAPTER["CLIDocumentationGenerator<br/>依赖图、聚类、文章"]
+  subgraph Native["vendored FSoft 引擎"]
+    FS["CLIDocumentationGenerator<br/>graph / cluster / articles"]
   end
 
-  NR --> CL
-  NR --> BR
-  CL -->|"stdin: 一行 JSON 请求"| ENTRY
-  ENTRY -->|"建 adapter 前安装"| PATCH
-  PATCH -->|"GuardedModel 与 guarded_call_llm"| ADAPTER
-  ENTRY -->|"action_generate / update"| ADAPTER
-  ADAPTER -->|"模型请求"| BR
-  ENTRY -->|"hello / progress / result"| CL
-  ADAPTER -->|"docs 目录"| VALID
-  VALID -->|"problems 与写集计划"| NR
-  CL -->|"取消时终止进程树"| VALID
+  subgraph Downstream["下游阶段"]
+    GATE["阶段 3 质量门与落地器"]
+  end
+
+  CL -->|"一行 JSON 请求"| EP
+  EP -->|"hello / progress / result"| CL
+  EP -->|"安装保护补丁"| RP
+  RP -->|"包装模型出口与增量路径"| FS
+  FS -->|"模型请求"| BR
+  BR -->|"OpenAI 兼容响应"| FS
+  FS -->|"docs 产物目录"| OV
+  NR -->|"编排 gate → proofread → gate → apply"| OV
+  CT -->|"契约版本与映射规则"| EP
+  CT -->|"映射与契约校验"| OV
+  OV -->|"problems / 已校对产物"| GATE
+  CL -->|"取消或超时时终止进程树"| OV
 ```
 
-## 典型调用顺序
-
-```mermaid
-sequenceDiagram
-  participant NODE as client.js::runEngine（协议客户端）
-  participant ENTRY as entry.py::main（薄入口）
-  participant PATCH as channel_breaker.install（熔断补丁）
-  participant FSOFT as FSoft 原生引擎（adapter）
-  participant BRIDGE as llm-bridge.js（模型桥）
-  participant VALID as output.js 与 proofread.js（校验与校对）
-
-  NODE->>ENTRY: stdin 一行 JSON + EOF
-  ENTRY-->>NODE: hello(protocolVersion=1)
-  ENTRY->>PATCH: install(empty_streak_limit)
-  PATCH-->>ENTRY: 返回本轮 breaker
-  ENTRY->>FSOFT: bridge_progress 与 action_generate
-  FSOFT->>BRIDGE: POST /v1/chat/completions
-  BRIDGE-->>FSOFT: 完成响应或 SSE，或 HTTP 400 empty_response_breaker
-  loop 阶段 1..5 / 心跳 10s
-    FSOFT->>ENTRY: start_stage / update_stage / complete_stage
-    ENTRY-->>NODE: progress(stage, percent, writtenCount, detail)
-  end
-  FSOFT-->>ENTRY: job / UpdateRecord
-  ENTRY-->>NODE: result(EngineResult)
-  NODE->>VALID: validateOutput 与 deadLinkSources
-  VALID-->>NODE: problems 与死链源页
-  NODE->>VALID: proofreadPages 改写失效链接
-```
-
-## 职责边界
-
-- **协议流纯净**：`entry.py` 在导入任何 `codewiki` 模块之前用 `_ProtocolOnly` 接管 `sys.stdout`，仅 `emit()` 通过保存的真实 stdout 写 `hello` / `progress` / `result`；`_popen_init_utf8` 为 Windows 中文路径提供 UTF-8 兜底。
-- **契约翻译与异常归一**：`_model_config()` 只读环境变量组装模型配置，不读本机凭证库；`handle_request` 分派 `doctor` / `generate` / `update` / `cancel`，对 `docsDir` 加进程级排他锁；`bridge_progress` 将 FSoft 五段进度映射为契约阶段，入口产生 `env` / `graph` / `cluster` / `articles`，`proofread` 及之后阶段由 Node 侧后续流水线推进；终态归为 `done` / `partial` / `failed` / `cancelled`。
-- **运行期止血**：`channel_breaker.install(empty_streak_limit)` 在 `PydanticAIBackend` 实例化前安装，包住 `create_fallback_models` 与 `call_llm`，以衰减计数共享空产出压力；`ChannelBreakerTripped(BaseException)` 穿透 FSoft 内部的 `except Exception`，由入口翻成契约终态。入口上下文还引用 `leaf_progress_guard.py` 的叶子无净进展守卫与 `fsoft_runtime.py` 的增量适配。
-- **产物自洽与受管终止**：`output.js::validateOutput` 把 FSoft 输出读成 `collected` / `mapped` / `problems`，按冻结类别报告 `missing-docs-dir`、`missing-metadata`、`empty-body`、`article-missing`、`source-missing`、`dead-link` 等；`proofread.js` 仅在安全闸门满足时修正文链接；`process-tree.js::terminateProcessTree` 按平台终止整棵受管子进程树。
+一次原生编译的主链路如下：`client.js::runEngine` 启动 Python 子进程并写入一行请求，`entry.py` 在导入 FSoft 之前接管 stdout，随后按 `doctor` / `generate` / `update` / `cancel` 分派动作；真正的生成动作由 `action_generate` 安装运行时补丁、构造 adapter，并通过进度桥把 FSoft 五段进度映射为 `contract.js` 的契约阶段。模型请求经 `llm-bridge.js` 的本地兼容桥转发到上游，桥侧与引擎侧共享同一套空产出熔断语义。FSoft 写出的 `docs` 目录随后由 `output.js` 读取并校验，必要时由 `proofread.js` 修复死链正文，最终结果交给阶段 3 的质量门与落地器裁决。
 
 ## 核心组件文档
 
-| 子模块 | 关键文件与组件 | 文档 |
-| --- | --- | --- |
-| `engine_4_entry_protocol` | `lib/engine/python/entry.py`、`_ProtocolOnly`、`_popen_init_utf8`、`bridge_progress`、`handle_request`、`_classify_exception` | [薄入口协议](engine-4-entry-protocol.md) |
-| `engine_4_runtime_patches` | `lib/engine/python/channel_breaker.py`、`ChannelBreaker`、`GuardedModel`、`guarded_call_llm`、`ChannelBreakerTripped` | [运行期补丁](engine-4-runtime-patches.md) |
-| `engine_4_output_validation` | `lib\engine\output.js`、`lib\engine\proofread.js`、`lib\engine\process-tree.js`、`validateOutput`、`proofreadPages`、`terminateProcessTree` | [产物校验与进程树](engine-4-output-validation.md) |
+| 文档 | 关注点 |
+| --- | --- |
+| [engine_4_entry_protocol](engine-4-entry-protocol.md) | `lib/engine/python/entry.py` 的协议边界：stdout 接管、环境变量模型配置、`docsDir` 排他锁、五段进度到契约阶段的映射、心跳与细节探针、异常分类及 `done` / `partial` / `failed` / `cancelled` 终态构造。 |
+| [engine_4_runtime_patches](engine-4-runtime-patches.md) | `channel_breaker.py` 的进程级空产出计数、`ChannelBreakerTripped(BaseException)` 穿透 `except Exception`、模型工厂与 `call_llm` 绑定替换、桥侧 HTTP 400 熔断信号协同，以及叶子无进展守卫与增量适配器的运行期接入。 |
+| [engine_4_output_validation](engine-4-output-validation.md) | `output.js` 的 `collectOutput` / `buildWritePlan` / `validateOutput` 与问题类别词表、`proofread.js` 的死链语义校对、`process-tree.js` 的跨平台进程树终止，以及“缺页不降级、代码不是链接、别名歧义不猜”等判定不变量。 |
+
+与相邻阶段的关系可概括为：上游协议与模型桥接见 `engine` / `engine_2`，受管状态与编译编排见 `engine_3`，目标格式闸门与落地见 `engine_5`；本模块的文档重点始终是**原生 FSoft 引擎运行时的边界、保护与产物自洽性**。

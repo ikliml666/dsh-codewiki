@@ -1,7 +1,7 @@
 {
-  "started_at": "2027-01-02T19:57:05+0800",
-  "finished_at": null,
-  "outcome": "no_change",
+  "started_at": "2027-01-02T20:57:49+0800",
+  "finished_at": "2027-01-02T21:03:57+0800",
+  "outcome": "incremental",
   "options": {
     "rung": "3",
     "tau_ren": 0.95,
@@ -22,54 +22,1612 @@
       "resume": false
     }
   },
-  "revision": {},
+  "revision": {
+    "old_commit": "968102c424156a4da87ec92331888ccffe11a5a4",
+    "new_commit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+    "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
+  },
   "diff": {
     "counts": {
       "added": 0,
       "deleted": 0,
       "interface": 0,
-      "body": 0,
+      "body": 9,
       "edge": 0,
       "renamed": 0
     },
     "added": [],
     "deleted": [],
     "interface": [],
-    "body": [],
+    "body": [
+      "client.js::CodewikiCard",
+      "client.js::en",
+      "client.js::validateDraft",
+      "client.js::zh",
+      "index.js::createJobService",
+      "index.js::liveConfig",
+      "index.js::startNativeRun",
+      "lib\\engine\\native-run.js::runNativeJob",
+      "lib\\engine\\python\\entry.py::action_generate"
+    ],
     "edge": [],
     "renamed": {}
   },
-  "repair": {},
+  "repair": {
+    "created_leaves": [],
+    "deleted_nodes": [],
+    "growth": {},
+    "growth_flagged": [],
+    "orphans": [],
+    "removed": [],
+    "renamed": {},
+    "routing": []
+  },
   "reclustered": [],
-  "reports": {},
-  "ownership": [],
-  "active": [],
-  "write_sets": {},
-  "fallback": {},
-  "verdicts": [],
-  "pages_written": [],
+  "reports": {
+    "CodeWiki_Generation_Engine_Pipeline/engine/engine_apply_plan": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine",
+        "engine_apply_plan"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_apply_plan",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine/engine_article_governance": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine",
+        "engine_article_governance"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_article_governance",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine/engine_change_tracking": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine",
+        "engine_change_tracking"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_change_tracking",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine/engine_protocol_client": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine",
+        "engine_protocol_client"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_protocol_client",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine_2": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_2"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_2",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine_3/engine_3_native_run": {
+      "adopted": {
+        "lib\\engine\\native-run.js::runNativeJob": "1:same_file"
+      },
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_3",
+        "engine_3_native_run"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [
+        "lib\\engine\\native-run.js::runNativeJob"
+      ],
+      "page": "engine_3_native_run",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine_3/engine_3_native_state": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_3",
+        "engine_3_native_state"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_3_native_state",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine_3/engine_3_openai_bridge": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_3",
+        "engine_3_openai_bridge"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_3_openai_bridge",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine_4/engine_4_entry_protocol": {
+      "adopted": {
+        "lib\\engine\\python\\entry.py::action_generate": "1:same_file"
+      },
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_4",
+        "engine_4_entry_protocol"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [
+        "lib\\engine\\python\\entry.py::action_generate"
+      ],
+      "page": "engine_4_entry_protocol",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine_4/engine_4_output_validation": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_4",
+        "engine_4_output_validation"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_4_output_validation",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "CodeWiki_Generation_Engine_Pipeline/engine_4/engine_4_runtime_patches": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_4",
+        "engine_4_runtime_patches"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_4_runtime_patches",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Extension_UI,_Command_Controller,_and_Host_Integration/client.js": {
+      "adopted": {
+        "client.js::validateDraft": "1:same_file"
+      },
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "client.js"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [
+        "client.js::zh",
+        "client.js::validateDraft",
+        "client.js::CodewikiCard",
+        "client.js::en"
+      ],
+      "page": "client.js",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Extension_UI,_Command_Controller,_and_Host_Integration/cordis.patch.yml": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "cordis.patch.yml"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "cordis.patch.yml",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Extension_UI,_Command_Controller,_and_Host_Integration/index.js": {
+      "adopted": {
+        "index.js::createJobService": "1:same_file",
+        "index.js::liveConfig": "1:same_file",
+        "index.js::startNativeRun": "1:same_file"
+      },
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "index.js"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [
+        "index.js::createJobService",
+        "index.js::startNativeRun",
+        "index.js::liveConfig"
+      ],
+      "page": "index.js",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_engine": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "engine_5",
+        "engine_5_engine"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "engine_5_engine",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/search": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "engine_5",
+        "search"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "search",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "fsoft-engine"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "fsoft-engine",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_graph_probes": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "fsoft-engine",
+        "fsoft-engine_graph_probes"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "fsoft-engine_graph_probes",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_search": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "fsoft-engine",
+        "fsoft-engine_search"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "fsoft-engine_search",
+      "reclustered": false,
+      "refch": [
+        "index.js::liveConfig"
+      ],
+      "up": []
+    },
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_update_record_and_packaging": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "fsoft-engine",
+        "fsoft-engine_update_record_and_packaging"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "fsoft-engine_update_record_and_packaging",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    },
+    "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_vendored_regression": {
+      "adopted": {},
+      "children_added": [],
+      "children_removed": [],
+      "context": [],
+      "entered": [],
+      "leaf_path": [
+        "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+        "fsoft-engine",
+        "fsoft-engine_vendored_regression"
+      ],
+      "left": [],
+      "mode": "edit",
+      "own": [],
+      "page": "fsoft-engine_vendored_regression",
+      "reclustered": false,
+      "refch": [],
+      "up": []
+    }
+  },
+  "ownership": [
+    {
+      "component_id": "client.js::validateDraft",
+      "deleted": false,
+      "detail": "14 tracked components in file",
+      "leaf_path": [
+        "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "client.js"
+      ],
+      "rule": "1:same_file"
+    },
+    {
+      "component_id": "index.js::createJobService",
+      "deleted": false,
+      "detail": "10 tracked components in file",
+      "leaf_path": [
+        "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "index.js"
+      ],
+      "rule": "1:same_file"
+    },
+    {
+      "component_id": "index.js::liveConfig",
+      "deleted": false,
+      "detail": "10 tracked components in file",
+      "leaf_path": [
+        "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "index.js"
+      ],
+      "rule": "1:same_file"
+    },
+    {
+      "component_id": "index.js::startNativeRun",
+      "deleted": false,
+      "detail": "10 tracked components in file",
+      "leaf_path": [
+        "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "index.js"
+      ],
+      "rule": "1:same_file"
+    },
+    {
+      "component_id": "lib\\engine\\native-run.js::runNativeJob",
+      "deleted": false,
+      "detail": "1 tracked components in file",
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_3",
+        "engine_3_native_run"
+      ],
+      "rule": "1:same_file"
+    },
+    {
+      "component_id": "lib\\engine\\python\\entry.py::action_generate",
+      "deleted": false,
+      "detail": "3 tracked components in file",
+      "leaf_path": [
+        "CodeWiki_Generation_Engine_Pipeline",
+        "engine_4",
+        "engine_4_entry_protocol"
+      ],
+      "rule": "1:same_file"
+    }
+  ],
+  "active": [
+    {
+      "leaf": "CodeWiki_Generation_Engine_Pipeline/engine_3/engine_3_native_run",
+      "page": "engine_3_native_run",
+      "mode": "edit",
+      "order": 0
+    },
+    {
+      "leaf": "CodeWiki_Generation_Engine_Pipeline/engine_4/engine_4_entry_protocol",
+      "page": "engine_4_entry_protocol",
+      "mode": "edit",
+      "order": 1
+    },
+    {
+      "leaf": "Extension_UI,_Command_Controller,_and_Host_Integration/client.js",
+      "page": "client.js",
+      "mode": "edit",
+      "order": 2
+    },
+    {
+      "leaf": "Extension_UI,_Command_Controller,_and_Host_Integration/index.js",
+      "page": "index.js",
+      "mode": "edit",
+      "order": 3
+    },
+    {
+      "leaf": "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_search",
+      "page": "fsoft-engine_search",
+      "mode": "edit",
+      "order": 4
+    }
+  ],
+  "write_sets": {
+    "engine_3_native_run": [
+      "engine_3_native_run"
+    ],
+    "engine_4_entry_protocol": [
+      "engine_4_entry_protocol"
+    ],
+    "client.js": [
+      "client.js"
+    ],
+    "index.js": [
+      "index.js"
+    ],
+    "fsoft-engine_search": [
+      "fsoft-engine_search"
+    ]
+  },
+  "fallback": {
+    "fired": false,
+    "n_active": 5,
+    "n_leaves": 21,
+    "n_structural": 0,
+    "r_leaf": 0.23809523809523808,
+    "r_tree": 0.0,
+    "tau_full": 0.5,
+    "tau_tree": 0.3
+  },
+  "verdicts": [
+    {
+      "page": "engine_3_native_run",
+      "verdict": "patch",
+      "reason": "在「下发的关键 payload」表中新增 staleFixConcurrency 行，反映 runNativeJob 新增参数下发",
+      "by_leaf": "engine_3_native_run",
+      "changed_on_disk": true
+    },
+    {
+      "page": "engine_4_entry_protocol",
+      "verdict": "patch",
+      "reason": "补记新增的 staleFixConcurrency 阈值经环境变量 CODEWIKI_STALE_FIX_CONCURRENCY 下发",
+      "by_leaf": "engine_4_entry_protocol",
+      "changed_on_disk": true
+    },
+    {
+      "page": "client.js",
+      "verdict": "patch",
+      "reason": "新增 staleFixConcurrency 设置项及其 1–8 校验，已补入字段分组列表、变更说明段与校验规则列表",
+      "by_leaf": "client.js",
+      "changed_on_disk": true
+    },
+    {
+      "page": "index.js",
+      "verdict": "patch",
+      "reason": "在 §3 并发与预算条目补充 staleFixConcurrency 的取值域与默认回退语义",
+      "by_leaf": "index.js",
+      "changed_on_disk": true
+    },
+    {
+      "page": "fsoft-engine_search",
+      "verdict": "no-op",
+      "reason": "index.js::liveConfig 仍存在且本页引用的 searchEnabled/searchIndexWaitMs/nativeEnginePython 默认值与语义未变，页面其余描述与当前 store.js/tools.js 实现一致。",
+      "by_leaf": "fsoft-engine_search",
+      "changed_on_disk": false
+    },
+    {
+      "page": "engine_4_output_validation",
+      "verdict": "patch",
+      "reason": "页面中文档 `relativeLinks` 与 `missingLinksOf` 段落以内联代码形式写出的示例链接 `[文字](x.md)` 指向不存在的 `x.md`，构成 dangling link；已改写为「方括号包链接文字、圆括号包目标路径」的语法描述，语义不变，其余内容未改。",
+      "by_leaf": "stale_scan",
+      "changed_on_disk": true
+    },
+    {
+      "page": "engine_article_governance",
+      "verdict": "patch",
+      "reason": "页面第 105 行在讲解 stripCode/collectWikiLinks 时把不存在的 xxx.md 当作示例相对链接写入反引号代码片段，被识别为悬空链接。已将该示例改写为“示例性的相对 .md 链接”，删除失效文件名并保持原句关于“跳过代码是硬要求”的语义不变，其余文字与图例均未改动。",
+      "by_leaf": "stale_scan",
+      "changed_on_disk": true
+    }
+  ],
+  "pages_written": [
+    "engine_3_native_run",
+    "engine_4_entry_protocol",
+    "client.js",
+    "index.js",
+    "engine_4_output_validation",
+    "engine_article_governance"
+  ],
   "pages_removed": [],
   "write_set_violations": [],
-  "stale_scan": {},
-  "calls": [],
-  "detector_notes": [],
+  "stale_scan": {
+    "scanned": 25,
+    "pages_with_hits": {
+      "engine_4_output_validation": [
+        {
+          "kind": "deleted_page",
+          "old": "x",
+          "replacement": null
+        }
+      ],
+      "engine_article_governance": [
+        {
+          "kind": "deleted_page",
+          "old": "xxx",
+          "replacement": null
+        }
+      ]
+    },
+    "fixed": [
+      "engine_4_output_validation",
+      "engine_article_governance"
+    ]
+  },
+  "calls": [
+    {
+      "kind": "leaf_agent",
+      "target": "engine_3_native_run",
+      "seconds": 57.12461709976196,
+      "usage": {
+        "input_tokens": 95583,
+        "output_tokens": 1259,
+        "cache_read_tokens": 63744,
+        "cache_write_tokens": 0,
+        "total_tokens": 96842,
+        "requests": 4
+      },
+      "error": null
+    },
+    {
+      "kind": "leaf_agent",
+      "target": "engine_4_entry_protocol",
+      "seconds": 10.952641487121582,
+      "usage": {
+        "input_tokens": 25020,
+        "output_tokens": 1973,
+        "cache_read_tokens": 11520,
+        "cache_write_tokens": 0,
+        "total_tokens": 26993,
+        "requests": 2
+      },
+      "error": null
+    },
+    {
+      "kind": "leaf_agent",
+      "target": "client.js",
+      "seconds": 11.576096773147583,
+      "usage": {
+        "input_tokens": 124497,
+        "output_tokens": 1820,
+        "cache_read_tokens": 91904,
+        "cache_write_tokens": 0,
+        "total_tokens": 126317,
+        "requests": 4
+      },
+      "error": null
+    },
+    {
+      "kind": "leaf_agent",
+      "target": "index.js",
+      "seconds": 33.14724802970886,
+      "usage": {
+        "input_tokens": 96264,
+        "output_tokens": 2705,
+        "cache_read_tokens": 74496,
+        "cache_write_tokens": 0,
+        "total_tokens": 98969,
+        "requests": 5
+      },
+      "error": null
+    },
+    {
+      "kind": "leaf_agent",
+      "target": "fsoft-engine_search",
+      "seconds": 73.22196412086487,
+      "usage": {
+        "input_tokens": 97186,
+        "output_tokens": 6540,
+        "cache_read_tokens": 70912,
+        "cache_write_tokens": 0,
+        "total_tokens": 103726,
+        "requests": 5
+      },
+      "error": null
+    },
+    {
+      "kind": "missing_pages",
+      "target": "-",
+      "seconds": 0.040447235107421875,
+      "usage": null,
+      "error": null
+    },
+    {
+      "kind": "stale_fix",
+      "target": "engine_4_output_validation",
+      "seconds": 46.88633179664612,
+      "usage": {
+        "input_tokens": 116670,
+        "output_tokens": 6012,
+        "cache_read_tokens": 87552,
+        "cache_write_tokens": 0,
+        "total_tokens": 122682,
+        "requests": 11
+      },
+      "error": null
+    },
+    {
+      "kind": "stale_fix",
+      "target": "engine_article_governance",
+      "seconds": 54.92816376686096,
+      "usage": {
+        "input_tokens": 79081,
+        "output_tokens": 4262,
+        "cache_read_tokens": 56064,
+        "cache_write_tokens": 0,
+        "total_tokens": 83343,
+        "requests": 7
+      },
+      "error": null
+    },
+    {
+      "kind": "overview_refresh",
+      "target": "6 overviews",
+      "seconds": 126.10979914665222,
+      "usage": null,
+      "error": null
+    }
+  ],
+  "detector_notes": [
+    "[engine_3_native_run] agent notes: engine_3_openai_bridge 与 Python 引擎侧（engine_4）若需说明 CODEWIKI_STALE_FIX_CONCURRENCY 的消费方式，由其各自页面维护；本页仅记录 payload 透传。",
+    "[engine_4_entry_protocol] agent notes: action_generate 模板新增第 4 个协议阈值（staleFixConcurrency → CODEWIKI_STALE_FIX_CONCURRENCY）。已在入站消息字段表加入该键，并在「config 组装要点」后补一段说明三个阈值同用直接下标取键、缺键即 KeyError 的纪律。消费方 stale_scan 不在本模块，未新增章节；WORKSPACE 侧（Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/tools/fsoft-engine 相关页）如描述 CODEWIKI_STALE_FIX_CONCURRENCY 的默认值，需另行核对。",
+    "[client.js] agent notes: zh/en 词典新增 staleFixConcurrency、staleFixConcurrencyHint、invalidStaleFixConcurrency 三个键，页面不逐键列文案，无需额外改动。SAVE_KEYS 是否纳入该键由宿主 index.js 配置 schema 侧决定，本页未断言，可按需在 index.js 页同步。",
+    "[index.js] agent notes: Config schema 中的 staleFixConcurrency 声明未出现在变更报告中，本页未单列默认值到 cordis.patch.yml 说明；如有需要由相关页维护者核对。",
+    "[fsoft-engine_search] agent notes: 变更报告仅列出 index.js::liveConfig；已核对其搜索相关字段（searchEnabled===true、searchIndexWaitMs 默认 5000、nativeEnginePython 透出）与页面 §2.1、§8 描述一致，无需补丁。"
+  ],
   "errors": [],
-  "wall_seconds": null,
+  "wall_seconds": 367.47,
   "usage_report": {
     "schema_version": 2,
     "scope": "this run only (modules resumed from disk cost nothing)",
     "currency": "USD",
-    "cost_status": "complete",
+    "cost_status": "unknown",
     "incomplete": false,
     "unknown_usage_calls": 0,
-    "n_calls": 0,
+    "n_calls": 44,
     "totals": {
-      "cost_usd": 0.0
+      "input_tokens": 758680,
+      "output_tokens": 45492,
+      "cache_read_tokens": 456704,
+      "cache_write_tokens": 0,
+      "requests": 44,
+      "total_tokens": 804172
     },
-    "by_phase": {},
-    "by_model": {},
-    "unpriced_models": [],
-    "calls": []
+    "by_phase": {
+      "update": {
+        "calls": 38,
+        "input_tokens": 634301,
+        "output_tokens": 24571,
+        "cache_read_tokens": 456192,
+        "cache_write_tokens": 0,
+        "requests": 38,
+        "total_tokens": 658872,
+        "unpriced_calls": 38
+      },
+      "parent_modules": {
+        "calls": 5,
+        "input_tokens": 116435,
+        "output_tokens": 16821,
+        "cache_read_tokens": 384,
+        "cache_write_tokens": 0,
+        "requests": 5,
+        "total_tokens": 133256,
+        "unpriced_calls": 5
+      },
+      "overview": {
+        "calls": 1,
+        "input_tokens": 7944,
+        "output_tokens": 4100,
+        "cache_read_tokens": 128,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 12044,
+        "unpriced_calls": 1
+      }
+    },
+    "by_model": {
+      "deepseek-v4.1-flash": {
+        "calls": 44,
+        "input_tokens": 758680,
+        "output_tokens": 45492,
+        "cache_read_tokens": 456704,
+        "cache_write_tokens": 0,
+        "requests": 44,
+        "total_tokens": 804172,
+        "unpriced_calls": 44
+      }
+    },
+    "unpriced_models": [
+      "deepseek-v4.1-flash"
+    ],
+    "calls": [
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_3_native_run",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 45.61,
+        "input_tokens": 13892,
+        "output_tokens": 293,
+        "cache_read_tokens": 2816,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 14185,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_3_native_run",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.0,
+        "input_tokens": 13972,
+        "output_tokens": 98,
+        "cache_read_tokens": 13824,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 14070,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_3_native_run",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.88,
+        "input_tokens": 33329,
+        "output_tokens": 691,
+        "cache_read_tokens": 13824,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 34020,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_3_native_run",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.59,
+        "input_tokens": 34390,
+        "output_tokens": 177,
+        "cache_read_tokens": 33280,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 34567,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_entry_protocol",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 7.75,
+        "input_tokens": 11758,
+        "output_tokens": 1659,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 13417,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_entry_protocol",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.17,
+        "input_tokens": 13262,
+        "output_tokens": 314,
+        "cache_read_tokens": 11520,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 13576,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "client.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 4.61,
+        "input_tokens": 29802,
+        "output_tokens": 980,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 30782,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "client.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.39,
+        "input_tokens": 30625,
+        "output_tokens": 386,
+        "cache_read_tokens": 29696,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 31011,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "client.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.28,
+        "input_tokens": 31653,
+        "output_tokens": 228,
+        "cache_read_tokens": 30592,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 31881,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "client.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.28,
+        "input_tokens": 32417,
+        "output_tokens": 226,
+        "cache_read_tokens": 31616,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 32643,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "index.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 10.8,
+        "input_tokens": 15745,
+        "output_tokens": 995,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 16740,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "index.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 4.91,
+        "input_tokens": 19371,
+        "output_tokens": 412,
+        "cache_read_tokens": 15616,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 19783,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "index.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 5.99,
+        "input_tokens": 19750,
+        "output_tokens": 515,
+        "cache_read_tokens": 19200,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 20265,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "index.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 6.69,
+        "input_tokens": 20114,
+        "output_tokens": 527,
+        "cache_read_tokens": 19712,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 20641,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "index.js",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 4.72,
+        "input_tokens": 21284,
+        "output_tokens": 256,
+        "cache_read_tokens": 19968,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 21540,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "fsoft-engine_search",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 5.62,
+        "input_tokens": 11020,
+        "output_tokens": 397,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 11417,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "fsoft-engine_search",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 14.22,
+        "input_tokens": 17207,
+        "output_tokens": 1207,
+        "cache_read_tokens": 11008,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 18414,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "fsoft-engine_search",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.72,
+        "input_tokens": 17335,
+        "output_tokens": 120,
+        "cache_read_tokens": 17152,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 17455,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "fsoft-engine_search",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 39.86,
+        "input_tokens": 25742,
+        "output_tokens": 3888,
+        "cache_read_tokens": 17152,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 29630,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "fsoft-engine_search",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 10.8,
+        "input_tokens": 25882,
+        "output_tokens": 928,
+        "cache_read_tokens": 25600,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 26810,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 1.58,
+        "input_tokens": 2282,
+        "output_tokens": 104,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 2386,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_article_governance",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.19,
+        "input_tokens": 2289,
+        "output_tokens": 169,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 2458,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.44,
+        "input_tokens": 9769,
+        "output_tokens": 275,
+        "cache_read_tokens": 2176,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 10044,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_article_governance",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.88,
+        "input_tokens": 10870,
+        "output_tokens": 293,
+        "cache_read_tokens": 2048,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 11163,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.56,
+        "input_tokens": 9940,
+        "output_tokens": 374,
+        "cache_read_tokens": 9728,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 10314,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.33,
+        "input_tokens": 10123,
+        "output_tokens": 178,
+        "cache_read_tokens": 9856,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 10301,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.84,
+        "input_tokens": 10303,
+        "output_tokens": 479,
+        "cache_read_tokens": 10112,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 10782,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_article_governance",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 9.12,
+        "input_tokens": 11853,
+        "output_tokens": 717,
+        "cache_read_tokens": 10752,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 12570,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 4.16,
+        "input_tokens": 13551,
+        "output_tokens": 655,
+        "cache_read_tokens": 10240,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 14206,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.23,
+        "input_tokens": 7866,
+        "output_tokens": 133,
+        "cache_read_tokens": 2432,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 7999,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_article_governance",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 5.19,
+        "input_tokens": 14720,
+        "output_tokens": 414,
+        "cache_read_tokens": 11776,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 15134,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.2,
+        "input_tokens": 9737,
+        "output_tokens": 131,
+        "cache_read_tokens": 7808,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 9868,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 2.14,
+        "input_tokens": 9896,
+        "output_tokens": 114,
+        "cache_read_tokens": 9728,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 10010,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 18.78,
+        "input_tokens": 15692,
+        "output_tokens": 3289,
+        "cache_read_tokens": 9856,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 18981,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_article_governance",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 24.64,
+        "input_tokens": 14896,
+        "output_tokens": 2091,
+        "cache_read_tokens": 14592,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 16987,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_4_output_validation",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.41,
+        "input_tokens": 17511,
+        "output_tokens": 280,
+        "cache_read_tokens": 15616,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 17791,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_article_governance",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 3.72,
+        "input_tokens": 15868,
+        "output_tokens": 281,
+        "cache_read_tokens": 14848,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 16149,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "update",
+        "kind": "update_agent",
+        "target": "engine_article_governance",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 5.08,
+        "input_tokens": 8585,
+        "output_tokens": 297,
+        "cache_read_tokens": 2048,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 8882,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "parent_modules",
+        "kind": "complete",
+        "target": "engine",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 23.56,
+        "input_tokens": 27677,
+        "output_tokens": 4305,
+        "cache_read_tokens": 128,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 31982,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "parent_modules",
+        "kind": "complete",
+        "target": "engine_3",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 29.41,
+        "input_tokens": 26418,
+        "output_tokens": 2862,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 29280,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "parent_modules",
+        "kind": "complete",
+        "target": "engine_4",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 17.94,
+        "input_tokens": 19540,
+        "output_tokens": 3675,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 23215,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "parent_modules",
+        "kind": "complete",
+        "target": "CodeWiki_Generation_Engine_Pipeline",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 22.2,
+        "input_tokens": 17858,
+        "output_tokens": 3622,
+        "cache_read_tokens": 128,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 21480,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "parent_modules",
+        "kind": "complete",
+        "target": "Extension_UI,_Command_Controller,_and_Host_Integration",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 12.95,
+        "input_tokens": 24942,
+        "output_tokens": 2357,
+        "cache_read_tokens": 128,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 27299,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      },
+      {
+        "phase": "overview",
+        "kind": "complete",
+        "target": "dsh-codewiki",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 19.88,
+        "input_tokens": 7944,
+        "output_tokens": 4100,
+        "cache_read_tokens": 128,
+        "cache_write_tokens": 0,
+        "requests": 1,
+        "total_tokens": 12044,
+        "usage_reported": true,
+        "provider": "openai-compatible",
+        "requested_model": "hy4.1-flash",
+        "cost_source": "unknown"
+      }
+    ]
   },
-  "run_id": "46cdc5fc-da0f-4684-8776-194a7fbf437c"
+  "run_id": "f587caeb-086a-490f-b1a0-2c95606a2b7a"
 }

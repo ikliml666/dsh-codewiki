@@ -102,7 +102,7 @@ flowchart TB
 - `parseYamlLite(raw)`：无依赖极简 YAML，支持 `key: value`、行内 `[a, b]` 与 `key:` 后跟 `- item` 列表；`unquote` 对双引号标量优先 `JSON.parse` 以正确还原转义序列（如 `"C:\\src\\a.py"`），失败回退切引号以兼容 YAML 专有的 `\e`；单引号标量按 YAML 规则将 `''` 还原为 `'`。
 - `extractSections(body)`：扫描围栏外的 `## 标题`，返回 `[{ title, content, line }]`；围栏内的 `##` 不算章节。
 - `fencesBalanced(body)`：统计 `` ``` `` / `~~~` 围栏标记数量是否为偶数，返回 `{ balanced, count }`。
-- `collectWikiLinks(body)`：先经 `stripCode` 去掉代码块与行内代码，再收集 `[[target]]` 与 `scanPageLinks(text)` 命中的 Markdown 链接（排除 `scheme:` 外链）。跳过代码是硬要求：文章在讲解链接语法时写的 `[[target]]`、`](xxx.md)` 是字面量，否则文档解释契约反而被契约判 `dead-link`。
+- `collectWikiLinks(body)`：先经 `stripCode` 去掉代码块与行内代码，再收集 `[[target]]` 与 `scanPageLinks(text)` 命中的 Markdown 链接（排除 `scheme:` 外链）。跳过代码是硬要求：文章在讲解链接语法时写的 `[[target]]`、示例性的相对 `.md` 链接都是字面量，否则文档解释契约反而被契约判 `dead-link`。
 - `stripCode(text)`：把围栏块与行内代码替换为**等长空格**占位。等长是硬契约——`rewritePageLinks` 依赖匹配偏移回原文替换，长度变化会错位。
 - `hasDuplicateFrontmatter(body)`：跳过代码围栏后，寻找 40 行内闭合、且内部含 `title:` / `type:` / `source_files:` 的第二对 `---`。跳过围栏同样必要：文章用 YAML 围栏演示契约时，围栏内的 `---` 只是示例。
 

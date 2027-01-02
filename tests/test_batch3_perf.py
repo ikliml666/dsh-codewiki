@@ -393,6 +393,22 @@ class ClusterModulesTests(unittest.TestCase):
             self._run_cluster(4, concurrency=1)
         self.assertEqual(active["max"], 1)
 
+    def test_threadpool_workers_keep_usage_phase(self):
+        """线程池 worker 不继承 ContextVar：聚类批次线程里账本 phase 必须仍是 clustering。"""
+        from codewiki.src.be.backend import UsageLedger
+
+        ledger = UsageLedger()
+        seen = []
+
+        def fake_via_llm(batch, *args, **kwargs):
+            seen.append((ledger.phase, ledger.target))
+            return {f"mod_{batch[0]}": {"components": list(batch), "path": ""}}
+
+        with patch.object(cm, "_cluster_via_llm", side_effect=fake_via_llm):
+            with ledger.in_phase("clustering"):
+                self._run_cluster(4, concurrency=4)
+        self.assertEqual(seen, [("clustering", "")] * 4, "线程池 worker 必须继承提交线程的账本 phase")
+
     def test_batch_exception_falls_back_but_breaker_tripped_propagates(self):
         def fail_one(batch, *args, **kwargs):
             if batch[0] == "n2":
