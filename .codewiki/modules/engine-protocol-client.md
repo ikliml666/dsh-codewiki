@@ -114,7 +114,7 @@ flowchart LR
 | `type` | 是否校验 `requestId` | 处理 | 对端来源 |
 | --- | --- | --- | --- |
 | `hello` | 否（核对 `protocolVersion`） | 版本不等于 `ENGINE_PROTOCOL_VERSION` 时记 `protocol-version` 违规 | `emit_hello()` |
-| `progress` | 是 | 经 `engineProgress(msg)` 构造契约快照，存入 `progress` 并作为实时回调增量返回 | `emit_progress()` / 心跳线程 / `stage_map.py` |
+| `progress` | 是 | 经 `engineProgress(msg)` 构造契约快照，存入 `progress` 并作为实时回调增量返回 | `entry.py` 的 `emit_progress()`（阶段桥接、心跳线程与 `doctor` 都经它发帧；`stage_map.py` 只提供阶段名与百分比映射，不自行发帧） |
 | `error` | 是 | 经 `engineError(msg.error ?? msg)` 存入 `errors`；属于**语义失败**，不是协议破坏，后续可能还有 `result` | 引擎主动报错 |
 | `result` | 是 | 经 `engineResult(msg.result ?? {})` 构造终态；取消后或重复到达均记为违规并丢弃 | `emit_result()` |
 | 其它 | 是 | 记 `bad-shape` 违规 | 协议破坏 |

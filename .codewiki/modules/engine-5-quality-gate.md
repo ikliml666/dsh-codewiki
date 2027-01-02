@@ -94,7 +94,7 @@ flowchart TB
 
 1. **产物自洽**：调用 `validateOutput({ docsDir, repoRoot, componentFiles, overviewName })`，得到 `collected` 与 `mapped`，并把 `validation.problems` 逐条分流到缺陷/降级。未登记的新类别不允许静默吞掉，统一包装成 `article-contract` 缺陷上报。
 2. **目标格式契约**：为每篇映射结果读原始正文、按需修复围栏、调用 `renderArticle` 合成 frontmatter 与正文，再经 `checkRendered`（`inspectArticle` + 空正文兜底）判定。
-3. **基线可推进性**：调用 `assessBaseline`，读取 `collected.json.metadata.generation_info.commit_id`，与当前 HEAD 及已提交基线比对。
+3. **基线可推进性**：调用 `assessBaseline`（透传 `allowLateChanges`），读取 `collected.json.metadata.generation_info.commit_id`，与当前 HEAD 及已提交基线比对。
 
 ### 三类问题的机读分级
 
@@ -104,9 +104,9 @@ flowchart TB
 | --- | --- | --- |
 | `defect`（`scope: product`） | 本次引擎产物自身的问题：缺入口/缺页/空正文/死链/`source_files` 指向不存在的文件/frontmatter 坏/围栏未闭合/产物 commit 对不上 HEAD | 不算完整成功；有缺陷的页 `action: 'skip'` |
 | `degradation`（`scope: product`） | 产物可用但证据不足：`whole-repository` 模式 `module_tree` 为空、单页 `source_files` 为空、warning 级章节缺口 | 可入库，但增量 ownership 不可信，不得推进基线 |
-| `stale`（`scope: wiki`） | 既有 wiki 陈旧，不是本次产物的错：基线落后 HEAD、基线只在工作区未提交、从未编译过 | 如实报告；仅 `baseline-uncommitted` 阻止基线推进 |
+| `stale`（`scope: wiki`） | 既有 wiki 陈旧，不是本次产物的错：基线落后 HEAD、基线只在工作区未提交、从未编译过 | 如实报告；仅 `baseline-uncommitted` 阻止基线推进（`allowLateChanges` 时除外） |
 
-**终态严格不变**：`blockers` 由全部 `defects`、全部 `degradations` 与 `stale` 中仅 `baseline-uncommitted` 组成；`writable` 要求入口页存在且通过检查，`outcome` 为 `failed`（不可写）→ `partial`（有 blocking）→ `done`（blocking 为空）。`baseline-behind-head`、`baseline-absent` 只报告、不阻断。因此 `baselineEligible`（兼容字段 `canAdvanceBaseline`）与 `outcome === 'done'` 完全等价。0.16.1 曾允许 `partial` 推进基线以打破重复消费死循环，但那与落地器「partial 不推基线」矛盾；正确的解法是让首次编译的空骨架（`isEmptyBaseline`）不算「未入库基线」。
+**终态严格不变**：`blockers` 由全部 `defects`、全部 `degradations` 与 `stale` 中仅 `baseline-uncommitted` 组成；`writable` 要求入口页存在且通过检查，`outcome` 为 `failed`（不可写）→ `partial`（有 blocking）→ `done`（blocking 为空）。`baseline-behind-head`、`baseline-absent` 只报告、不阻断。因此 `baselineEligible`（兼容字段 `canAdvanceBaseline`）与 `outcome === 'done'` 完全等价。0.16.1 曾允许 `partial` 推进基线以打破重复消费死循环，但那与落地器「partial 不推基线」矛盾；正确的解法是让首次编译的空骨架（`isEmptyBaseline`）不算「未入库基线」。唯一的例外是 `allowLateChanges = true`（本轮基线推进到已提交的起点 `inputCommit`）：此时 `stale` 中的 `baseline-uncommitted` 也不进入 `blockers`，因为放行推进正好消除脏基线。
 
 ### 问题类别常量
 
@@ -175,7 +175,7 @@ flowchart TD
   defects, degradations, stale, blockers,
   counts: { pages, articles, writable, skipped, unmapped,
             defects, degradations, stale },
-  baseline: { headCommit, artifactCommit, source, consumedInput }
+  baseline: { headCommit, artifactCommit, source, consumedInput, lateChanges }
 }
 ```
 
@@ -213,14 +213,15 @@ flowchart TD
 | `uncommittedSourceChanges({ repoRoot })` | `git status --porcelain --untracked-files=all` 排除 `.codewiki/` 与 `CodeWiki.md`（`WIKI_PATHS`），其余改动均视为未提交源码；重命名取 ` -> ` 右侧 |
 | `isEmptyBaseline(base)` | `last_compiled_commit` 缺失的空骨架（`cw init` 初值 `null`），无历史进度可吞，不算未入库基线 |
 | `sameSourceTree(root, artifactCommit, headCommit)` | `git diff --name-only` 判两 commit 的差异是否只含 `WIKI_PATHS`，用于编译期间插件自动提交导致 HEAD 仅因 wiki 文件前进的场景 |
-| `assessBaseline(o)` | 综合产物 `commit_id`、HEAD、快照 commit、基线，返回 `{ ok, headCommit, artifactCommit, defects, stale, writable, consumedInput }` |
+| `assessBaseline(o)` | 综合产物 `commit_id`、HEAD、快照 commit、基线，返回 `{ ok, headCommit, artifactCommit, defects, stale, writable, consumedInput, lateChanges }` |
 
 `assessBaseline` 的几条例外与证据口径：
 
 - **聚合工作区快照**：若 `artifactCommit === consumedInputCommit`（由 `workspace-snapshot.js` 造出的含工作区改动快照），脏工作区不再是 `uncommitted-input` 缺陷，而是记入 `consumedInput = { commit, paths }`，在任务记录里可见「这轮吞了哪些未提交改动」。快照不挂 ref，基线仍由 `cw` 记成 HEAD，未提交改动的连续性靠 `native-state` 的 `unconsumed` 携带。
 - **HEAD 仅因 wiki 前进**：`inputCommit` 为编译起始 HEAD、与 `artifactCommit` 相同且 `sameSourceTree` 为真时，视为源码等价，不报 `commit-mismatch`。
 - **`requireCommittedInput = false`**：直接返回 `ok: true, writable: true`，跳过所有缺陷与陈旧检查。
-- **阻塞项**：`defects` 与 `stale` 中仅 `baseline-uncommitted` 会阻止推进（把工作区未提交状态固化成已提交基线是不可逆的记账错误）。
+- **`allowLateChanges = true`（编译期间又有新提交/脏文件）**：基线只推进到已提交的起点 `inputCommit`，把「迟到变化」记入 `lateChanges` 而不拦基线。两种判据：① 产物 commit 属于本轮（等于 `inputCommit`/快照 commit，或与 HEAD 源码等价）且是 HEAD 的祖先，或产物正是挂在本轮起点之上的无 ref 快照 commit → 记 `{ kind: 'head-advanced' }`，新增提交留待下一轮增量消化；② 工作区仍有未提交源码改动但产物已覆盖本轮起点 → 记 `{ kind: 'worktree-dirty' }`，未提交路径由 `state.json` 的 `unconsumed` 与下轮 `mergeUnconsumed` 保留，结束时新冒出的脏文件也会作为下一轮 `changeSet` 的 `unstaged`/`untracked` 被完整捕获。既非本轮起点、也不在同一祖先链上的产物 commit 仍报 `commit-mismatch`，`detail` 区分「HEAD 前进」与「分支切换」两种情形。`gateNativeOutput` 把 `baselineReport.lateChanges` 原样透传到 `GateReport.baseline.lateChanges`（默认 `[]`），供上层落 note。
+- **阻塞项**：`defects` 与 `stale` 中仅 `baseline-uncommitted` 会阻止推进（把工作区未提交状态固化成已提交基线是不可逆的记账错误）；`allowLateChanges = true` 时该条目也不再阻塞（推进到已提交起点能消除脏基线）。
 
 ## 文章渲染与跨页链接重写
 
@@ -296,7 +297,7 @@ sequenceDiagram
   P-->>H: EngineResult + docsDir + metadata.json
   H->>T: captureSite(siteDir)
   T-->>H: extraFiles（.codewiki/_techdocs/...）
-  H->>G: gateNativeOutput(docsDir, repoRoot, consumedInputCommit, inputCommit)
+  H->>G: gateNativeOutput(docsDir, repoRoot, consumedInputCommit, inputCommit, allowLateChanges)
   G->>G: validateOutput → pageMap → renderArticle → checkRendered → assessBaseline
   G-->>H: GateReport（outcome / rendered / blockers / baselineEligible）
   H->>H: toContractBlockers / toQualityIssues → update-record
@@ -318,6 +319,7 @@ sequenceDiagram
 | rendered 全集 | 渲染结果收全部页而非仅可写页，让规范化轮能对齐库里旧规则的落地页 | `gateNativeOutput` |
 | 站点单通道 | TechDocs 站点先出仓库再 `captureSite` 成 `extraFiles`，与文章共用回滚和提交 | `lib/engine/techdocs.js` |
 | 快照隔离 | 独立 `GIT_INDEX_FILE` + 不挂 ref，既让 `commit_id` 指向真实树，又不能伪造成已提交基线 | `lib/engine/workspace-snapshot.js` |
+| 迟到变化 | 编译期间 HEAD 前进或工作区又变脏时，`allowLateChanges` 让基线推进到已提交起点并把变化记入 `lateChanges`，留待下一轮增量消化，而不是整轮卡住 | `assessBaseline` |
 
 ## 相关文档
 

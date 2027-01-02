@@ -1,5 +1,5 @@
 ---
-title: engine_4：原生引擎薄入口、产物校验与运行时补丁
+title: engine_4：原生引擎运行期护栏与产物校验层
 type: module
 source_files:
   - lib/engine/output.js
@@ -14,132 +14,99 @@ tags: []
 generated_by: fsoft-native
 fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine_4.md
 ---
-# engine_4：原生引擎薄入口、产物校验与运行时补丁
+# engine_4：原生引擎运行期护栏与产物校验层
 
-`engine_4` 是 `CodeWiki_Generation_Engine_Pipeline` 流水线的第四段，覆盖 FSoft 原生引擎从**进程启动与协议对话**到**产物自洽性校验、死链校对、受管进程树终止**的完整边界层。它自身不实现依赖图分析、模块聚类或文章写作算法——这些由 vendored 的 FSoft `CLIDocumentationGenerator` 完成；本模块负责的是把上游引擎安全地嵌入 DSH 插件的写集封闭、契约终态与额度安全体系之中。
+`engine_4` 是原生 FSoft 引擎链路中最贴近「引擎进程」与「引擎产物」的一层。它**不产出任何知识**——依赖图、聚类、文章写作、增量 diff 全部由 vendored 上游引擎（`CLIDocumentationGenerator`）完成；本模块只承担四类末端职责：
 
-六个核心文件分属两侧：
-
-- **Node 侧（阶段 2 产物层与生命周期）**：`lib/engine/output.js`、`lib/engine/proofread.js`、`lib/engine/process-tree.js`
-- **Python 侧（stdin/stdout JSON-lines 协议入口与运行时补丁）**：`lib/engine/python/entry.py`、`lib/engine/python/channel_breaker.py`、`lib/engine/python/fsoft_runtime.py`
-
-运行环境由 `tools/fsoft-engine/setup-env.sh` 在独立 venv 中按冻结快照安装（`--no-deps` + `pip check` + import 冒烟，并预下载 tree-sitter grammar），打包与宿主补丁配置见 `package.json` 与 `cordis.patch.yml`。
+1. **产物校验与自愈（Node 侧）**：把引擎输出的 docs 目录读成可证伪的事实，给出机读的 `problems`，并当场修掉指向不存在页面的跨页死链；
+2. **进程树治理（Node 侧）**：取消任务时真正杀掉整棵进程树，避免孙进程变孤儿继续烧 token；
+3. **协议入口与运行时熔断（Python 侧）**：JSON-lines 薄入口把上游五段进度翻译成引擎契约八段，并在进程内安装模型通道熔断、会话历史预算裁剪；
+4. **增量编辑的持久化与护栏（Python 侧）**：跨任务的叶子断点仓库与无净进展熔断，保护已完成成果不丢失、失控编辑循环不被无限烧钱。
 
 ## 架构总览
 
 ```mermaid
 flowchart TB
-  subgraph Node["Node 侧：调度与产物边界"]
-    RUN["lib/engine/client.js::runEngine<br/>协议读写与超时/静默裁决"]
-    PT["lib/engine/process-tree.js<br/>isAlive / terminateProcessTree"]
-    OUT["lib/engine/output.js<br/>collectOutput / validateOutput / pageAliases"]
-    MAP["lib/engine/mapping.js<br/>mapFsoftOutput / findMissingModuleDocs"]
-    PRF["lib/engine/proofread.js<br/>proofreadPages / deadLinkSources"]
-    GATE["lib/engine/quality-gate.js<br/>gateNativeOutput"]
-    LINK["lib/engine/wiki-links.js<br/>scanPageLinks / isExternalTarget"]
-    ART["lib/article-contract.js::stripCode"]
-    GIT["lib/git-paths.js::toPosix"]
-  end
+    subgraph Host["宿主与上游编排"]
+        CL["client.js runEngine"]
+        NR["native-run / 状态水合"]
+    end
 
-  subgraph Bridge["Node 侧：模型通道"]
-    LLM["lib/engine/llm-bridge.js::startLlmBridge<br/>空产出熔断与阶段档位"]
-  end
+    subgraph E4["engine_4 模块"]
+        subgraph NodeSide["Node 侧 · engine_4_engine"]
+            OUT["output.js 产物校验"]
+            PRF["proofread.js 死链校对"]
+            PT["process-tree.js 进程树终止"]
+        end
+        subgraph PySide["Python 引擎进程内"]
+            ENTRY["python/entry.py 协议入口"]
+            CB["channel_breaker.py 模型通道熔断"]
+            CBI["context_budget.py 会话历史预算"]
+            RT["fsoft_runtime.py 断点仓库与锁"]
+            LPG["leaf_progress_guard.py 叶子无净进展熔断"]
+        end
+    end
 
-  subgraph Py["Python 侧：entry.py 薄入口与补丁"]
-    ENT["lib/engine/python/entry.py<br/>main / handle_request / action_generate / bridge_progress"]
-    CB["lib/engine/python/channel_breaker.py<br/>ChannelBreaker / install"]
-    FSR["lib/engine/python/fsoft_runtime.py<br/>run_leaf_agents / install_incremental_runtime"]
-    STG["lib/engine/python/stage_map.py"]
-    HCOMP["lib/engine/python/history_compaction.py"]
-    FPR["lib/engine/python/full_parallel_runtime.py"]
-    TCOV["lib/engine/python/tree_coverage.py"]
-  end
+    subgraph Ext["外部依赖与下游"]
+        FSOFT["vendor FSoft CLIDocumentationGenerator"]
+        BRIDGE["llm-bridge.js loopback 桥"]
+        QG["engine_5 quality-gate.js"]
+    end
 
-  subgraph FSoft["vendored FSoft 引擎"]
-    ADAPTER["CLIDocumentationGenerator"]
-    INC["IncrementalUpdater"]
-  end
-
-  RUN -->|"spawn JSON-lines 请求"| ENT
-  RUN -->|"取消/超时/静默时杀进程树"| PT
-  ENT -->|"hello / progress / result"| RUN
-  ENT -->|"调用前安装补丁"| CB
-  ENT -->|"update 轮安装 Step 5"| FSR
-  ENT -->|"五段进度翻译"| STG
-  CB --> HCOMP
-  FSR --> FPR
-  FSR --> TCOV
-  ENT --> ADAPTER
-  ADAPTER --> INC
-  CB -->|"GuardedModel / guarded_call_llm"| ADAPTER
-  FSR -->|"替换 IncrementalUpdater._run Step 5"| INC
-  ADAPTER -->|"模型请求"| LLM
-  LLM -->|"400 empty_response_breaker"| CB
-  OUT --> MAP
-  OUT --> ART
-  OUT --> GIT
-  OUT -->|"problems / collected"| GATE
-  PRF -->|"读 docs 改写跨页链接"| GATE
-  PRF --> LINK
-  PRF --> ART
+    NR --> CL
+    CL -->|"JSON 行请求"| ENTRY
+    ENTRY -->|"progress / 心跳 / result"| CL
+    CL --> PT
+    PT -->|"取消时杀整树"| ENTRY
+    ENTRY --> CB
+    ENTRY --> CBI
+    ENTRY --> RT
+    ENTRY --> LPG
+    RT --> FSOFT
+    LPG --> FSOFT
+    CB --> BRIDGE
+    CBI --> FSOFT
+    CL --> OUT
+    OUT -->|"problems"| QG
+    PRF -->|"改写 docsDir 内的页"| OUT
+    QG -.->|"dead-link 缺陷"| PRF
 ```
 
-## 端到端数据流
+两条子链路的边界很清晰：**Node 侧只读判产物，Python 侧只守引擎进程**，两侧通过 JSON-lines 协议与「同源同值的阈值 / 契约版本」对齐。
 
-```mermaid
-sequenceDiagram
-  participant N as client.js::runEngine
-  participant E as entry.py::main
-  participant B as channel_breaker.py
-  participant F as FSoft CLIDocumentationGenerator
-  participant L as llm-bridge.js
-  participant O as output.js / quality-gate.js
-  participant P as proofread.js
+## 核心组件
 
-  N->>E: spawn + 一行 JSON（requestId/action/payload）
-  E-->>N: hello
-  E->>B: install(emptyStreakLimit, historyCompactionKeep)
-  E->>F: bridge_progress 后 adapter.generate()
-  loop 每个阶段与心跳（10s）
-    F-->>E: ProgressTracker 回调
-    E-->>N: progress（contractVersion/阶段/百分比/writtenCount）
-  end
-  F->>L: /v1/chat/completions（占位 key）
-  alt 连续空产出或上游持续失败
-    L-->>F: 400 empty_response_breaker
-    B-->>E: ChannelBreakerTripped(BaseException)
-    E-->>N: result(partial, model-channel-tripped, 真实 usage)
-  else 正常产出
-    L-->>F: 正文 / tool-call
-    F-->>E: job / UpdateRecord
-  end
-  E-->>N: result(done | partial | failed | cancelled)
-  N->>O: validateOutput / gateNativeOutput（读 docs 目录）
-  O-->>P: dead-link 源页清单
-  P->>P: 校对正文并重写失效链接
-  P-->>O: 校对后重新过质量门
-  N->>N: 超时/静默/取消时 terminateProcessTree(pid)
-```
+| 子页 | 覆盖范围 |
+| --- | --- |
+| [engine_4_engine](engine-4-engine.md) | Node 侧产物校验层（`output.js`、`proofread.js`、`process-tree.js`）与 Python 原生引擎入口（`entry.py`、`channel_breaker.py`、`context_budget.py`） |
+| [engine_4_engine_2](engine-4-engine-2.md) | Python 引擎护栏层：跨任务断点存储锁（`fsoft_runtime.py`）与叶子无净进展熔断（`leaf_progress_guard.py`） |
 
-## 子模块总览
+### Node 侧要点
 
-| 子模块文档 | 覆盖文件 | 职责概要 |
-| --- | --- | --- |
-| 产物校验、链接校对与受管进程树终止 | `lib/engine/output.js`、`lib/engine/proofread.js`、`lib/engine/process-tree.js` | 产物读取与自洽性校验、页名别名、跨页死链校对、受管进程树终止 |
-| FSoft 原生引擎 JSON-lines 薄入口 | `lib/engine/python/entry.py` | JSON-lines 协议守卫、UTF-8 边界、doctor/generate/update/cancel 动作、进度桥接与心跳、异常到契约终态的翻译 |
-| 模型通道熔断与增量叶子并行补丁 | `lib/engine/python/channel_breaker.py`、`lib/engine/python/fsoft_runtime.py` | 模型通道空产出熔断与历史压缩、增量 Step 5 隔离并行与叶子级断点 |
+- **`output.js`**：`collectOutput` 永不抛错，读取失败、JSON 损坏一律变成 `problems`；`validateOutput` 用冻结的 `OUTPUT_PROBLEM_KINDS` 枚举产出可机读结论（缺入口页、空正文、未映射页、缺文章、`source_files` 不存在、死链），上层按 `kind` 分派而非匹配文案。死链判定承认引擎原始页名、落地页名、根页别名三种合法写法，`pageAliases` 仅在唯一命中时给出别名。
+- **`proofread.js`**：用模型修正指向不存在页面的跨页链接，但**只改正文不改判据**——改写后的产物仍需重新过质量门；单轮最多 6 篇，frontmatter 丢失或失效链接数未减少则拒绝写回。
+- **`process-tree.js`**：Windows 走 `taskkill /T /F`，POSIX 先 `SIGTERM` 整个进程组再 `SIGKILL`；返回的 `ok=false` 表示根进程仍存活，调用方必须据此报错。
 
-## 与其他模块的关系
+### Python 侧要点
 
-- 上游调度与协议契约：[engine.md](engine.md)（`runEngine`、`apply-plan.js`）、[engine_2.md](engine-2.md)（`contract.js`、`llm-bridge.js`、`mapping.js`）、[engine_3.md](engine-3.md)（`native-run.js`、`native-state.js`、`openai-bridge.js`）。
-- 下游质量门、搜索与 vendored 平台：[engine_5.md](engine-5.md)（`quality-gate.js`、`wiki-links.js`、`stage_map.py`、`full_parallel_runtime.py`、`tree_coverage.py`、`history_compaction.py`、`workspace-snapshot.js`）。
-- 宿主扩展 UI 与命令控制：[Extension_UI,_Command_Controller,_and_Host_Integration.md](extension-ui-command-controller-and-host-integration.md)（进度帧的消费者、取消信号来源）。
+- **`entry.py`**：导入上游模块之前就接管 `sys.stdout`（`_ProtocolOnly`）并把协议行串行写出，保证上游打印不会污染协议流；打补丁固定 UTF-8（含 `subprocess` text 模式）；只用环境变量构造模型配置、不读本机凭证库；缺进度帧的长时间阶段由每 10 秒一次的心跳区分「慢」与「僵死」。
+- **`channel_breaker.py`**：在 `Model.request` 统计空产出（衰减计数而非清零），达到阈值抛出继承 `BaseException` 的 `ChannelBreakerTripped` 以穿透引擎内大量 `except Exception`；桥侧熔断返回 HTTP 400 而非 503，避免 SDK 重试与 fallback 三重放大。
+- **`context_budget.py`**：对单叶会话历史做原位替换式裁剪（保留 `tool_call_id` 配对），先瘦身旧工具参数与旧工具返回，再按 token 预算逐档压缩，不动磁盘文件内容。
+- **`fsoft_runtime.py`**：断点仓库固定在 `<repo>/.codewiki/temp/dsh-leaf-checkpoint/`（而非每个 job 都变的 `docsDir`），以 `graph_hash` + `last_compiled_commit` 双校验决定是否续跑；锁文件刻意放在断点目录/锁目录之外，避免 `clear_store` 删除 inode 导致锁失效；逐叶落盘、失败叶子回滚且不写进度，下次自动重试。
+- **`leaf_progress_guard.py`**：把守卫下沉到 `str_replace_editor` 工具出口，三条判据（写集状态签名振荡、同文件 `undo_edit` 过多、同文件反复 `create`）命中即抛 `LeafProgressTripped`；状态未变的失败写命令不计入任何判据。
 
-## 关键设计红线
+## 关键不变量
 
-1. **协议流纯净**：`entry.py` 在导入任何 `codewiki` 模块之前替换 `sys.stdout` 为 `_ProtocolOnly`，FSoft 的 `print`/`click.secho` 全部改道 stderr；协议行统一由 `emit()` 在 `_EMIT_LOCK` 下整行写出。
-2. **不读本机凭证**：模型通道只来自进程环境变量 `CODEWIKI_BASE_URL` / `CODEWIKI_API_KEY` / `CODEWIKI_MAIN_MODEL` / `CODEWIKI_CLUSTER_MODEL`，绕过 `ConfigManager` 的 `~/.codewiki/config.json` 与 keyring。
-3. **校验不降级**：`output.js` 只判断「产物自身是否自洽」，不重算聚类、不改写正文、不臆造 `source_files`，也不把 problem 降级成 warning；缺页就是缺页，上层据此判 `partial`。
-4. **校对只修正文**：`proofread.js` 只修「指向不存在页面的跨页链接」，校对后的正文必须重新过质量门，绝不在渲染期或终态豁免缺页/死链。
-5. **取消必须连根拔起**：`process-tree.js` 终止整棵子进程树（Windows `taskkill /T /F`，POSIX `SIGTERM -pid` → `SIGKILL -pid`），避免 Python 派生的孙进程继续消耗额度。
-6. **熔断用 `BaseException`**：`ChannelBreakerTripped` 继承 `BaseException` 以穿过引擎里的 `except Exception` 吞异常路径，保证空产出故障成为整轮终态而不是「这一页无需改动」。
+- **协议流单写入点**：所有 Python 侧输出必须经 `emit()`，上游打印一律改道 stderr。
+- **阈值同源同值**：`emptyStreakLimit`、`leafNoProgressLimit`、`CONTRACT_VERSION`、`ENGINE_STAGES` 由 Node 侧下发或与 `lib/engine/contract.js` 双向对账，缺项应显式失败而非回退本地默认值。
+- **观测层永不致命**：细节探针、心跳、文件指纹统计的异常都被吞掉并留日志，但被掩盖的产物问题必须由校验层如实上报。
+- **`BaseException` 是熔断与守卫的传声通道**：它们必须穿透 `except Exception`，并在 `entry.py` / `_run_leaf_once` / `tapped_run` 中显式收口，否则会撕掉协议流。
+- **判据禁止静默放宽**：缺页、死链不得从 problem 降级为 warning；已写文章时失败降级为 `partial` 交付，一篇未写仍是 `failed`。
+
+## 相关文档
+
+- 子模块：[engine_4_engine](engine-4-engine.md)、[engine_4_engine_2](engine-4-engine-2.md)
+- 协议驱动与契约校验：`engine`、`engine_protocol_client`、`engine_2`
+- 原生运行编排与模型桥：`engine_3`、`engine_3_native_run`、`engine_3_openai_bridge`
+- 下游质量门与搜索：`engine_5`、`engine_5_quality_gate`、`engine_5_python_runtime`
+- 宿主集成与打包：`Extension_UI,_Command_Controller,_and_Host_Integration`
