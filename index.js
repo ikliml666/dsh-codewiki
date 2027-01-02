@@ -27,6 +27,7 @@ import {
 // 阶段 4：原生引擎（FSoft Python）通道。整条裁决链在 native-run.js 里固定，
 // 这里只负责「起进程 / 收进度 / 按结果判终态」——绝不在 tick 里重写裁决。
 import { runNativeJob, DEFAULT_ENGINE_ENTRY, DEFAULT_ENGINE_TIMEOUT_MS } from './lib/engine/native-run.js'
+import { parseModelRef, stageTarget } from './lib/engine/stage-models.js'
 import {
   createJobsStore, mergeJobLists, findActiveJob, reassignSession,
   snapshotNativeRun, planNativeReplay, heartbeat, adoptOrphan, lastSeenAt,
@@ -104,7 +105,8 @@ export const Config = z.object({
   fallbackProvider: z.string().default('').volatile().description('备选提供商（可选）：与 fallbackModel 同时填写后启用；主模型限流、渠道拒绝、鉴权/不存在错误或持续故障时自动切换'),
   fallbackModel: z.string().default('').volatile().description('备选模型（可选）：主模型不可用时自动切换至该模型，本轮编译内持续使用它'),
   fallbackReasoningEffort: z.string().default('').volatile().description('备选模型思考程度（可选）：留空用备选模型自身默认档位'),
-  effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
+  effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（cluster 模块聚类 / articles 文章写作 / proofread 语义校对；只有这三个阶段调用模型），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底；配了阶段模型时留空 = 该模型默认档'),
+  modelByStage: z.dict(z.string()).default({}).volatile().description('按阶段单独选模型：key 是阶段名（cluster/articles/proofread；只有这三个阶段调用模型），value 是 "provider/model"。缺省或留空 = 跟随主编译模型；配置后该阶段的思考档位取 effortByStage[stage]，留空用该模型默认档。备选模型仍是通道级兜底，主模型/阶段模型不可用时整轮切到备选'),
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：默认 300；写不完时先续发补写提醒，超预算叶子按失败跳过、不自动扩容重跑（避免烧额度死循环），留待后续增量补写'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
   leafNoProgressLimit: z.number().default(6).volatile().description('叶子无净进展熔断（0–30，0 = 关闭）：同一片叶子的编辑连续这么多次写操作后文件状态仍是已出现过的旧状态（来回 str_replace/undo_edit 振荡，或同一文件反复撤销、删了重建）就中止该叶并记部分完成，不再把额度烧到单模块请求上限。默认 6：正常一次编辑几乎不会回到旧状态'),
@@ -211,6 +213,9 @@ const boundedConcurrency = (raw, fallback = 2) => {
 }
 
 // 配置 → 内部运行参数。
+// 会调用模型的阶段：只有这三个支持按阶段单独选模型（依赖图/质量门/索引/提交不调模型）。
+export const MODEL_STAGES = ['cluster', 'articles', 'proofread']
+
 export function liveConfig(config) {
   const c = config ?? {}
   return {
@@ -222,8 +227,8 @@ export function liveConfig(config) {
     fallbackProvider: String(val(c.fallbackProvider) ?? '').trim(),
     fallbackModel: String(val(c.fallbackModel) ?? '').trim(),
     fallbackReasoningEffort: String(val(c.fallbackReasoningEffort) ?? '').trim(),
-    // 按环节分别设思考档位：key 是 ENGINE_STAGES 里的阶段名（graph/cluster/articles/...），
-    // value 是该环节的 reasoning effort 档位。缺省（空对象或该环节没配）用 batchReasoningEffort 兜底。
+    // 按环节分别设思考档位：key 是阶段名（cluster/articles/proofread），value 是该环节的
+    // reasoning effort 档位。缺省（空对象或该环节没配）用 batchReasoningEffort 兜底。
     effortByStage: (() => {
       const raw = val(c.effortByStage)
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
@@ -231,6 +236,21 @@ export function liveConfig(config) {
       for (const [k, v] of Object.entries(raw)) {
         const s = String(v ?? '').trim()
         if (s) out[String(k).trim()] = s
+      }
+      return out
+    })(),
+    // 按阶段选模型：key 是阶段名（cluster/articles/proofread），value 是 "provider/model"。
+    // 只做 trim、去空与阶段白名单过滤（旧配置残留的非模型阶段键不阻塞提交，也不再生效）；
+    // 非法引用原样保留，由提交前校验报错（不静默吞掉配置错误）。
+    modelByStage: (() => {
+      const raw = val(c.modelByStage)
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+      const out = {}
+      for (const [k, v] of Object.entries(raw)) {
+        const stage = String(k).trim()
+        if (!MODEL_STAGES.includes(stage)) continue
+        const s = String(v ?? '').trim()
+        if (s) out[stage] = s
       }
       return out
     })(),
@@ -791,7 +811,11 @@ async function llmChat({ llm, provider, model, reasoningEffort, prompt, signal, 
     return llmChat({ llm, provider, model, reasoningEffort: undefined, prompt, signal, onDelta })
   }
   if (finish?.kind === 'error' || finish?.kind === 'aborted') {
-    throw new Error(`llm 通道失败（${finish.kind}，${String(finish.failure?.code ?? 'unknown')}）：${String(finish.failure?.message ?? '')}`)
+    const err = new Error(`llm 通道失败（${finish.kind}，${String(finish.failure?.code ?? 'unknown')}）：${String(finish.failure?.message ?? '')}`)
+    // 带上结构化 code/status：调用方（如语义校对的备选兜底）据此判断能否切换模型。
+    err.code = String(finish.failure?.code ?? 'unknown')
+    err.status = Number(finish.failure?.status) || 0
+    throw err
   }
   const content = assembler.blocks().filter((b) => b.type === 'text').map((b) => b.text).join('')
   if (!content) throw new Error('llm 通道响应缺少 content')
@@ -1707,19 +1731,17 @@ export function createJobService(config) {
           // 只有增量轮会被 native-run 下发；rung=0 的「放弃增量」语义在那边处理。
           updateOptions: updateOptionsOf(c),
           llm: llmRef,
-          // 语义校对的单轮通道：用与写作同一个编译模型，不再单独配一套。
-          // 校对发生在质量门之前，只改「链到不存在页面」的链接，改完重新判门。
-          chat: async (prompt, signal) => {
-            const r = await llmChat({
-              llm: llmRef,
-              provider: c.batchProvider,
-              model: c.batchModel,
-              reasoningEffort: c.batchReasoningEffort,
-              prompt,
-              signal,
-            })
-            return r.content
-          },
+          // 语义校对的单轮通道：按阶段模型解析（modelByStage.proofread / effortByStage.proofread），
+          // 没配就用主编译模型与全局兜底档；目标模型不可用时整轮粘滞切备选模型（单轮请求
+          // 遇 429/401/403/404/5xx 立即切，桥内 5xx 需重试耗尽才切）。
+          chat: createProofreadChat({
+            config: c,
+            chat: async ({ provider, model, reasoningEffort, prompt, signal }) => {
+              const r = await llmChat({ llm: llmRef, provider, model, reasoningEffort, prompt, signal })
+              return r.content
+            },
+            onSwitch: (detail) => { note(job, detail); touch(job) },
+          }),
           engineFor: ({ bridge }) => nativeEnginePlan(channel, {
             requestId: job.id,
             bridge,
@@ -2241,6 +2263,13 @@ export function createJobService(config) {
           if (bad) throw new Error(`备选模型：${bad}`)
         }
       }
+      // 阶段模型与档位：只认会调用模型的三个阶段（拼错 key 当场报错，不静默不生效）。
+      await validateStageModels({
+        modelByStage: c.modelByStage,
+        effortByStage: c.effortByStage,
+        mainEfforts: effortsOf,
+        resolveEfforts: (p, m) => resolveModelEfforts(llmRef, p, m),
+      })
       // 增量档位只在这一处校验：非法值不该等到引擎子进程起来才以 engine-protocol 报错，
       // 那时一轮预算已经开始花了。updateOptionsOf 在这里抛，job 直接进 failed。
       updateOptionsOf(c)
@@ -3114,6 +3143,93 @@ export function effortError(efforts, effort) {
   if (!ids.length) return null
   if (ids.includes(want)) return null
   return `思考档位「${want}」不在该模型支持的档位里（可用：${ids.join('/')}）——请在插件设置里改选一个，或留空用模型默认档`
+}
+
+// JS 语义校对通道（不经桥）：按阶段模型解析目标（modelByStage.proofread / effortByStage.proofread），
+// 并在目标模型不可用时整轮粘滞切到备选模型——429/401/403/404/5xx 或限流/鉴权/超时类错误立即切换
+// （桥内 5xx 需重试耗尽才切，这里单轮请求直接切）；调用方 abort 与其它错误不切换，原样抛出。
+// chat 由调用方注入（provider/model/reasoningEffort/prompt/signal → content）。
+export function createProofreadChat({ config, chat, onSwitch }) {
+  const c = config
+  const fbProvider = String(c.fallbackProvider ?? '').trim()
+  const fbModel = String(c.fallbackModel ?? '').trim()
+  const hasFallback = Boolean(fbProvider && fbModel)
+  let usingFallback = false
+  const targetOf = () => (usingFallback
+    ? { provider: fbProvider, model: fbModel, reasoningEffort: String(c.fallbackReasoningEffort ?? '').trim() || undefined }
+    : stageTarget({
+        stage: 'proofread',
+        modelByStage: c.modelByStage ?? {},
+        effortByStage: c.effortByStage ?? {},
+        provider: c.batchProvider,
+        model: c.batchModel,
+        reasoningEffort: c.batchReasoningEffort,
+      }))
+  // DSH finish.failure 的 code → HTTP status 归一化（与 lib/engine/openai-bridge.js 的
+  // finishFailureToHttp 同一张表）：适配器常不给 status，只给 code。
+  const statusOf = (err) => {
+    const raw = Number(err?.status)
+    if (Number.isInteger(raw) && raw >= 400 && raw <= 599) return raw
+    const code = String(err?.code ?? '').toUpperCase()
+    if (code === 'RATE_LIMIT' || code === 'ACCOUNT_QUOTA' || code === 'QUOTA') return 429
+    if (code === 'AUTH' || code === 'INVALID_CREDENTIAL' || code === 'MISSING_CREDENTIAL' || code === 'ACCOUNT_TOKEN_INVALID') return 401
+    if (code === 'INVALID_REQUEST' || code === 'UNSUPPORTED_OPTION' || code === 'UNSUPPORTED_REASONING_EFFORT' || code === 'CONTEXT_WINDOW_EXCEEDED' || code === 'INVALID_MODEL_MAX_TOKENS') return 400
+    if (code === 'TIMEOUT') return 504
+    if (code === 'EMPTY_RESPONSE' || code === 'SERVER' || code === 'TRANSPORT' || code === 'STREAM_CLOSED' || code === 'MALFORMED_RESPONSE' || code === 'UPSTREAM_ERROR') return 502
+    return 0
+  }
+  const switchable = (err) => {
+    if (err?.name === 'AbortError') return false
+    const status = statusOf(err)
+    // 0 = 无 status 且 code 未知（网络异常等通道故障）：按通道不可用处理，切备选。
+    if (status === 0) return true
+    return status === 429 || status === 401 || status === 403 || status === 404 || status === 408 || status === 409 || status >= 500
+  }
+  return async (prompt, signal) => {
+    const target = targetOf()
+    try {
+      return await chat({ ...target, prompt, signal })
+    } catch (err) {
+      if (signal?.aborted || !switchable(err)) throw err
+      const onFallbackTarget = target.provider === fbProvider && target.model === fbModel
+      if (!hasFallback || onFallbackTarget) throw err
+      if (!usingFallback) {
+        usingFallback = true
+        onSwitch?.(`语义校对模型 ${target.provider}/${target.model} 不可用（${String(err?.message ?? err).slice(0, 200)}），已切换至备选模型 ${fbProvider}/${fbModel}`)
+      }
+      // 并发在途请求（切换前已发出的旧目标）同样改打备选重发，不重复记切换。
+      return chat({ ...targetOf(), prompt, signal })
+    }
+  }
+}
+
+// 阶段模型与档位校验（提交前）：key 只认 MODEL_STAGES；value 必须是 provider/model；
+// 档位按该阶段的最终模型（配了阶段模型查它，否则查主模型）的档位表校验；
+// 读不到档位表（ok:false）无从判断时放行，与主模型档位校验同口径。
+export async function validateStageModels({ modelByStage, effortByStage, mainEfforts, resolveEfforts }) {
+  for (const [stage, ref] of Object.entries(modelByStage ?? {})) {
+    if (!MODEL_STAGES.includes(stage)) {
+      throw new Error(`阶段模型（${stage}）不是会调用模型的阶段——只支持 ${MODEL_STAGES.join(' / ')}`)
+    }
+    if (!parseModelRef(ref)) {
+      throw new Error(`阶段模型（${stage}）格式非法：${ref}——应为 provider/model`)
+    }
+  }
+  for (const stage of MODEL_STAGES) {
+    const ref = parseModelRef(modelByStage?.[stage])
+    const eff = String(effortByStage?.[stage] ?? '').trim()
+    if (ref) {
+      if (!eff) continue
+      const st = await resolveEfforts(ref.provider, ref.model)
+      if (st.ok) {
+        const bad = effortError(st.efforts, eff)
+        if (bad) throw new Error(`阶段模型（${stage}）：${bad}`)
+      }
+    } else if (eff && mainEfforts?.ok) {
+      const bad = effortError(mainEfforts.efforts, eff)
+      if (bad) throw new Error(`阶段档位（${stage}）：${bad}`)
+    }
+  }
 }
 
 // 单个 provider/model 的「思考程度」档位（设置页下拉的数据源）：走宿主 llm 的

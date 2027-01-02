@@ -24,6 +24,7 @@ function makeRuntime() {
   let dirty = false
   const React = {
     Fragment: Symbol('Fragment'),
+    Children: { toArray: (x) => (x == null ? [] : Array.isArray(x) ? x.flat(Infinity).filter((c) => c != null && c !== false && c !== true) : [x]) },
     createElement(type, props, ...children) {
       const p = { ...(props ?? {}) }
       if (children.length === 1) p.children = children[0]
@@ -105,7 +106,7 @@ function loadCard({ config, providers, effortsByModel, effortsError, effortsPend
   }
   let exported = null
   const sandbox = {
-    window: { __ModuleLoader__: { load(entry) {
+    window: { addEventListener: () => {}, removeEventListener: () => {}, __ModuleLoader__: { load(entry) {
       exported = entry.factory((name) => {
         if (name === 'react') return runtime.React
         if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
@@ -170,34 +171,25 @@ function findAll(node, pred, out = []) {
 
 const hasProp = (name) => (node) => node.props != null && Object.prototype.hasOwnProperty.call(node.props, name)
 
+// 阶段行（data-dscw-stagerow）：每行 [标签, 模型下拉, 档位下拉]；这里取档位下拉做断言。
 function stageSelects(tree) {
-  const root = findAll(tree, hasProp('data-dscw-stages'))[0]
-  if (!root) return null
-  const rows = findAll(root, hasProp('data-dscw-stage'))
+  const rows = findAll(tree, hasProp('data-dscw-stagerow'))
+  if (!rows.length) return null
   return rows.map((row) => {
     const label = findAll(row, (n) => n.type === 'span' && hasProp('data-dscw-stagelabel')(n))[0]
-    const select = findAll(row, (n) => n.type === 'select')[0]
-    const options = findAll(select, (n) => n.type === 'option')
+    const selects = findAll(row, (n) => n.type === 'select')
+    const effort = selects[1]
+    const options = findAll(effort, (n) => n.type === 'option')
     return {
       label: label?.props?.children,
-      value: select?.props?.value,
+      value: effort?.props?.value,
+      disabled: !!effort?.props?.disabled,
       options: options.map((o) => String(o.props?.value ?? '')),
     }
   })
 }
 
 const hintsOf = (node) => findAll(node, hasProp('data-dscw-hint')).map((n) => String(n.props.children ?? '')).join(' | ')
-
-// 按环节设档位的字段容器：紧跟 label 文本为 effortByStage 的那个兄弟 div。
-// 提示断言限定在这个字段内，主「思考程度」下拉的同名提示不能替它作证。
-function effortByStageField(tree) {
-  for (const parent of findAll(tree, (n) => Array.isArray(n.props?.children))) {
-    const kids = parent.props.children
-    const i = kids.findIndex((k) => k && k.type === 'label' && k.props?.children === 'effortByStage')
-    if (i >= 0) return kids[i + 1]
-  }
-  return null
-}
 
 const provider = (models) => [{ id: 'workbuddy', name: 'WorkBuddy', models }]
 const MODELS = provider([{ id: 'hy4flash-free', name: 'Hy4 flash · x0.00' }])
@@ -226,8 +218,8 @@ async function check(name, fn) {
 
 console.log(`client: ${clientPath}`)
 
-// 用户场景：模型只声明 High (high)，按环节下拉不得混入 off/low/medium/xhigh/max。
-await check('模型声明 high 时，按环节四组下拉只列 (兜底)+high', async () => {
+// 用户场景：模型只声明 High (high)，阶段档位下拉不得混入 off/low/medium/xhigh/max。
+await check('模型声明 high 时，三个阶段档位下拉只列 (默认)+high', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig },
     providers: MODELS,
@@ -235,11 +227,12 @@ await check('模型声明 high 时，按环节四组下拉只列 (兜底)+high',
   })
   const tree = await settle(runtime, Card)
   const selects = stageSelects(tree)
-  assert.ok(selects && selects.length === 4, `期望 4 组按环节下拉，实际 ${selects?.length}`)
+  assert.ok(selects && selects.length === 3, `期望 3 个阶段行（cluster/articles/proofread），实际 ${selects?.length}`)
+  assert.deepEqual(selects.map((s) => s.label), ['stageModelCluster', 'stageModelArticles', 'stageModelProofread'])
   for (const s of selects) assert.deepEqual(s.options, ['', 'high'], `${s.label} 选项不符：${JSON.stringify(s.options)}`)
 })
 
-await check('模型声明 low/high 时，按环节只列 (兜底)+low+high', async () => {
+await check('模型声明 low/high 时，阶段档位只列 (默认)+low+high', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig },
     providers: MODELS,
@@ -247,11 +240,11 @@ await check('模型声明 low/high 时，按环节只列 (兜底)+low+high', asy
   })
   const tree = await settle(runtime, Card)
   const selects = stageSelects(tree)
-  assert.ok(selects && selects.length === 4, '缺少按环节下拉')
+  assert.ok(selects && selects.length === 3, '缺少阶段档位下拉')
   for (const s of selects) assert.deepEqual(s.options, ['', 'low', 'high'], `${s.label} 选项不符：${JSON.stringify(s.options)}`)
 })
 
-await check('模型未声明档位时，按环节退回通用档位', async () => {
+await check('模型未声明档位时，阶段档位退回通用档位', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig },
     providers: MODELS,
@@ -259,31 +252,31 @@ await check('模型未声明档位时，按环节退回通用档位', async () =
   })
   const tree = await settle(runtime, Card)
   const selects = stageSelects(tree)
-  assert.ok(selects && selects.length === 4, '缺少按环节下拉')
+  assert.ok(selects && selects.length === 3, '缺少阶段档位下拉')
   for (const s of selects) assert.deepEqual(s.options, ['', 'off', 'low', 'medium', 'high', 'xhigh', 'max'], `${s.label} 选项不符：${JSON.stringify(s.options)}`)
 })
 
 await check('旧配置值不在模型档位里时保留为选项，不静默丢弃', async () => {
   const { runtime, Card } = loadCard({
-    config: { ...baseConfig, effortByStage: { graph: 'low', articles: 'off' } },
+    config: { ...baseConfig, effortByStage: { cluster: 'low', articles: 'off' } },
     providers: MODELS,
     effortsByModel: { 'workbuddy/hy4flash-free': [{ id: 'high', name: 'High', description: '' }] },
   })
   const tree = await settle(runtime, Card)
   const selects = stageSelects(tree)
-  assert.ok(selects && selects.length === 4, '缺少按环节下拉')
-  const graph = selects.find((s) => s.label === 'effortByStageGraph')
-  const articles = selects.find((s) => s.label === 'effortByStageArticles')
-  const proofread = selects.find((s) => s.label === 'effortByStageProofread')
-  assert.deepEqual(graph.options, ['', 'low', 'high'], `graph 选项不符：${JSON.stringify(graph.options)}`)
-  assert.equal(graph.value, 'low')
+  assert.ok(selects && selects.length === 3, '缺少阶段档位下拉')
+  const cluster = selects.find((s) => s.label === 'stageModelCluster')
+  const articles = selects.find((s) => s.label === 'stageModelArticles')
+  const proofread = selects.find((s) => s.label === 'stageModelProofread')
+  assert.deepEqual(cluster.options, ['', 'low', 'high'], `cluster 选项不符：${JSON.stringify(cluster.options)}`)
+  assert.equal(cluster.value, 'low')
   assert.deepEqual(articles.options, ['', 'off', 'high'], `articles 选项不符：${JSON.stringify(articles.options)}`)
   assert.equal(articles.value, 'off')
   assert.deepEqual(proofread.options, ['', 'high'], `proofread 选项不符：${JSON.stringify(proofread.options)}`)
   assert.equal(proofread.value, '')
 })
 
-await check('档位读取失败时按环节显示错误提示而非兜底下拉', async () => {
+await check('档位读取失败时阶段档位下拉禁用（不提供无效档位）', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig },
     providers: MODELS,
@@ -291,16 +284,13 @@ await check('档位读取失败时按环节显示错误提示而非兜底下拉'
     effortsError: 'catalog down',
   })
   const tree = await settle(runtime, Card)
-  assert.equal(stageSelects(tree), null, '读取失败时不应出现按环节下拉')
-  const field = effortByStageField(tree)
-  assert.ok(field, '未找到按环节字段')
-  const hints = hintsOf(field)
-  // t() 在此替身里返回 key 本身（真实词典会把 {error} 替换成 catalog down），断言 key 即可。
-  assert.ok(hints.includes('batchReasoningEffortError'), `按环节字段缺少错误提示：${hints.slice(0, 300)}`)
-  assert.ok(hints.includes('effortByStageHint'), '按环节说明文案应保留')
+  const selects = stageSelects(tree)
+  assert.ok(selects && selects.length === 3, '缺少阶段行')
+  for (const s of selects) assert.equal(s.disabled, true, `${s.label} 档位下拉应禁用`)
+  assert.ok(hintsOf(tree).includes('batchReasoningEffortError'), `读取失败应有提示：${hintsOf(tree)}`)
 })
 
-await check('档位读取中时按环节显示读取提示而非兜底下拉', async () => {
+await check('档位读取中时阶段档位下拉禁用', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig },
     providers: MODELS,
@@ -308,26 +298,25 @@ await check('档位读取中时按环节显示读取提示而非兜底下拉', a
     effortsPending: true,
   })
   const tree = await settle(runtime, Card)
-  assert.equal(stageSelects(tree), null, '读取中不应出现按环节下拉')
-  const field = effortByStageField(tree)
-  assert.ok(field, '未找到按环节字段')
-  assert.ok(hintsOf(field).includes('batchReasoningEffortLoading'), `按环节字段缺少读取提示：${hintsOf(field).slice(0, 300)}`)
+  const selects = stageSelects(tree)
+  assert.ok(selects && selects.length === 3, '缺少阶段行')
+  for (const s of selects) assert.equal(s.disabled, true, `${s.label} 档位下拉应禁用`)
+  assert.ok(hintsOf(tree).includes('batchReasoningEffortLoading'), `读取中应有提示：${hintsOf(tree)}`)
 })
 
-await check('未选提供商时按环节显示与主下拉一致的提示', async () => {
+await check('未选提供商时阶段档位下拉禁用', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig, batchProvider: '', batchModel: '', effortByStage: {} },
     providers: MODELS,
     effortsByModel: {},
   })
   const tree = await settle(runtime, Card)
-  assert.equal(stageSelects(tree), null, '未选提供商不应出现按环节下拉')
-  const field = effortByStageField(tree)
-  assert.ok(field, '未找到按环节字段')
-  assert.ok(hintsOf(field).includes('batchReasoningEffortNone'), `按环节字段缺少未选提供商提示：${hintsOf(field).slice(0, 300)}`)
+  const selects = stageSelects(tree)
+  assert.ok(selects && selects.length === 3, '缺少阶段行')
+  for (const s of selects) assert.equal(s.disabled, true, `${s.label} 档位下拉应禁用`)
 })
 
-await check('主「思考程度」与按环节下拉的模型档位集合一致', async () => {
+await check('主「思考程度」与阶段档位下拉的模型档位集合一致', async () => {
   const { runtime, Card } = loadCard({
     config: { ...baseConfig },
     providers: MODELS,
