@@ -1,98 +1,119 @@
-# `Workspace_Search,_Quality,_and_Vendored_FSoft_Platform` 模块概览
+# Workspace_Search,_Quality,_and_Vendored_FSoft_Platform 模块概览
 
-## 模块目的
+## 模块用途
 
-`Workspace_Search,_Quality,_and_Vendored_FSoft_Platform` 是 `@ikliml666/dsh-codewiki` 插件中围绕工作区检索、原生产物质量采用、作业状态持久化与内置 FSoft 平台验证的支撑模块。它把两类核心能力组织在一起：`engine_5` 负责 Python 运行时适配、采用门、作业状态和检索排序增强；`fsoft-engine` 负责本地索引工具、更新终态判定、打包与原生环境引导，以及 vendored FSoft 探针和回归套件。宿主集成与生成主流水线分别见 [Extension_UI,_Command_Controller,_and_Host_Integration.md](Extension_UI,_Command_Controller,_and_Host_Integration.md) 与 [CodeWiki_Generation_Engine_Pipeline.md](CodeWiki_Generation_Engine_Pipeline.md)。
+`Workspace_Search,_Quality,_and_Vendored_FSoft_Platform` 汇总工作区检索、产物质量裁决与内置 FSoft 平台支撑能力，由 `engine_5` 与 `fsoft-engine` 两大子模块组成。`engine_5` 负责原生引擎运行保障、产物采用门与工作区检索支撑：一方面通过 Python 增量续跑、运行护栏、Git 路径与作业持久化让上游 FSoft/CodeWiki 原生引擎稳定产出，并把产物安全转换成 `.codewiki/` 中的可追溯 Wiki；另一方面提供分析、排序、分页、引用与上下文信号支撑。`fsoft-engine` 围绕 `vendor/fsoft-codewiki` 与 `.probe-fsoft/src` 的语义等价和性能收益，提供可信环境构建与打包、离线回归、依赖图探针以及运行期 `codewiki_search` / `codewiki_read`。
 
 ## 架构总览
 
+图 1：模块分层与依赖
+
 ```mermaid
 flowchart TB
-  subgraph Host["宿主与配置"]
-    H["宿主入口 index.js / client.js / cordis.patch.yml"]
-    J["作业服务 createJobService / tickNative"]
-    NAT["原始 DSH grep / read"]
+  subgraph TARGET["Workspace_Search,_Quality,_and_Vendored_FSoft_Platform"]
+    direction TB
+    subgraph E5["engine_5：原生运行保障与工作区检索支撑"]
+      direction TB
+      subgraph E5E["engine_5_engine：运行保障与产物采用门"]
+        direction TB
+        PY["Python 运行时保障层<br/>fsoft_runtime.py / leaf_progress_guard.py / context_budget.py"]
+        SRC["源码分析与进度契约<br/>source_surface.py / search_index.py / stage_map.py / tree_coverage.py"]
+        GATE["采用门与文章加工<br/>quality-gate.js / wiki-links.js"]
+        SNAP["工作区与站点回读<br/>workspace-snapshot.js / techdocs.js"]
+        PERSIST["Git 路径与作业持久化<br/>lib/git-paths.js / lib/job-logs.js / lib/job-store.js"]
+      end
+      subgraph S5["search：工作区检索支撑层"]
+        direction TB
+        AN["analyzer.js<br/>analyzeWorkspace"]
+        RK["rank.js<br/>graphPersonalization / personalizeHits / rrfFuse"]
+        CU["cursor.js<br/>requestedHitCount / cursorPage"]
+        RF["refs.js<br/>encodeSearchRef / resolveSearchRef / searchRefWindow"]
+        SG["signals.js<br/>createContextSignals"]
+      end
+    end
+
+    subgraph FSOFT["fsoft-engine：内置 FSoft 平台"]
+      direction TB
+      ENV["环境与分发<br/>setup-env.sh / locked-requirements.txt / constraints.txt / package.json / lib/update-record.js"]
+      VERIFY["离线验证与性能探针<br/>fsoft-engine_vendored_regression / fsoft-engine_graph_probes"]
+      RUNTIME["运行期检索与引用读取<br/>fsoft-engine_search / WorkspaceIndex / index.sqlite"]
+      TREES["两份源码树<br/>vendor/fsoft-codewiki / .probe-fsoft/src"]
+    end
   end
 
-  subgraph E5["engine_5：检索、采用门与作业底座"]
-    P["Python 运行时适配层<br/>source_surface.py、full_parallel_runtime.py、history_compaction.py<br/>stage_map.py、tree_coverage.py、search_index.py"]
-    G["原生产物采用门与提交对齐<br/>quality-gate.js、wiki-links.js、workspace-snapshot.js、techdocs.js"]
-    S["作业状态底座<br/>git-paths.js、job-logs.js、job-store.js"]
-    W["工作区检索引擎<br/>analyzer.js、cursor.js、rank.js、refs.js、signals.js"]
-  end
+  HOST["宿主作业控制器"] -->|"启动增量轮"| PY
+  PY -->|"交回 docsDir"| GATE
+  SNAP -->|"写集与站点回读"| GATE
+  PERSIST -->|"路径支持"| GATE
+  HOST <-->|"作业状态与日志"| PERSIST
+  GATE -->|"GateReport"| APPLY["applyNativeOutput 落地器"]
+  SRC -->|"进度映射与覆盖补齐"| PY
+  AN -->|"独立进程调用"| SRC
+  AN -->|"融合输入"| RK
+  RK -->|"重排结果"| CU
+  CU -->|"生成分页与引用"| RF
+  SG -->|"最近读取路径"| RK
+  SG -->|"修订号变化"| CU
 
-  subgraph FS["fsoft-engine：本地搜索、更新终态与内置 FSoft 平台"]
-    SI["本地检索工具<br/>WorkspaceIndex、createSearchTools、store.js、tools.js"]
-    UR["更新终态与打包引导<br/>update-record.js、package.json、setup-env.sh"]
-    VP["vendored FSoft 探针与回归<br/>probe-*.py、test-vendored-analyzers.py、verify-vendored-analyzers.py"]
-    V["上游与内置源码对照<br/>.probe-fsoft/src、vendor/fsoft-codewiki"]
-  end
-
-  OUT["外部产物与基线<br/>FSoft-AI4Code/CodeWiki、docsDir、.codewiki、CodeWiki.md"]
-
-  H --> J
-  J -->|"启动原生运行"| P
-  P -->|"EngineResult 与 docsDir"| G
-  G -->|"GateReport 与基线裁决"| UR
-  J --> S
-  S -->|"路径、日志与幂等状态"| G
-  W -->|"search_index.py 与结构分析"| P
-  SI -->|"执行 codewiki_search 与 codewiki_read"| W
-  SI -->|"新鲜度不足时回退"| NAT
-  VP -->|"比较与回归"| V
-  UR -->|"终态与更新记录"| OUT
+  ENV -->|"冻结快照与可信 venv"| VERIFY
+  VERIFY -->|"语义等价与性能探针"| TREES
+  RUNTIME -->|"消费结构分析产物"| TREES
+  RUNTIME -->|"注册工具"| TOOLS["codewiki_search / codewiki_read"]
+  AGENT["DSH 代理"] -->|"检索与读取"| TOOLS
 ```
 
-模块的核心分层是：宿主侧通过 `createJobService` / `tickNative` 驱动原生运行；`engine_5` 在 Python 侧增强 `FSoft-AI4Code/CodeWiki` 的并行、历史压缩、进度映射和检索入口，并在 Node 侧用 `quality-gate.js` 对 `docsDir` 做出采用裁决；`fsoft-engine` 以 `WorkspaceIndex` 提供 SQLite FTS5（trigram + unicode61）与 FSoft 依赖图融合的本地检索，同时负责 `temp/update-record.json` 终态记录、独立 venv 引导和 vendored 回归验证。
-
-## 主流程与数据流
+图 2：生成、采用与检索关键流程
 
 ```mermaid
 sequenceDiagram
-  participant H as 宿主 createJobService
-  participant S as 快照 workspace-snapshot.js
-  participant P as Python 引擎与适配层
-  participant T as 站点回读 techdocs.js
-  participant G as 采用门 quality-gate.js
-  participant A as 落地器 apply-plan.js
+  participant Host as 宿主作业控制器
+  participant Entry as entry.py 协议入口
+  participant Runtime as fsoft_runtime.py
+  participant Guard as leaf_progress_guard.py
+  participant Gate as quality-gate.js
+  participant Apply as applyNativeOutput 落地器
+  participant Agent as DSH 代理
+  participant Search as search 支撑层
 
-  H->>S: createWorkspaceSnapshot(repoRoot, changeSet)
-  S-->>H: 临时 commit sha，不挂 ref
-  H->>P: 启动 entry.py，docsDir 在仓库外
-  P->>P: source_surface 排除、full_parallel_runtime 并行、history_compaction 压缩
-  P->>P: stage_map 映射进度、tree_coverage 补齐归属
-  P-->>H: EngineResult，docsDir，metadata
-  H->>T: captureSite(siteDir)
-  T-->>H: .codewiki/_techdocs 写集项
-  H->>G: gateNativeOutput(docsDir, repoRoot, consumedInputCommit)
-  G->>G: validateOutput、renderArticle、inspectArticle、assessBaseline
-  G-->>H: GateReport，outcome，blockers，baselineEligible
-  H->>A: applyNativeOutput(report, extraFiles)
+  Host->>Entry: 启动原生编译或增量轮
+  Entry->>Runtime: install_incremental_adapters(resume)
+  Runtime->>Runtime: _load_saved_plan 校验 graph_hash / base_commit
+  alt 断点匹配
+    Runtime->>Runtime: _restore_base + _apply_done_overlay
+  else 首轮或断点不匹配
+    Runtime->>Runtime: _plan 冻结计划 + _snapshot_base
+  end
+  Runtime->>Guard: install_runtime(no_progress_limit)
+  loop 每片叶子
+    Guard->>Guard: 写命令后检查文件状态签名
+    Guard-->>Runtime: LeafProgressTripped 或正常完成
+    Runtime->>Runtime: 成功则追加 progress.jsonl
+  end
+  Runtime->>Gate: 交回 docsDir / metadata / module_tree
+  Gate->>Gate: validateOutput → renderArticle → checkRendered → assessBaseline
+  Gate-->>Apply: GateReport 含 defects / degradations / stale / rendered
+  Apply->>Apply: 写盘 / cw index / cw meta update / 自动提交
+  Agent->>Search: codewiki_search 或 codewiki_read
+  Search->>Search: analyzeWorkspace / rrfFuse / cursorPage / refForCurrentFile
+  Search-->>Agent: 分页命中、安全 ref 与读取窗口
 ```
-
-该流程体现了模块的关键边界：引擎原始产物 `docsDir`、TechDocs 站点与作业日志放在仓库外系统临时目录；在写入 `.codewiki/` 与 `CodeWiki.md` 之前，须由采用门把「产物自洽 / 目标格式契约 / 基线可推进性」合成为机读 `GateReport`。
 
 ## 核心组件文档
 
-| 核心分片 | 文档 | 职责摘要 |
+模块入口文档为 [engine_5 文档](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md) 与 [fsoft-engine 文档](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md)。
+
+| 文档 | 核心范围 | 关键实现 |
 | --- | --- | --- |
-| `engine_5` | [engine_5.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md) | Python 运行时适配、原生产物采用门与提交对齐、作业状态底座、工作区检索引擎 |
-| `fsoft-engine` | [fsoft-engine.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md) | 本地索引与检索工具、更新终态判定、打包与独立 venv 引导、vendored FSoft 探针与回归 |
+| [engine_5_engine：运行保障与产物采用门](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_engine.md) | Python 增量续跑与运行护栏、产物采用门、仓库外站点与工作区快照、Git 路径与作业持久化 | `fsoft_runtime.py`、`leaf_progress_guard.py`、`context_budget.py`、`source_surface.py`、`search_index.py`、`stage_map.py`、`tree_coverage.py`、`quality-gate.js`、`wiki-links.js`、`workspace-snapshot.js`、`techdocs.js`、`lib/git-paths.js`、`lib/job-logs.js`、`lib/job-store.js` |
+| [search：工作区检索支撑层](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/search.md) | 结构分析进程边界、调用图个性化与 RRF 融合、游标分页、内容哈希绑定 ref、按 agent 读取上下文信号 | `analyzer.js`、`rank.js`、`cursor.js`、`refs.js`、`signals.js` |
+| [图性能与正确性探针套件](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_graph_probes.md) | 以 `vendor/fsoft-codewiki` 与 `.probe-fsoft/src` 两份源码树为核心，检查组件级和调用点级等价性，并测量扫描复杂度、真实仓库耗时与并行收益 | `probe-graph-patch.py`、`probe-graph-callsites.py`、`probe-graph-scan-scaling.py`、`probe-graph-timing.py`、`probe-graph-parallel.py` |
+| [本地工作区搜索与引用读取子系统](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_search.md) | 注册 `codewiki_search` 与 `codewiki_read`，维护 `WorkspaceIndex` 与 `index.sqlite`，提供个性化排序、有界分页、哈希 `ref` 校验和原生 `grep` 回退 | `lib/search/store.js`、`lib/search/tools.js`、`lib/search/refs.js`、`lib/search/rank.js`、`lib/search/cursor.js` |
+| [更新记录、终态裁决与原生引擎打包环境](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_update_record_and_packaging.md) | 产出版本化更新记录，判定 `done` / `partial` / `failed` / `cancelled` 与 `canAdvanceBaseline`，声明 npm 发布清单并构建可信 venv | `lib/update-record.js`、`package.json`、`tools/fsoft-engine/setup-env.sh` |
+| [内置 FSoft 回归验证套件](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_vendored_regression.md) | 无模型验收依赖图链路，以上游快照为参照验证 14 条最小用例，并用 6 条定点变异确认断言有效 | `probe-no-llm-graph.py`、`test-vendored-analyzers.py`、`verify-vendored-analyzers.py`、`fixtures/中文 空格 fixture` |
 
-| 所属分片 | 子模块文档 | 覆盖范围 |
-| --- | --- | --- |
-| `engine_5` | [engine_5/engine_5_python_runtime.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_python_runtime.md) | 全量模块并行、`module_tree.json` 并发合并、历史压缩、源码排除清单、进度映射、未归属文件补挂与只读检索入口 |
-| `engine_5` | [engine_5/engine_5_quality_gate.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_quality_gate.md) | `gateNativeOutput`、基线可推进性、跨页链接扫描、TechDocs 回读与工作区快照 |
-| `engine_5` | [engine_5/engine_5_job_state.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_job_state.md) | `git-paths.js`、`job-logs.js`、`job-store.js`、`jobs.json` 原子持久化与原生通道重放裁决 |
-| `engine_5` | [engine_5/engine_5_workspace_search.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_workspace_search.md) | `analyzeWorkspace`、图个性化与 RRF 融合、分页游标、内容哈希引用与上下文信号 |
-| `fsoft-engine` | [fsoft-engine/fsoft-engine_search.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_search.md) | `WorkspaceIndex` 的 SQLite/FTS5 索引、watcher 新鲜度对账、`createSearchTools` 与原生 grep 回退 |
-| `fsoft-engine` | [fsoft-engine/fsoft-engine_update_record_and_packaging.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_update_record_and_packaging.md) | `isTerminalStage`、`judgeOutcome`、`buildUpdateRecord`、`package.json` 与 `tools/fsoft-engine/setup-env.sh` |
-| `fsoft-engine` | [fsoft-engine/fsoft-engine_graph_probes.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_graph_probes.md) | 图段正确性与性能探针，以及多语言增长指数测量 |
-| `fsoft-engine` | [fsoft-engine/fsoft-engine_vendored_regression.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_vendored_regression.md) | 无模型图验收、中文空格 fixture、语义回归与变异验证 |
+## 关键边界与不变量
 
-## 关键设计约束
-
-- 采用门分级保留 `defect` / `degradation` / `stale` 三类结论，只有三类皆空才可判定 `done` 并推进基线，且基线只读 `git show HEAD:.codewiki/_meta.yaml`。
-- 作业状态以 `jobs.json` 原子写和损坏隔离为基础，`corrupt` / `unreadable` 时 fail-closed，绝不视为空现场。
-- 检索执行坚持新鲜度优先：范围未覆盖、文件 `truncated` 或索引等待超时时回退原生 grep，搜索引用通过 SHA-256 内容哈希防陈旧结果。
-- `tools/fsoft-engine/setup-env.sh` 在插件仓库外以 `--no-deps -c constraints.txt -r locked-requirements.txt` 精确复制冻结依赖；由于 `codewiki` 进入 `sys.modules` 后同一进程不会换实现，上游快照与 `vendor/fsoft-codewiki` 的图探针必须在两个独立解释器中采集。
+- 采用门终态：只有 `defect`、`degradation`、`stale` 三类皆空且入口可写才是 `done`；`baselineEligible = (outcome === 'done')`，`baseline-uncommitted` 会阻止推进基线。
+- 增量续跑与持久化：断点固定于 `<repo>/.codewiki/temp/dsh-leaf-checkpoint/`，锁文件位于 `.codewiki/temp/dsh-leaf-checkpoint.lock`；`jobs.json` 采用临时文件、`fsync` 与 `rename` 写入，损坏时按状态不安全处理，取消是终态；日志落在 `DSH_CODEWIKI_LOG_DIR || os.tmpdir()/dsh-codewiki-logs`。
+- 检索一致性：结构分析失败升级 `INDEX_NOT_READY`，游标失效升级 `INVALID_SEARCH_CURSOR` / `STALE_SEARCH_RESULT`，引用解码或哈希复核失败升级 `INVALID_SEARCH_REF` / `STALE_SEARCH_RESULT` / `PATH_OUTSIDE_WORKSPACE`。
+- 离线验证与读取安全：离线验证与探针不调用模型，结果以 JSON 输出到 `stdout` 并通过退出码表达；`codewiki_search` 在索引未就绪、大文件截断或范围覆盖不足时回退原生 `grep` 或抛出明确错误码；命中 `ref` 与文件 SHA-256 绑定，读取前复核；`judgeOutcome` 将阻塞写入 `blockers`，只有满足基线判据才允许 `canAdvanceBaseline`。

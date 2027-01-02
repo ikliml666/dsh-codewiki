@@ -33,7 +33,7 @@
 | `collectChangeSet` | `(cwd, baseCommit, opts = {}) => ChangeSet` | 主入口；`opts.execFile(cmd, args) -> stdout` 抛错代表命令失败 |
 | `parseNameStatus` | `(out) => Entry[]` | 解析 `git diff --name-status` 输出，含 R/C 两列路径处理 |
 | `normChangePath` | `(p) => string \| null` | 路径归一（POSIX 相对路径）；越界/绝对路径返回 `null` 丢弃 |
-| `isWikiProduct` | `(relPath) => boolean` | 判定是否为 `.codewiki` / `.codewiki/` 下的引擎产物 |
+| `isWikiProduct` | `(relPath) => boolean` | 判定是否为 `.codewiki` / `.codewiki/` 下的引擎产物，或 `WIKI_ENTRY_NAME`（Wiki 入口文件本身） |
 
 内部辅助：`defaultExecFile(cwd)`（构造带 `encoding:'utf8'`、`maxBuffer: 16MB`、`stdio:['ignore','pipe','pipe']` 的 `execFileSync` 包装）、`emptyChangeSet(baseCommit, overrides)`（失败/降级时的统一空集合构造）、以及局部 `collect(label, args)`（为每路 git 命令附加中文错误标签）。
 
@@ -179,14 +179,14 @@ flowchart LR
   DEC --> NORM["normChangePath<br/>反斜杠转正斜杠 / trim / 去 ./<br/>拒绝绝对路径与 .. 越界"]
   NORM -->|"null：不安全路径"| DROP["丢弃"]
   NORM -->|"合法相对路径"| ENTRY["Entry：modified / deleted / renamed / copied"]
-  ENTRY --> WIKI{"isWikiProduct<br/>.codewiki 或 .codewiki/ 前缀？"}
+  ENTRY --> WIKI{"isWikiProduct<br/>.codewiki / .codewiki/ 前缀或 WIKI_ENTRY_NAME？"}
   WIKI -->|"是"| IGN["ignored（仅在 all/ignored 留痕）"]
   WIKI -->|"否"| SRC["sourceChanges 与四路明细"]
 ```
 
 - `decodeGitPath` 处理 git `core.quotepath=true` 生成的双引号包裹八进制字节序列（如 `"a/\344\270\255.md"`），也处理简单转义与 UTF-8 多字节/代理对；对未关闭 `quotepath` 的输出是幂等的。若不还原，中文名的 `.codewiki/` 产物无法被 `isWikiProduct` 命中，会被误当作源码变更塞进 `sourceChanges`，令增量轮每轮都以为产物是新源码。
 - `normChangePath` 把 Windows 反斜杠统一为 `/`；拒绝以 `/` 或 `[A-Za-z]:` 开头的绝对路径，以及 `../`、`/../`、`..` 这类越界路径，直接返回 `null`。
-- `isWikiProduct` 仅排除 `.codewiki` 与 `.codewiki/` 前缀：`README.md`、`CHANGELOG.md`、`CodeWiki.md` 这类被文章 `source_files` 引用的文档仍是合法源码。产物目录每次编译都会被重写，若计入源码变更会导致增量永远 dirty、「未映射变更」永远无法清零。
+- `isWikiProduct` 排除 `.codewiki`、`.codewiki/` 前缀以及 `WIKI_ENTRY_NAME`（Wiki 入口文件本身）；`README.md`、`CHANGELOG.md`、`CodeWiki.md` 这类被文章 `source_files` 引用的文档仍是合法源码。产物目录与入口文件每次编译都会被重写，若计入源码变更会导致增量永远 dirty、「未映射变更」永远无法清零。
 
 ### 4.4 合并、分类与去重
 
@@ -253,7 +253,7 @@ sequenceDiagram
 1. **四路完备**：`committed`、`staged`、`unstaged`、`untracked` 全部进入 `all`；只有 `missingBase` 才跳过 committed diff。
 2. **可证伪降级**：采集失败或基线不可达时 `ok=false`；无基线时虽 `ok=true`，但 `state='missing-base'` 且 `fallback='full'`，不会被误判为可增量。
 3. **路径安全**：所有路径经 `decodeGitPath` + `normChangePath`，绝对路径与 `..` 越界一律丢弃；反斜杠统一为 `/`。
-4. **产物与源码分离**：`.codewiki/` 只留在 `all` / `ignored`，不污染 `sourceChanges` 与四路明细。
+4. **产物与源码分离**：`.codewiki/` 与 `WIKI_ENTRY_NAME` 只留在 `all` / `ignored`，不污染 `sourceChanges` 与四路明细。
 5. **改名保真**：`-M` 开启改名检测，`all` 同时包含 `from` 与 `path`，`renamed[]` 保留来源、目标与所属 bucket。
 6. **只增不误删**：同一路径既出现在 `deleted` 又在 `untracked` 中时，不标记为删除。
 

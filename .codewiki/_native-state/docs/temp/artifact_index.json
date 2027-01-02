@@ -1,6 +1,6 @@
 {
     "token_budget": 200000,
-    "tokens_used": 3335,
+    "tokens_used": 3342,
     "caps": {
         "per_file_bytes": 16384,
         "per_class_files": 40,
@@ -12,7 +12,7 @@
             "files": [
                 {
                     "path": "package.json",
-                    "bytes": 1849,
+                    "bytes": 1872,
                     "truncated": false,
                     "loaded": true,
                     "units": []
@@ -25,7 +25,7 @@
             "files": [
                 {
                     "path": "cordis.patch.yml",
-                    "bytes": 3783,
+                    "bytes": 3824,
                     "truncated": false,
                     "loaded": true,
                     "units": []

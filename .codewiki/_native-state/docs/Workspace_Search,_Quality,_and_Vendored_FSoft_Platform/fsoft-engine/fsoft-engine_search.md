@@ -37,6 +37,8 @@ flowchart TB
   Watcher["fs.watch 递归监听"]
   Rg["@vscode/ripgrep<br/>rg --files"]
   Analyzer["lib/search/analyzer.js::analyzeWorkspace<br/>FSoft Python 结构分析"]
+  StoreLock["lib/engine/python/fsoft_runtime.py::_store_lock<br/>跨进程断点文件锁"]
+  LockFile[".codewiki/temp/CHECKPOINT_DIRNAME.lock<br/>锁文件放在 checkpoint 目录外"]
   Refs["lib/search/refs.js<br/>encode/resolve/hash/window"]
   Rank["lib/search/rank.js<br/>rrfFuse / personalizeHits / graphPersonalization"]
   Cursor["lib/search/cursor.js<br/>cursorPage / requestedHitCount"]
@@ -61,6 +63,8 @@ flowchart TB
   Store --> ProcTree
   Store --> WikiVis
   Analyzer --> ProcTree
+  Analyzer --> StoreLock
+  StoreLock --> LockFile
   SearchTool --> Refs
   SearchTool --> Rank
   SearchTool --> Cursor
@@ -147,6 +151,7 @@ flowchart LR
 - `config`（支持普通对象或带 `.get()` 的配置对象）、`cacheRoot`、`originalRead`、`originalGrep`、`analyzeWorkspace`（默认 `analyzeWorkspace`）、`indexes`（共享 Map）、`contextSignals`、`workspaceOf`、`indexFactory`、`closeIndexes`。
 - `indexFor(workspace, corpus)` 以 `${corpus}\0${workspace}` 为键缓存 `WorkspaceIndex`，首次创建即 `startWatching()`；若 watcher 为 `active` 先等 5ms 让最近的文件变更事件完成投递，再 `reconcile()`。
 - `structureFor(index, workspace, exec)` 触发共享的 `analyze` 分析（默认调用 `lib/engine/python/entry.py --repo <workspace>`，由 `nativeEnginePython` / `DSH_CODEWIKI_PYTHON` / `python` 决定解释器，`searchIndexWaitMs` 决定超时），结果经 `index.replaceStructure` 落库。`structurePromise` 不绑定首个调用方的 signal，避免跨 agent 取消连坐；每个调用方各自注册 `onAbort` 监听 `exec.signal` 的 `abort` 事件，仅取消自己的等待并抛 `ABORTED: 代码索引分析等待已取消`，同时在 `pending` 完成或拒绝时移除监听器，避免监听器泄漏。
+- FSoft Python 运行时的 `lib/engine/python/fsoft_runtime.py::_store_lock` 提供跨进程文件锁：锁文件位于 `${repo_path}/.codewiki/temp/${CHECKPOINT_DIRNAME}.lock`（checkpoint 目录之外，避免 `clear_store` 的 `rmtree` 删除锁 inode），Windows 使用 `msvcrt.locking`、其他平台使用 `fcntl.flock` 加排他锁，并在 `yield` 后于 `finally` 中释放和关闭文件，使并发的结构分析不会同时改写共享断点。
 
 ---
 
@@ -267,7 +272,7 @@ flowchart TD
 | `DSH_PROFILE_DIR` | 环境变量 | `~/.dsh` | 缓存根目录定位 |
 | `DSH_CODEWIKI_PYTHON` | 环境变量 | `python` | 结构分析器解释器回退 |
 
-运行依赖包括 Node.js `>=24.9.0`（`package.json` 的 `engines`，提供 `node:sqlite` 的 `DatabaseSync` 与 `path.matchesGlob`）、`@vscode/ripgrep`、`lib/engine/process-tree.js`、`lib/compiled-wiki.js`，以及 `lib/search` 目录下的 `refs.js`、`rank.js`、`cursor.js`、`signals.js`、`analyzer.js`。宿主安装/打包方式见 `cordis.patch.yml` 与 [fsoft-engine_update_record_and_packaging.md](fsoft-engine_update_record_and_packaging.md)。
+运行依赖包括 Node.js `>=24.9.0`（`package.json` 的 `engines`，提供 `node:sqlite` 的 `DatabaseSync` 与 `path.matchesGlob`）、`@vscode/ripgrep`、`lib/engine/process-tree.js`、`lib/compiled-wiki.js`、`lib/engine/python/fsoft_runtime.py`（`_store_lock` 跨进程断点锁），以及 `lib/search` 目录下的 `refs.js`、`rank.js`、`cursor.js`、`signals.js`、`analyzer.js`。宿主安装/打包方式见 `cordis.patch.yml` 与 [fsoft-engine_update_record_and_packaging.md](fsoft-engine_update_record_and_packaging.md)。
 
 ---
 
@@ -295,6 +300,7 @@ sequenceDiagram
     Idx->>Idx: rg --files → 增量更新 files/fts
     opt 结构模式 / auto 标识符
       Tool->>FSoft: analyzeWorkspace(repo)
+      FSoft->>FSoft: _store_lock 跨进程排他锁
       FSoft-->>Tool: components + calls + coverage
       Tool->>Idx: replaceStructure(analysis)
     end

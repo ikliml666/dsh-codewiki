@@ -170,7 +170,9 @@ sequenceDiagram
 | `batchProvider` | `''` | 编译模型提供商，必须是模型设置里已注册的 provider；留空 = 提交失败（注释中的默认 `volces-ark` 是历史说明；`index.js` 刻意不设默认，避免替用户拍板模型，猜错会表现为上游 200 + 空内容静默空跑） |
 | `batchModel` | `''` | 编译模型 id（注释示例为 `glm-5.3-flash`，512k 上下文）；留空 = 提交失败 |
 | `batchReasoningEffort` | `''` | 思考程度档位，取值来自模型目录 `reasoning.efforts`；留空 = 模型默认档 |
-| `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` | `''` | 备选模型（可选）：主模型限流、渠道拒绝、持续故障或连续空产出时自动切换 |
+| `fallbackProvider` | `''` | 备选模型（可选）的提供商；主模型限流、渠道拒绝、持续故障或连续空产出时自动切换 |
+| `fallbackModel` | `''` | 备选模型 id（与 `fallbackProvider` 配套；两者留空 = 不使用备选模型） |
+| `fallbackReasoningEffort` | `''` | 备选模型的思考程度档位；留空 = 备选模型默认档 |
 | `serialProjects` | `true` | 单项目串行；同一时刻只推进一个仓库的编译任务，其余排队 |
 | `articleLanguage` | `'中文'` | 文章语言 |
 | `updateReminder` | `true` | 会话系统提示注入 wiki 维护提醒（仅当会话仓库存在 `CodeWiki.md`） |
@@ -190,7 +192,7 @@ sequenceDiagram
 
 ### 配置覆盖与废弃键诊断
 
-`index.js` 在 `apply` 启动时调用 `warnRetiredConfigKeys(ctx, config)`，对比 raw 配置键集与 `Config.dict`：schemastery 对未知键既不报错也不清理，因此升级后残留在 patch 中的旧键会被显式警告，提示从 profile 的 `cordis.patch.yml`（`codewiki` 条目的 `config`）清理死键。这也意味着 patch 中的 `config` 应尽量保持精简，仅写确实要覆盖的键——例如 `maxConcurrency` 与 `moduleConcurrency` 已从插件配置中移除，残留在 patch 里只会换来一条废弃键警告。
+`index.js` 在 `apply` 启动时调用 `warnRetiredConfigKeys(ctx, config)`，对比 raw 配置键集与 `Config.dict`：schemastery 对未知键既不报错也不清理，因此升级后残留在 patch 中的旧键会被显式警告，提示从 profile 的 `cordis.patch.yml`（`codewiki` 条目的 `config`）清理死键。这也意味着 patch 中的 `config` 应尽量保持精简，仅写确实要覆盖的键。
 
 ---
 

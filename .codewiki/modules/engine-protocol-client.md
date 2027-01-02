@@ -114,7 +114,7 @@ flowchart LR
 | `type` | 是否校验 `requestId` | 处理 | 对端来源 |
 | --- | --- | --- | --- |
 | `hello` | 否（核对 `protocolVersion`） | 版本不等于 `ENGINE_PROTOCOL_VERSION` 时记 `protocol-version` 违规 | `emit_hello()` |
-| `progress` | 是 | 经 `engineProgress(msg)` 构造契约快照，存入 `progress` 并作为实时回调增量返回 | `entry.py` 的 `emit_progress()`（阶段桥接、心跳线程与 `doctor` 都经它发帧；`stage_map.py` 只提供阶段名与百分比映射，不自行发帧） |
+| `progress` | 是 | 经 `engineProgress(msg)` 构造契约快照，存入 `progress` 并作为实时回调增量返回 | `emit_progress()` / 心跳线程 / `stage_map.py` |
 | `error` | 是 | 经 `engineError(msg.error ?? msg)` 存入 `errors`；属于**语义失败**，不是协议破坏，后续可能还有 `result` | 引擎主动报错 |
 | `result` | 是 | 经 `engineResult(msg.result ?? {})` 构造终态；取消后或重复到达均记为违规并丢弃 | `emit_result()` |
 | 其它 | 是 | 记 `bad-shape` 违规 | 协议破坏 |
@@ -304,4 +304,4 @@ flowchart TB
 - 宿主配置项见 [cordis.patch.yml](cordis-patch-yml.md)：`nativeEngine`（默认 `true`）、`nativeEnginePython`（留空依次取 `DSH_CODEWIKI_PYTHON` 与 `python`）、`nativeEngineEntry`（默认 `lib/engine/python/entry.py`）、`nativeEngineTimeoutMs`（默认 180 分钟）。Python 环境安装脚本见 `tools/fsoft-engine/setup-env.sh`。
 - 包元信息见 `package.json`：ESM（`"type": "module"`），Node `>=24.9.0`；`createProtocolReader` 依赖 `Buffer` 与 `node:child_process`，无需额外运行时依赖。
 - 协议不变量对应 `test-engine-client.mjs` 的断言；`createProtocolReader` 被设计成纯逻辑、可逐字节喂入，便于在测试中模拟管道任意切分、超长行、跨 chunk UTF-8、迟到/重复 result 等场景。
-- 与 `native-run.js` 协作时，本模块的返回值会继续经过质量门（`quality-gate.js`）与落地器（[engine_apply_plan](engine-apply-plan.md)）的裁决；引擎的 `done` 不能替代后续裁决，见 [engine_3.md](engine-3.md) 与 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md)。
+- 与 `native-run.js` 协作时，本模块的返回值会继续经过质量门（`quality-gate.js`）与落地器（[engine_apply_plan](engine-apply-plan.md)）的裁决；引擎的 `done` 不能替代后续裁决，见 [engine_3.md](engine-3.md) 与 [engine_5/engine_5_engine.md](engine-5-engine.md)。
