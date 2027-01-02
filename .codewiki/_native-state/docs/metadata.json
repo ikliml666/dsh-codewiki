@@ -1,11 +1,11 @@
 {
   "generation_info": {
-    "timestamp": "2027-01-02T11:48:57.933945+00:00",
+    "timestamp": "2027-01-02T11:57:05.402922+00:00",
     "provider": "openai-compatible",
     "main_model": "deepseek-v4.1-flash",
     "generator_version": "2.0.0",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
-    "commit_id": "db187d5f038e8a25e9a379f85c5b7c3f4fe6da84",
+    "commit_id": "968102c424156a4da87ec92331888ccffe11a5a4",
     "language": "中文",
     "layout": "hierarchical"
   },
@@ -51,225 +51,58 @@
     "schema_version": 2,
     "scope": "this run only (modules resumed from disk cost nothing)",
     "currency": "USD",
-    "cost_status": "unknown",
+    "cost_status": "complete",
     "incomplete": false,
     "unknown_usage_calls": 0,
-    "n_calls": 764,
+    "n_calls": 0,
     "totals": {
-      "input_tokens": 22530323,
-      "output_tokens": 545425,
-      "cache_read_tokens": 20594560,
-      "cache_write_tokens": 0,
-      "requests": 764,
-      "total_tokens": 23075748
+      "cost_usd": 0.0
     },
-    "by_phase": {
-      "update": {
-        "calls": 754,
-        "input_tokens": 22342460,
-        "output_tokens": 434827,
-        "cache_read_tokens": 20594560,
-        "cache_write_tokens": 0,
-        "requests": 754,
-        "total_tokens": 22777287,
-        "unpriced_calls": 754
-      },
-      "parent_modules": {
-        "calls": 9,
-        "input_tokens": 180462,
-        "output_tokens": 99548,
-        "cache_read_tokens": 0,
-        "cache_write_tokens": 0,
-        "requests": 9,
-        "total_tokens": 280010,
-        "unpriced_calls": 9
-      },
-      "overview": {
-        "calls": 1,
-        "input_tokens": 7401,
-        "output_tokens": 11050,
-        "cache_read_tokens": 0,
-        "cache_write_tokens": 0,
-        "requests": 1,
-        "total_tokens": 18451,
-        "unpriced_calls": 1
-      }
-    },
-    "by_model": {
-      "deepseek-v4.1-flash": {
-        "calls": 188,
-        "input_tokens": 6142582,
-        "output_tokens": 149191,
-        "cache_read_tokens": 5586944,
-        "cache_write_tokens": 0,
-        "requests": 188,
-        "total_tokens": 6291773,
-        "unpriced_calls": 188
-      },
-      "hy4.1-flash": {
-        "calls": 576,
-        "input_tokens": 16387741,
-        "output_tokens": 396234,
-        "cache_read_tokens": 15007616,
-        "cache_write_tokens": 0,
-        "requests": 576,
-        "total_tokens": 16783975,
-        "unpriced_calls": 576
-      }
-    },
-    "unpriced_models": [
-      "deepseek-v4.1-flash",
-      "hy4.1-flash"
-    ]
+    "by_phase": {},
+    "by_model": {},
+    "unpriced_models": []
   },
   "last_update": {
-    "run_id": "a28ec06c-418f-408f-a962-9f280b8315f3",
-    "started_at": "2027-01-02T18:37:16+0800",
-    "outcome": "incremental",
-    "finished_at": "2027-01-02T19:48:57+0800",
+    "run_id": "46cdc5fc-da0f-4684-8776-194a7fbf437c",
+    "started_at": "2027-01-02T19:57:05+0800",
+    "outcome": "no_change",
+    "finished_at": null,
     "rung": "3",
-    "revision": {
-      "old_commit": "c59fc086c2120966c7aa4c16cb41880c9f95e220",
-      "new_commit": "db187d5f038e8a25e9a379f85c5b7c3f4fe6da84",
-      "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
-    },
+    "revision": {},
     "diff_counts": {
-      "added": 119,
-      "deleted": 30,
-      "interface": 3,
-      "body": 69,
+      "added": 0,
+      "deleted": 0,
+      "interface": 0,
+      "body": 0,
       "edge": 0,
       "renamed": 0
     },
-    "n_active": 18,
-    "n_adopted": 81,
+    "n_active": 0,
+    "n_adopted": 0,
     "n_adopted_by_agent": 0,
-    "fallback": {
-      "fired": false,
-      "n_active": 18,
-      "n_leaves": 20,
-      "n_structural": 2,
-      "note": "high leaf churn (r_leaf=0.90) with stable module tree (r_tree=0.10 < tau_tree=0.3); updating active leaves incrementally instead of full fallback",
-      "r_leaf": 0.9,
-      "r_tree": 0.1,
-      "tau_full": 0.5,
-      "tau_tree": 0.3
-    },
-    "n_calls": 764,
+    "fallback": {},
+    "n_calls": 0,
     "usage_total": {
-      "input_tokens": 22530323,
-      "output_tokens": 545425,
-      "cache_read_tokens": 20594560,
-      "cache_write_tokens": 0,
-      "requests": 764,
-      "total_tokens": 23075748
+      "cost_usd": 0.0
     },
     "usage": {
       "schema_version": 2,
       "scope": "this run only (modules resumed from disk cost nothing)",
       "currency": "USD",
-      "cost_status": "unknown",
+      "cost_status": "complete",
       "incomplete": false,
       "unknown_usage_calls": 0,
-      "n_calls": 764,
+      "n_calls": 0,
       "totals": {
-        "input_tokens": 22530323,
-        "output_tokens": 545425,
-        "cache_read_tokens": 20594560,
-        "cache_write_tokens": 0,
-        "requests": 764,
-        "total_tokens": 23075748
+        "cost_usd": 0.0
       },
-      "by_phase": {
-        "update": {
-          "calls": 754,
-          "input_tokens": 22342460,
-          "output_tokens": 434827,
-          "cache_read_tokens": 20594560,
-          "cache_write_tokens": 0,
-          "requests": 754,
-          "total_tokens": 22777287,
-          "unpriced_calls": 754
-        },
-        "parent_modules": {
-          "calls": 9,
-          "input_tokens": 180462,
-          "output_tokens": 99548,
-          "cache_read_tokens": 0,
-          "cache_write_tokens": 0,
-          "requests": 9,
-          "total_tokens": 280010,
-          "unpriced_calls": 9
-        },
-        "overview": {
-          "calls": 1,
-          "input_tokens": 7401,
-          "output_tokens": 11050,
-          "cache_read_tokens": 0,
-          "cache_write_tokens": 0,
-          "requests": 1,
-          "total_tokens": 18451,
-          "unpriced_calls": 1
-        }
-      },
-      "by_model": {
-        "deepseek-v4.1-flash": {
-          "calls": 188,
-          "input_tokens": 6142582,
-          "output_tokens": 149191,
-          "cache_read_tokens": 5586944,
-          "cache_write_tokens": 0,
-          "requests": 188,
-          "total_tokens": 6291773,
-          "unpriced_calls": 188
-        },
-        "hy4.1-flash": {
-          "calls": 576,
-          "input_tokens": 16387741,
-          "output_tokens": 396234,
-          "cache_read_tokens": 15007616,
-          "cache_write_tokens": 0,
-          "requests": 576,
-          "total_tokens": 16783975,
-          "unpriced_calls": 576
-        }
-      },
-      "unpriced_models": [
-        "deepseek-v4.1-flash",
-        "hy4.1-flash"
-      ]
+      "by_phase": {},
+      "by_model": {},
+      "unpriced_models": []
     },
-    "pages_written": [
-      "CodeWiki_Generation_Engine_Pipeline",
-      "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
-      "client.js",
-      "cordis.patch.yml",
-      "engine",
-      "engine_2",
-      "engine_3",
-      "engine_3_native_run",
-      "engine_3_native_state",
-      "engine_4",
-      "engine_4_entry_protocol",
-      "engine_4_output_validation",
-      "engine_4_runtime_patches",
-      "engine_5",
-      "engine_5_engine",
-      "engine_apply_plan",
-      "engine_article_governance",
-      "engine_change_tracking",
-      "engine_protocol_client",
-      "fsoft-engine",
-      "fsoft-engine_graph_probes",
-      "fsoft-engine_search",
-      "fsoft-engine_update_record_and_packaging",
-      "fsoft-engine_vendored_regression",
-      "index.js",
-      "overview",
-      "search"
-    ],
+    "pages_written": [],
     "pages_removed": [],
-    "wall_seconds": 4301.16
+    "wall_seconds": null
   },
   "update_history": [
     {
@@ -1008,6 +841,48 @@
       ],
       "pages_removed": [],
       "wall_seconds": 4301.16
+    },
+    {
+      "run_id": "46cdc5fc-da0f-4684-8776-194a7fbf437c",
+      "started_at": "2027-01-02T19:57:05+0800",
+      "outcome": "no_change",
+      "finished_at": null,
+      "rung": "3",
+      "revision": {},
+      "diff_counts": {
+        "added": 0,
+        "deleted": 0,
+        "interface": 0,
+        "body": 0,
+        "edge": 0,
+        "renamed": 0
+      },
+      "n_active": 0,
+      "n_adopted": 0,
+      "n_adopted_by_agent": 0,
+      "fallback": {},
+      "n_calls": 0,
+      "usage_total": {
+        "cost_usd": 0.0
+      },
+      "usage": {
+        "schema_version": 2,
+        "scope": "this run only (modules resumed from disk cost nothing)",
+        "currency": "USD",
+        "cost_status": "complete",
+        "incomplete": false,
+        "unknown_usage_calls": 0,
+        "n_calls": 0,
+        "totals": {
+          "cost_usd": 0.0
+        },
+        "by_phase": {},
+        "by_model": {},
+        "unpriced_models": []
+      },
+      "pages_written": [],
+      "pages_removed": [],
+      "wall_seconds": null
     }
   ]
 }
