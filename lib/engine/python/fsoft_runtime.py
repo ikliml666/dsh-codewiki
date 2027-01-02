@@ -188,7 +188,7 @@ def _load_saved_plan(store: Path, repo_root: str, docs_dir: Path, graph_hash: st
         base_pages = list(raw["base_pages"])
         skip_pages = {str(r["key"]) for r in _read_progress_rows(_progress_file(store))}
         _restore_base(docs_dir, store)
-        _apply_done_overlay(docs_dir, store, base_pages)
+        _apply_done_overlay(docs_dir, store, base_pages, plan.get("removed_pages") or [])
         return (plan, skip_pages, base_pages)
 
 
@@ -344,9 +344,12 @@ def _restore_base(docs_dir: Path, store: Path) -> None:
                 shutil.copyfile(src, dst)
 
 
-def _apply_done_overlay(docs_dir: Path, store: Path, base_pages: list[str]) -> None:
+def _apply_done_overlay(
+    docs_dir: Path, store: Path, base_pages: list[str], removed_pages: list[str] | None = None
+) -> None:
     """在基线 docsDir 上精确叠加已完成叶子的改动（含删页），半成品的未提交改动不带入。"""
     root = Path(docs_dir)
+    removed_stems = {str(s) for s in (removed_pages or []) if str(s)}
     pages_store = _pages_dir(store)
     done_changed: set[str] = set()
     done_removed: set[str] = set()
@@ -365,8 +368,12 @@ def _apply_done_overlay(docs_dir: Path, store: Path, base_pages: list[str]) -> N
             (root / rel).unlink(missing_ok=True)
 
     # 2. 基线页：未在 done_changed 且被中断现场动过的从 base/ 快照还原（保险）
+    #    prepare（_recluster）删掉的页也躺在 base 快照里——不重放删页的话续跑结束后
+    #    旧页仍在产物里，被判 unmapped-page/dead-link，整轮 partial。
     for rel in base_pages:
         if rel in done_removed:
+            (root / rel).unlink(missing_ok=True)
+        elif rel not in done_changed and Path(rel).stem in removed_stems:
             (root / rel).unlink(missing_ok=True)
         elif rel not in done_changed and (_base_dir(store) / rel).is_file():
             dst = root / rel
