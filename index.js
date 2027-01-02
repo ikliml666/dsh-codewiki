@@ -213,6 +213,9 @@ const boundedConcurrency = (raw, fallback = 2) => {
 }
 
 // 配置 → 内部运行参数。
+// 会调用模型的阶段：只有这三个支持按阶段单独选模型（依赖图/质量门/索引/提交不调模型）。
+export const MODEL_STAGES = ['cluster', 'articles', 'proofread']
+
 export function liveConfig(config) {
   const c = config ?? {}
   return {
@@ -224,8 +227,8 @@ export function liveConfig(config) {
     fallbackProvider: String(val(c.fallbackProvider) ?? '').trim(),
     fallbackModel: String(val(c.fallbackModel) ?? '').trim(),
     fallbackReasoningEffort: String(val(c.fallbackReasoningEffort) ?? '').trim(),
-    // 按环节分别设思考档位：key 是 ENGINE_STAGES 里的阶段名（graph/cluster/articles/...），
-    // value 是该环节的 reasoning effort 档位。缺省（空对象或该环节没配）用 batchReasoningEffort 兜底。
+    // 按环节分别设思考档位：key 是阶段名（cluster/articles/proofread），value 是该环节的
+    // reasoning effort 档位。缺省（空对象或该环节没配）用 batchReasoningEffort 兜底。
     effortByStage: (() => {
       const raw = val(c.effortByStage)
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
@@ -237,14 +240,17 @@ export function liveConfig(config) {
       return out
     })(),
     // 按阶段选模型：key 是阶段名（cluster/articles/proofread），value 是 "provider/model"。
-    // 只做 trim 与去空；非法引用原样保留，由提交前校验报错（不静默吞掉配置错误）。
+    // 只做 trim、去空与阶段白名单过滤（旧配置残留的非模型阶段键不阻塞提交，也不再生效）；
+    // 非法引用原样保留，由提交前校验报错（不静默吞掉配置错误）。
     modelByStage: (() => {
       const raw = val(c.modelByStage)
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
       const out = {}
       for (const [k, v] of Object.entries(raw)) {
+        const stage = String(k).trim()
+        if (!MODEL_STAGES.includes(stage)) continue
         const s = String(v ?? '').trim()
-        if (s) out[String(k).trim()] = s
+        if (s) out[stage] = s
       }
       return out
     })(),
@@ -1726,7 +1732,8 @@ export function createJobService(config) {
           updateOptions: updateOptionsOf(c),
           llm: llmRef,
           // 语义校对的单轮通道：按阶段模型解析（modelByStage.proofread / effortByStage.proofread），
-          // 没配就用主编译模型与全局兜底档；目标模型不可用时整轮粘滞切备选模型（与桥同口径）。
+          // 没配就用主编译模型与全局兜底档；目标模型不可用时整轮粘滞切备选模型（单轮请求
+          // 遇 429/401/403/404/5xx 立即切，桥内 5xx 需重试耗尽才切）。
           chat: createProofreadChat({
             config: c,
             chat: async ({ provider, model, reasoningEffort, prompt, signal }) => {
@@ -3176,7 +3183,7 @@ export function createProofreadChat({ config, chat, onSwitch }) {
     const status = statusOf(err)
     // 0 = 无 status 且 code 未知（网络异常等通道故障）：按通道不可用处理，切备选。
     if (status === 0) return true
-    return status === 429 || status === 401 || status === 403 || status === 404 || status >= 500
+    return status === 429 || status === 401 || status === 403 || status === 404 || status === 408 || status === 409 || status >= 500
   }
   return async (prompt, signal) => {
     const target = targetOf()
@@ -3184,8 +3191,8 @@ export function createProofreadChat({ config, chat, onSwitch }) {
       return await chat({ ...target, prompt, signal })
     } catch (err) {
       if (signal?.aborted || !switchable(err)) throw err
-      const alreadyOnFallback = usingFallback && target.provider === fbProvider && target.model === fbModel
-      if (!hasFallback || alreadyOnFallback) throw err
+      const onFallbackTarget = target.provider === fbProvider && target.model === fbModel
+      if (!hasFallback || onFallbackTarget) throw err
       if (!usingFallback) {
         usingFallback = true
         onSwitch?.(`语义校对模型 ${target.provider}/${target.model} 不可用（${String(err?.message ?? err).slice(0, 200)}），已切换至备选模型 ${fbProvider}/${fbModel}`)
@@ -3195,9 +3202,6 @@ export function createProofreadChat({ config, chat, onSwitch }) {
     }
   }
 }
-
-// 会调用模型的阶段：只有这三个支持按阶段单独选模型（依赖图/质量门/索引/提交不调模型）。
-export const MODEL_STAGES = ['cluster', 'articles', 'proofread']
 
 // 阶段模型与档位校验（提交前）：key 只认 MODEL_STAGES；value 必须是 provider/model；
 // 档位按该阶段的最终模型（配了阶段模型查它，否则查主模型）的档位表校验；

@@ -191,17 +191,6 @@ function stageSelects(tree) {
 
 const hintsOf = (node) => findAll(node, hasProp('data-dscw-hint')).map((n) => String(n.props.children ?? '')).join(' | ')
 
-// 按环节设档位的字段容器：紧跟 label 文本为 effortByStage 的那个兄弟 div。
-// 提示断言限定在这个字段内，主「思考程度」下拉的同名提示不能替它作证。
-function effortByStageField(tree) {
-  for (const parent of findAll(tree, (n) => Array.isArray(n.props?.children))) {
-    const kids = parent.props.children
-    const i = kids.findIndex((k) => k && k.type === 'label' && k.props?.children === 'effortByStage')
-    if (i >= 0) return kids[i + 1]
-  }
-  return null
-}
-
 const provider = (models) => [{ id: 'workbuddy', name: 'WorkBuddy', models }]
 const MODELS = provider([{ id: 'hy4flash-free', name: 'Hy4 flash · x0.00' }])
 const baseConfig = {
@@ -298,6 +287,7 @@ await check('档位读取失败时阶段档位下拉禁用（不提供无效档�
   const selects = stageSelects(tree)
   assert.ok(selects && selects.length === 3, '缺少阶段行')
   for (const s of selects) assert.equal(s.disabled, true, `${s.label} 档位下拉应禁用`)
+  assert.ok(hintsOf(tree).includes('batchReasoningEffortError'), `读取失败应有提示：${hintsOf(tree)}`)
 })
 
 await check('档位读取中时阶段档位下拉禁用', async () => {
@@ -311,6 +301,7 @@ await check('档位读取中时阶段档位下拉禁用', async () => {
   const selects = stageSelects(tree)
   assert.ok(selects && selects.length === 3, '缺少阶段行')
   for (const s of selects) assert.equal(s.disabled, true, `${s.label} 档位下拉应禁用`)
+  assert.ok(hintsOf(tree).includes('batchReasoningEffortLoading'), `读取中应有提示：${hintsOf(tree)}`)
 })
 
 await check('未选提供商时阶段档位下拉禁用', async () => {

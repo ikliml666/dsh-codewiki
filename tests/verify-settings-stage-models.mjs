@@ -1,7 +1,7 @@
 // 设置页「阶段模型与档位」+ 布局重排（分区导航、备选折叠、limits 分区）的真实渲染验证：
 // 用 mini React 在 vm 沙箱里挂载 client.js 的 CodewikiCard（plugins.item），
 // 断言：分区导航含 stages/limits、3 个阶段行渲染、选阶段模型→modelByStage 落盘并拉该模型档位、
-// 选档位→effortByStage 落盘、换模型清该阶段档位、备选模型默认收起可展开。
+// 选档位→effortByStage 落盘、换模型保留该阶段档位、备选模型默认收起可展开。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'

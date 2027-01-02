@@ -220,16 +220,28 @@ test('createProofreadChat：按 proofread 阶段模型路由，不可用时整�
   assert.deepEqual(calls[2], { provider: 'fb', model: 'fbm', reasoningEffort: 'medium' }, '后续请求粘滞走备选')
 })
 
-test('createProofreadChat：无备选/abort/非可切换错误不切换，原样抛出', async () => {
+test('createProofreadChat：无备选不切换、无 status 的 400 类 code 不切换，原样抛出', async () => {
   const config = { batchProvider: 'p', batchModel: 'm', batchReasoningEffort: '', modelByStage: {}, effortByStage: {} }
-  const boom = async () => {
-    const e = new Error('bad request')
-    e.code = 'BAD_REQUEST'
-    e.status = 400
+  const rateLimited = async () => {
+    const e = new Error('rate limited')
+    e.code = 'RATE_LIMIT'
     throw e
   }
-  const fn = createProofreadChat({ config, chat: boom, onSwitch: () => { throw new Error('无备选不应切换') } })
-  await assert.rejects(() => fn('x'), /bad request/)
+  const fn = createProofreadChat({ config, chat: rateLimited, onSwitch: () => { throw new Error('无备选不应切换') } })
+  await assert.rejects(() => fn('x'), /rate limited/)
+
+  // 无 status 的 400 类 code：归一化表判为 400（不可切），不能落进「未知=0→切」分支
+  const badReq = async () => {
+    const e = new Error('bad request')
+    e.code = 'INVALID_REQUEST'
+    throw e
+  }
+  const fn1 = createProofreadChat({
+    config: { ...config, fallbackProvider: 'fb', fallbackModel: 'fbm' },
+    chat: badReq,
+    onSwitch: () => { throw new Error('400 类错误不应切换') },
+  })
+  await assert.rejects(() => fn1('x'), /bad request/)
 
   const abort = async () => {
     const e = new Error('aborted')
@@ -286,6 +298,29 @@ test('createProofreadChat：无 status 的鉴权/通道错误按归一化表切�
   assert.equal(calls2.filter((c) => c === 'pp/pm').length, 2)
 })
 
+test('createProofreadChat：阶段模型本身配成备选时失败不再重发/记切换', async () => {
+  const calls = []
+  const switches = []
+  const chat = async (t) => {
+    calls.push(`${t.provider}/${t.model}`)
+    const e = new Error('rate limited')
+    e.code = 'RATE_LIMIT'
+    throw e
+  }
+  const fn = createProofreadChat({
+    config: {
+      batchProvider: 'p', batchModel: 'm', batchReasoningEffort: '',
+      modelByStage: { proofread: 'fb/fbm' }, effortByStage: {},
+      fallbackProvider: 'fb', fallbackModel: 'fbm',
+    },
+    chat,
+    onSwitch: (d) => switches.push(d),
+  })
+  await assert.rejects(() => fn('x'), /rate limited/)
+  assert.equal(calls.length, 1, '不应重发同一目标')
+  assert.equal(switches.length, 0, '不应记切换')
+})
+
 test('validateStageModels：未知阶段键/格式非法/档位不匹配都报错，合法配置通过', async () => {
   const mainEfforts = { ok: true, efforts: [{ id: 'low' }, { id: 'high' }] }
   const resolveEfforts = async (p, m) => (p === 'p2' && m === 'm2' ? { ok: true, efforts: [{ id: 'medium' }] } : mainEfforts)
@@ -304,12 +339,12 @@ test('validateStageModels：未知阶段键/格式非法/档位不匹配都报�
   })
 })
 
-test('liveConfig：modelByStage 只做 trim 与去空，非法引用原样保留交给提交校验', () => {
+test('liveConfig：modelByStage 做 trim、去空与阶段白名单过滤，非法引用原样保留交给提交校验', () => {
   const c = liveConfig({
     batchProvider: 'p', batchModel: 'm',
     modelByStage: { cluster: ' p2/m2 ', articles: '', proofread: 'bad-ref', ' graph ': ' p3/m3' },
   })
-  assert.deepEqual(c.modelByStage, { cluster: 'p2/m2', proofread: 'bad-ref', graph: 'p3/m3' })
+  assert.deepEqual(c.modelByStage, { cluster: 'p2/m2', proofread: 'bad-ref' })
   assert.deepEqual(liveConfig({}).modelByStage, {})
   assert.deepEqual(liveConfig({ modelByStage: ['x'] }).modelByStage, {})
 })

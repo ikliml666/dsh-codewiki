@@ -1588,7 +1588,7 @@ window.__ModuleLoader__.load({
                 onChange: (e) => setStageField(stage, 'effort', e.target.value),
               },
                 el('option', { key: '__default', value: '' }, defLabel),
-                ...(effortUsable ? [...extra, ...efforts].map(toOption) : []),
+                ...(effortUsable ? [...extra, ...efforts].map(toOption) : extra.map((e) => el('option', { key: `__extra-${e}`, value: e }, e))),
               ),
             )
           }
@@ -1658,8 +1658,22 @@ window.__ModuleLoader__.load({
                 ),
                 ...(() => {
                   const st = choicesFrom(draft?.batchProvider, effortsState)
-                  if (st.status === 'catalog' || st.status === 'generic') return []
-                  return [el('div', { 'data-dscw-hint': '', key: 'stage-effort-status' }, effortHintFor(st.status, effortsState))]
+                  const out = []
+                  if (st.status !== 'catalog' && st.status !== 'generic') {
+                    out.push(el('div', { 'data-dscw-hint': '', key: 'stage-effort-status' }, effortHintFor(st.status, effortsState)))
+                  }
+                  const stageRows = [
+                    ['cluster', 'stageModelCluster', clusterRef, clusterEfforts],
+                    ['articles', 'stageModelArticles', articlesRef, articlesEfforts],
+                    ['proofread', 'stageModelProofread', proofreadRef, proofreadEfforts],
+                  ]
+                  for (const [stage, labelKey, ref, st2] of stageRows) {
+                    if (!ref) continue
+                    const c = choicesFrom(ref.provider, st2)
+                    if (c.status === 'catalog' || c.status === 'generic') continue
+                    out.push(el('div', { 'data-dscw-hint': '', key: `stage-effort-status-${stage}` }, `${t(labelKey)}：${effortHintFor(c.status, st2)}`))
+                  }
+                  return out
                 })(),
                 el('div', { 'data-dscw-hint': '' }, t('stageOnlyNote')),
                 el('div', { 'data-dscw-hint': '' }, t('stageModelsHint')),
