@@ -120,7 +120,7 @@ flowchart TD
 
 表单改为「顶部分区导航 + 五个分区」的纵向结构（`[data-dscw-nav]` 导航条 + `[data-dscw-sec]` 分区），不再一次铺开多张卡片；导航项由 `SECTIONS` 定义，点击调用 `jumpTo(id)` 滚动到对应分区，滚动时由 `onScroll` 反推高亮当前分区（`top <= 120` 的最靠下一个分区）：
 
-1. **编译模型**（`secCompile`，id `model`）：`batchProvider`、`batchModel`、`batchReasoningEffort`、备选模型（`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`）、`requestLimit`、`emptyStreakLimit`、`leafNoProgressLimit`、`effortByStage`。
+1. **编译模型**（`secCompile`，id `model`）：`batchProvider`、`batchModel`、`batchReasoningEffort`、备选模型（`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`）、`requestLimit`、`emptyStreakLimit`、`leafNoProgressLimit`、`staleFixConcurrency`、`effortByStage`。
 2. **增量策略**（`secIncremental`，id `incremental`）：`updateRung`，以及归入 `tauGroupTitle` 分组的四个阈值 `updateTauNb`、`updateTauGrow`、`updateTauFull`、`updateTauTree`（留空即用上游默认值，标签右侧角标显示默认值）。
 3. **运行与并发**（`secRun`，id `run`）：`enabled`、`updateReminder`、`autoCommit`、`workspaceOnly`、`techdocs`、`searchEnabled`、`searchIndexWaitMs`、`serialProjects`、`parallelProjects`、`articleLanguage`、`binaryPath`。
 4. **调度与排除**（`secSchedule`，id `schedule`）：`mainBranchOnly`、`dirtyWorkspaceTask`、`autoUpdate`、`autoUpdateMin`、`excludePaths`。
@@ -128,7 +128,7 @@ flowchart TD
 
 分区与行布局由局部辅助 `sectionShell(id, title, subtitle, children)`（把分区节点登记到 `secRefs` 供滚动联动）、`row(title, hint, control, opts)` 与 `switchRow(...)` 构造；`pickControl` 从 `modelTrio` / `effortField` / `fallbackPair` 的节点里剥出纯控件，标签与提示统一交给 `row` 渲染。
 
-相比早期版本，`maxConcurrency`、`moduleConcurrency`、`historyCompactionKeep` 三项已从表单与 `SAVE_KEYS` 移除；并发改由 `serialProjects` 与 `parallelProjects`（1–4）表达，新增 `leafNoProgressLimit`（无净进展熔断，0 = 关闭）、`mainBranchOnly`（仅编译主分支）与 `dirtyWorkspaceTask`（脏工作区定时清理，关闭时立即暂停已建任务）。
+相比早期版本，`maxConcurrency`、`moduleConcurrency`、`historyCompactionKeep` 三项已从表单与 `SAVE_KEYS` 移除；并发改由 `serialProjects` 与 `parallelProjects`（1–4）表达，新增 `leafNoProgressLimit`（无净进展熔断，0 = 关闭）、`staleFixConcurrency`（写完叶子后陈旧引用修复的按页并发，1–8，默认 2）、`mainBranchOnly`（仅编译主分支）与 `dirtyWorkspaceTask`（脏工作区定时清理，关闭时立即暂停已建任务）。
 
 所有可持久化字段集中在 `SAVE_KEYS` 白名单中；新增设置项必须同时加入 `SAVE_KEYS` 与渲染代码，否则改动不会落盘。`form.getSnapshot()` 与 `form.subscribe(pull)` 订阅宿主配置快照，仅当 `snapshot.status === 'ready'` 且 `revision` 变化时才用 `structuredClone(snap.value)` 覆盖草稿，避免保存回收读打断用户正在编辑的内容。
 
@@ -159,6 +159,7 @@ flowchart TD
   - `requestLimit`：1–1000 的整数（`invalidRequestLimit`）。
   - `emptyStreakLimit`：0–20 的整数，0 表示关闭；缺字段不拦截老配置（`invalidEmptyStreakLimit`）。
   - `leafNoProgressLimit`：0–30 的整数，0 表示关闭；缺字段不拦截（`invalidLeafNoProgressLimit`）。
+  - `staleFixConcurrency`：1–8 的整数，缺省按默认 2；缺字段不拦截（`invalidStaleFixConcurrency`）。
 - 状态条 `[data-dscw-bar]` 粘底，用 `idle / saving / saved / error` 四种状态与「改动会自动保存 / 保存中… / 已保存 / 保存失败，稍后会重试」文案；仅出错或校验失败时显示「立即重试」按钮；只读快照追加 `readonlyHint`。
 
 ### 模型目录联动

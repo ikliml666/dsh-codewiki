@@ -165,7 +165,7 @@ flowchart TD
 关键判定细节：
 
 1. **`bodyLength(text)`**：剥离 BOM 后按行切分，跳过第一条 `#`～`######` 标题行，剩余内容去掉全部空白后的字符数。为 0 即判 `empty-body`。
-2. **`relativeLinks(text)`**：先用 `stripCode` 对代码块与行内代码做**等长空白替换**，再以 `/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g` 提取目标。跳过纯锚点 `#...` 与带协议头的外链（`http:`、`mailto:`、`data:` 等），反斜杠统一替换为 `/`。等长替换保证匹配偏移与原文一一对应，避免文章里讲解 `[文字](x.md)` 语法示例时被误判成死链。
+2. **`relativeLinks(text)`**：先用 `stripCode` 对代码块与行内代码做**等长空白替换**，再以 `/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g` 提取目标。跳过纯锚点 `#...` 与带协议头的外链（`http:`、`mailto:`、`data:` 等），反斜杠统一替换为 `/`。等长替换保证匹配偏移与原文一一对应，避免文章里讲解 markdown 链接语法示例（方括号包链接文字、圆括号包目标路径）时被误判成死链。
 3. **计划页与落地页双集合**：`plannedPages` 收录 `mapped.entry.source` 与每条 `mapped.articles[].source`；`landedPages` 收录对应 `wikiPath` 的 basename（落地目录是扁平的 `.codewiki/modules/*.md` 与根 `CodeWiki.md`）。只认「本次真的会落地」的页，不认 `collected.pages`——页在产物里却没进映射方案时，链接目标确实不会出现在 wiki 里，就是真死链。
 4. **别名判定**：`ROOT_PAGE_ALIASES = new Set(['README.md', 'overview.md'])` 仅豁免根目录下这两个历史入口别名（命中即视为指向 `WIKI_ENTRY`，入口缺页由 `entry-missing` 单独负责）；子目录里的 `README.md` 仍按真实目标校验。`pageAliases` 负责引擎命名与正文写法不一致的三类固定分歧，且别名命中后仍要复查 `plannedPages`/`landedPages`。
 5. **跨目录与外链豁免**：解析后以 `../` 开头的链接指向仓库源文件，交给阶段 3 的 source 校验；仅当解析目标以 `.md` 结尾且未命中任何合法集合时才报 `dead-link`。
@@ -223,7 +223,7 @@ sequenceDiagram
 - **`buildProofreadPrompt`**：同时给出本页原文、真实页名清单、门报出的失效目标；要求只改链接、不改叙述/标题/代码块/表格/锚点/frontmatter；失效目标有对应真实页则改成相对路径，否则降级为纯文字（保留措辞去掉 `[]()`）；无需改动时输出 `NO_CHANGE`。返回格式为 `<PAGE>` 包裹的完整正文。
 - **`parseProofreadReply(reply)`**：提取 `<PAGE>...</PAGE>` 段并识别末尾 `NO_CHANGE`；返回 `{ ok, unchanged, text }`。
 - **`proofreadPages`**：默认 `DEFAULT_MAX_PAGES = 6`，每篇一次模型请求；只处理 `knownSet` 中存在且 `missingLinksOf` 非空的页。安全性闸门有两道：若原文有 frontmatter 而结果缺 frontmatter，保留原文；若校对后失效链接数没有**严格减少**（`after.length >= missing.length`），保留原文。返回结果 `{ checked, changed, failed, notes }`。
-- **`missingLinksOf(text, source, knownSet)`**：与质量门同源的判据，同时识别 `[文字](x.md)`（经 `scanPageLinks`）与 `[[x]]` / `[[x|文字]]` 两种语法；使用 `stripCode` 忽略代码里的示例；`isExternalTarget` 排除协议外链；对省略 `.md` 的 wiki 词条目标补 `.md` 再判；任一候选写法命中 `knownSet` 即算有效；忽略指向 `../` 的仓外目标。
+- **`missingLinksOf(text, source, knownSet)`**：与质量门同源的判据，同时识别标准 markdown 链接（方括号包文字、圆括号包目标，经 `scanPageLinks` 提取）与 `[[x]]` / `[[x|文字]]` 两种语法；使用 `stripCode` 忽略代码里的示例；`isExternalTarget` 排除协议外链；对省略 `.md` 的 wiki 词条目标补 `.md` 再判；任一候选写法命中 `knownSet` 即算有效；忽略指向 `../` 的仓外目标。
 
 ## 受管进程树终止
 

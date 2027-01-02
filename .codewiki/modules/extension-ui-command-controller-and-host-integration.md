@@ -1,5 +1,5 @@
 ---
-title: Extension_UI,_Command_Controller,_and_Host_Integration 模块概览
+title: Extension_UI,_Command_Controller,_and_Host_Integration 概览
 type: module
 source_files:
   - client.js
@@ -9,96 +9,90 @@ tags: []
 generated_by: fsoft-native
 fsoft_page: Extension_UI,_Command_Controller,_and_Host_Integration.md
 ---
-# Extension_UI,_Command_Controller,_and_Host_Integration 模块概览
+# Extension_UI,_Command_Controller,_and_Host_Integration 概览
 
-## 模块目的
+## 模块定位
 
-`@ikliml666/dsh-codewiki` 的扩展 UI、命令控制器与宿主集成层负责把插件装配进 DeepSeek Harness（DSH），并提供从配置、命令调用、任务调度到面板展示的闭环。它由 `cordis.patch.yml`、`index.js`、`client.js` 三个核心文件组成：前者声明宿主装载入口，中间文件承担命令控制器与宿主集成，后者提供浏览器半侧的设置表单与侧边栏面板。
+`Extension_UI,_Command_Controller,_and_Host_Integration` 是 `@ikliml666/dsh-codewiki` 插件与 DeepSeek Harness（DSH）宿主之间的**集成层**，包含三个文件，覆盖插件全生命周期的「装载 → 服务编排 → 界面呈现」三端：
 
-本模块不实现文档生成算法；编译裁决与执行委托给 `CodeWiki_Generation_Engine_Pipeline`，检索、质量门与持久化底座依托 `Workspace_Search,_Quality,_and_Vendored_FSoft_Platform`。
+- **`cordis.patch.yml`**：随包分发的 cordis bundle patch 清单，以 `insert` 条目声明 `id: codewiki`、`name: "@ikliml666/dsh-codewiki"`，是宿主发现并装载插件的唯一声明式入口，同时以注释记录配置命名空间与安装方式。
+- **`index.js`**：宿主半侧主入口，负责配置 schema、四个模型可调用工具（命令控制器）、常驻编译任务机、本机回环 HTTP 后端、自动扫描调度、产物自动提交与会话系统提示。
+- **`client.js`**：浏览器半侧的 UI 模块，注入设置表单与侧边栏面板，经 `configForms` 读写配置、经回环端点读取任务与仓库数据。
 
-## 架构总览
+本模块**不实现文档生成算法**：编译执行与终态裁决委托给 [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md)，检索工具、质量门、任务持久化与 vendored 平台能力来自 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md)。
 
-图 1：装载、配置、命令控制与界面交互的整体架构。
+## 整体架构
+
+```mermaid
+flowchart TB
+  subgraph PKG["npm 包 @ikliml666/dsh-codewiki"]
+    PATCH["cordis.patch.yml 装载清单"]
+    HOST["index.js 宿主半侧"]
+    CLIENT["client.js 浏览器半侧"]
+  end
+
+  subgraph DSH["DSH 宿主"]
+    LOADER["bundle 装载器与 cordis 服务图"]
+    SERVICES["tools / webServer / llm / workspaceRegistry / configForms / slots / locale"]
+    BROWSER["浏览器宿主页面"]
+  end
+
+  subgraph DOWNSTREAM["下游模块"]
+    PIPELINE["CodeWiki_Generation_Engine_Pipeline runNativeJob 与原生引擎"]
+    PLATFORM["Workspace_Search 检索 质量门 任务存储"]
+  end
+
+  PATCH -->|"insert id=codewiki"| LOADER
+  LOADER --> HOST
+  HOST --> SERVICES
+  SERVICES -->|"工具注册 路由挂载 系统提示注入"| HOST
+  HOST -->|"起进程 收进度 判终态"| PIPELINE
+  HOST -->|"installSearchTools 与 job-store"| PLATFORM
+
+  BROWSER --> CLIENT
+  CLIENT -->|"slots / locale / configForms"| SERVICES
+  CLIENT <-->|"/api/codewiki/jobs, repos, models, model-efforts, control"| HOST
+```
+
+## 宿主编排职责（`index.js`）
 
 ```mermaid
 flowchart LR
-  subgraph SG1["宿主装载层"]
-    A["装载清单 cordis.patch.yml insert id: codewiki"]
-    B["dsh 宿主与 cordis 服务图"]
-    C["浏览器半侧激活扫描"]
-  end
+  CFG["Config / liveConfig<br/>废弃键诊断"]
+  TOOLS["cw / codewiki_generate<br/>codewiki_update / codewiki_progress"]
+  SVC["createJobService<br/>任务机与项目闸门"]
+  HTTP["installWebServer<br/>六个回环端点"]
+  SCHED["autoScan 自动调度<br/>脏工作区清理同步"]
+  COMMIT["autoCommitWiki<br/>系统提示与检索工具"]
 
-  subgraph SG2["宿主半侧 index.js"]
-    D["配置体系 Config / liveConfig / warnRetiredConfigKeys"]
-    E["命令控制器 cw / codewiki_generate / codewiki_update / codewiki_progress"]
-    F["任务机 createJobService 与 autoScan"]
-    G["本机后端 installWebServer 六个回环端点"]
-    H["宿主集成 autoCommitWiki / 搜索工具 / 系统提示"]
-  end
-
-  subgraph SG3["浏览器半侧 client.js"]
-    I["设置表单 CodewikiCard"]
-    J["侧边栏 CodewikiPanel / ReposTab / PanelIcon"]
-    K["宿主能力 slots / locale / configForms"]
-  end
-
-  subgraph SG4["下游能力"]
-    L["编译引擎 CodeWiki_Generation_Engine_Pipeline 与 runNativeJob"]
-    M["工作区底座 Workspace_Search,_Quality,_and_Vendored_FSoft_Platform"]
-    N["外部进程 cw CLI / git / Python 引擎"]
-  end
-
-  A --> B
-  B --> D
-  B --> C
-  C --> I
-  C --> J
-  I --> K
-  J --> K
-  I -->|"configForms.mutate"| D
-  I -->|"GET /api/codewiki/models 与 model-efforts"| G
-  J -->|"GET /api/codewiki/jobs 与 /api/codewiki/repos"| G
-  J -->|"POST /api/codewiki/control"| G
-  D --> E
-  D --> F
-  D --> G
-  E --> F
-  G --> F
-  F --> L
-  F --> N
-  H --> M
+  CFG --> TOOLS
+  CFG --> SVC
+  CFG --> HTTP
+  CFG --> SCHED
+  TOOLS -->|"submit / findActive"| SVC
+  SVC -->|"jobSummary / progressView"| HTTP
+  SVC -->|"runNativeJob"| COMMIT
+  SCHED -->|"generateDef.execute"| TOOLS
+  HTTP -->|"control cancel / compile / confirm / refresh"| SVC
 ```
 
-图 2：从宿主启动到面板渲染与任务推进的主要链路。
+要点包括：原生引擎为唯一编译通道；模型通道仅用宿主已注册 provider/model；`workspaceOnly`、`excludePaths`、`mainBranchOnly`、首次编译确认与顽固 `partial` 暂停等闸门在工具入口、任务机与自动调度三处保持一致；取消只终止引擎进程，落地事务照常完成，半成品绝不推进基线。
 
-```mermaid
-sequenceDiagram
-  autonumber
-  actor U as 用户
-  participant P as cordis.patch.yml
-  participant H as dsh 宿主
-  participant I as index.js
-  participant C as client.js
-  participant R as runNativeJob
+## 浏览器侧界面（`client.js`）
 
-  U->>H: 启动 dsh
-  H->>P: 合并随包装载清单
-  P-->>H: insert id: codewiki, name: @ikliml666/dsh-codewiki
-  H->>I: 装载 Config 与 apply(ctx, config)
-  I-->>H: 注册四个工具、任务机、六个回环端点与自动调度
-  H->>C: 激活浏览器半侧 client.js
-  U->>C: 编辑设置或打开侧边栏面板
-  C->>I: GET /api/codewiki/models、/api/codewiki/repos、/api/codewiki/jobs 或 POST /api/codewiki/control
-  I->>R: 启动原生编译并接收进度帧
-  R-->>I: EngineResult 与阶段进度
-  I-->>C: jobSummary 与 repos 快照
-```
+`client.js` 通过 `window.__ModuleLoader__.load` 注册，声明 `inject: ['slots', 'locale', 'configForms']`，并挂载两处界面：
 
-## 核心组件文档
+1. `plugins.item`（`id = codewiki`）渲染设置卡片 `CodewikiCard`，含顶部分区导航、五项配置分区、500ms 防抖自动保存、`SAVE_KEYS` 白名单校验与模型目录联动。
+2. `main` + `sidebar.panellist` 渲染侧边栏面板 `CodewikiPanel`，含「总览 / 任务 / 设置」三页签，任务页 2s 轮询 `/api/codewiki/jobs`，总览页 10s 轮询 `/api/codewiki/repos`，并实现六步阶段分段带、吞吐徽标与引擎日志折叠区。
 
-| 核心文件 | 作用 | 文档 |
+样式完全基于宿主 `--dsw-alias-*` 变量，深浅主题无需额外适配。
+
+## 组件文档参考
+
+| 组件 | 文档 | 核心内容 |
 | --- | --- | --- |
-| `cordis.patch.yml` | 随包装载清单与配置入口；声明 `id: codewiki` 和裸包名 `@ikliml666/dsh-codewiki`，使宿主启动时装载 `index.js` 并激活浏览器半侧 `client.js`。 | [cordis.patch.yml.md](cordis-patch-yml.md) |
-| `index.js` | 插件主入口、命令控制器与宿主集成；定义 `Config`，注册 `cw`、`codewiki_generate`、`codewiki_update`、`codewiki_progress`，实现 `createJobService`、`installWebServer`、`autoScan`、自动提交、搜索工具与系统提示集成。 | [index.js.md](index-js.md) |
-| `client.js` | 浏览器半侧 UI；通过 `window.__ModuleLoader__.load` 注册，使用 `slots`、`locale`、`configForms` 注入 `CodewikiCard`、`CodewikiPanel`、`ReposTab`、`PanelIcon`，并轮询或提交回环端点。 | [client.js.md](client-js.md) |
+| 宿主入口与命令控制器 | [index.js.md](index-js.md) | `Config` schema、四个工具闸门、`createJobService` 任务机、六个 HTTP 端点、`autoScan` 调度、`autoCommitWiki` 与系统提示 |
+| 浏览器 UI 与宿主集成 | [client.js.md](client-js.md) | `CodewikiCard` 设置表单与自动保存、`CodewikiPanel` 任务面板、`ReposTab` 仓库总览、阶段进度算法与宿主 API 契约 |
+| bundle 装载清单 | [cordis.patch.yml.md](cordis-patch-yml.md) | `insert` 条目语义、`id` 与裸包名约束、bundle 依赖与 `file:///` 两种安装方式、配置整对象替换规则 |
+| 编译引擎与阶段契约 | [CodeWiki_Generation_Engine_Pipeline.md](codewiki-generation-engine-pipeline.md) | `runNativeJob` 裁决链、原生引擎八段进度帧、LLM 桥、质量门与落地器，是 `nativeStage` / `nativePercent` 等数据来源 |
+| 检索、持久化与平台底座 | [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](workspace-search-quality-and-vendored-fsoft-platform.md) | `job-store` 持久化与孤儿接管、NDJSON 日志、`codewiki_search` / `codewiki_read` 工具、更新记录与 vendored FSoft 环境脚本 |

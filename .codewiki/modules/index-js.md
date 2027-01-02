@@ -128,7 +128,7 @@ flowchart TB
 `Config` 使用 `@deepseek-ai/schemastery` 定义全部 `volatile()` 字段，默认覆盖在 `cordis.patch.yml` 的 `codewiki` 条目中。配置读取统一经 `val(x)` 兼容 schemastery 包装对象与普通对象，再由 `liveConfig(config)` 归一化为内部运行参数：
 
 - **编译模型通道**：`batchProvider` / `batchModel` 无默认值，留空会在 `submit` 的唯一模型通道校验中显式报错，杜绝静默空跑；`batchReasoningEffort` 与 `effortByStage` 由模型目录 `reasoning.efforts` 校验（`effortError`），`resolveModelEfforts` 优先 `llm.resolveModelInfo`，兼容 `llm.resolveModel`。备选通道 `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` 必须成对填写或都留空，且不得与主编译模型相同，其思考档位同样经 `resolveModelEfforts` 校验。
-- **并发与预算**：`requestLimit`（默认 100，硬顶 1000）、`emptyStreakLimit`（默认 3，0 关闭）、`leafNoProgressLimit`（默认 6，0 关闭，上限 30）、`serialProjects`（默认 true）/ `parallelProjects`（默认 2，上限 4）。
+- **并发与预算**：`requestLimit`（默认 100，硬顶 1000）、`emptyStreakLimit`（默认 3，0 关闭）、`leafNoProgressLimit`（默认 6，0 关闭，上限 30）、`staleFixConcurrency`（陈旧引用修复并发页数，1–8 的整数，默认 2，缺省/非整数/越界一律退回默认而不静默钳制）、`serialProjects`（默认 true）/ `parallelProjects`（默认 2，上限 4）。
 - **原生引擎**：`nativeEngine`（默认 true）、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`（0 = `DEFAULT_ENGINE_TIMEOUT_MS`），以及增量档位 `updateRung`（`0/1/2/3/3b`）和四个阈值 `updateTauNb/Grow/Full/Tree`。阈值留空返回 `undefined` 交给上游引擎默认，避免插件侧焊死上游默认；非法档位在 `submit` 时由 `updateOptionsOf` 提前抛错。
 - **行为开关**：`autoCommit`、`autoUpdate`/`autoUpdateMin`、`mainBranchOnly`（默认 true）、`dirtyWorkspaceTask`（默认 true）/`dirtyWorkspaceModel`（默认 `workbuddy/hy4.1-flash`）/`dirtyWorkspaceIntervalMin`（默认 30，最小 5）、`workspaceOnly`、`excludePaths`、`articleLanguage`、`updateReminder`、`searchEnabled`、`semanticEnabled`、`searchIndexWaitMs`、`techdocs`、`nativeEngine`。
 

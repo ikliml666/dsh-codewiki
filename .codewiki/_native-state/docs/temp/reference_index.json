@@ -9,17 +9,16 @@
     ],
     "names": [
       "apply",
-      "applyNativeOutput",
       "done",
-      "progress",
-      "restorePre",
-      "runNativeJob",
-      "weakest"
+      "run",
+      "runNativeJob"
     ]
   },
   "Extension_UI,_Command_Controller,_and_Host_Integration": {
     "ids": [],
     "links": [
+      "CodeWiki_Generation_Engine_Pipeline",
+      "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
       "client.js",
       "cordis.patch.yml",
       "index.js"
@@ -27,12 +26,13 @@
     "names": [
       "CodewikiCard",
       "CodewikiPanel",
-      "PanelIcon",
       "ReposTab",
+      "autoCommitWiki",
       "autoScan",
       "createJobService",
-      "installWebServer",
-      "load"
+      "load",
+      "main",
+      "runNativeJob"
     ]
   },
   "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform": {
@@ -174,13 +174,15 @@
     ],
     "names": [
       "apply",
-      "applyNativeOutput",
+      "autoCommitWiki",
       "base",
-      "collectChangeSet",
       "done",
-      "progress",
-      "restorePre",
-      "runEngine"
+      "inspectArticle",
+      "repairArticle",
+      "repairFences",
+      "run",
+      "runCw",
+      "toApplyBlockers"
     ]
   },
   "engine_2": {
@@ -248,17 +250,26 @@
   "engine_3": {
     "ids": [],
     "links": [
+      "CodeWiki_Generation_Engine_Pipeline",
+      "Extension_UI,_Command_Controller,_and_Host_Integration",
+      "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
+      "engine",
+      "engine_2",
       "engine_3_native_run",
       "engine_3_native_state",
-      "engine_3_openai_bridge"
+      "engine_3_openai_bridge",
+      "engine_4"
     ],
     "names": [
       "apply",
+      "archiveDocsTree",
+      "captureDocsDir",
       "chunksToCompletion",
       "done",
-      "engineResult",
       "finishFailureToHttp",
       "finishReasonToOpenAI",
+      "hydrateDocsDir",
+      "isUpdateEligible",
       "mergeUnconsumed",
       "runNativeJob",
       "sseFrame",
@@ -266,7 +277,7 @@
       "stateDocFiles",
       "streamChunkToSse",
       "toLlmRequest",
-      "weakest"
+      "usageToOpenAI"
     ]
   },
   "engine_3_native_run": {
@@ -430,28 +441,20 @@
   "engine_4": {
     "ids": [],
     "links": [
-      "CodeWiki_Generation_Engine_Pipeline",
       "engine_4_entry_protocol",
       "engine_4_output_validation",
       "engine_4_runtime_patches"
     ],
     "names": [
-      "ChannelBreaker",
       "ChannelBreakerTripped",
-      "_ProtocolOnly",
-      "_classify_exception",
-      "_model_config",
-      "_popen_init_utf8",
-      "bridge_progress",
+      "action_generate",
+      "buildWritePlan",
       "cancel",
+      "collectOutput",
       "doctor",
       "done",
-      "emit",
-      "handle_request",
-      "install",
       "progress",
-      "proofreadPages",
-      "terminateProcessTree",
+      "runEngine",
       "validateOutput"
     ]
   },
@@ -1111,7 +1114,6 @@
       "engine_2",
       "engine_3_native_run",
       "engine_5",
-      "engine_5_quality_gate",
       "engine_change_tracking",
       "fsoft-engine",
       "fsoft-engine_graph_probes",
@@ -1340,16 +1342,24 @@
       "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
       "client.js",
       "cordis.patch.yml",
+      "engine",
+      "engine_2",
+      "engine_3",
+      "engine_4",
+      "engine_5",
+      "engine_5_engine",
+      "fsoft-engine",
       "fsoft-engine_graph_probes",
       "fsoft-engine_update_record_and_packaging",
       "fsoft-engine_vendored_regression",
-      "index.js"
+      "index.js",
+      "search"
     ],
     "names": [
+      "apply",
+      "autoScan",
       "createJobService",
       "done",
-      "git",
-      "restorePre",
       "runNativeJob"
     ]
   },
