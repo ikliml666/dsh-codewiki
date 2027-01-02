@@ -237,6 +237,10 @@ class LLMBackend(abc.ABC):
 
     last_usage: dict[str, Any] | None = None
     _usage_ledger: UsageLedger | None = None
+    # True when run_update_agent is safe to run concurrently on different pages
+    # (no process-wide chdir / shared mutable state). Stale fixes use this to
+    # decide whether pages can be repaired in parallel.
+    supports_concurrent_update_agents: bool = False
 
     @property
     def usage_ledger(self) -> UsageLedger:

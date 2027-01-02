@@ -85,6 +85,13 @@
 
 | `module_scope.py` 的 `component_files` / `file_token_counts` / `normalize_module_partition` / `module_file_owners` / `reconcile_module_file_ownership` / `validate_module_file_coverage` 与 `cluster_modules.py` 的 `leaves` 过滤 / `_structural_fallback`、`lib/engine/python/tree_coverage.py` 统一把 `relative_path` 规范化为正斜杠 `/`；`doc_generator.py` 新聚类树在 `validate_module_file_coverage` 前先 `reconcile_module_file_ownership`；`entry.py` 设置 `min_modules_for_super_grouping=10` | 实测 InfinityNikki 依赖图 `Node.relative_path` 是反斜杠而模型回正斜杠路径时，旧代码匹配全部失败导致 `normalize` 返回 `{}` 退化为目录硬切、并误报 `Invalid module file coverage: missing=['android\\...']`；`_structural_fallback` 混用两种分隔符键会抛 `KeyError`；顶层仅 4–10 个模块时额外跑一次串行 super-group LLM（15–30s）收益极低且常被丢弃 |
 
+### 7. 陈旧引用修复（Step 6.2）按页并发出队（`be/updater/stale_scan.py`、`be/backend.py`、`be/pydantic_ai_backend.py`）
+
+| 改动 | 为什么 |
+| --- | --- |
+| `StaleScanner.run` 先扫出全部命中页与条目，再按命中页 `asyncio.gather` 并发修复（`CODEWIKI_STALE_FIX_CONCURRENCY`，默认 3，范围 1–8，超界钳制）；`LLMBackend.supports_concurrent_update_agents` 为假（caw 后端每页 `os.chdir`）时仍走串行；`pages_with_hits` 与 `fixed` 顺序与旧实现一致（按页名排序） | 真机一轮 7 页命中逐页 `await self._fix` 串行跑约 30 分钟（单页 50+ 轮 `str_replace_editor` 工具循环，414 次 view）；每页修复只写自己那页（`allowed_write_paths` 限定）、页间互不依赖 |
+| `PydanticAIBackend.run_update_agent` 在 `finally` 内把本次 `tracked.totals()` 存入局部 `usage` 并返回该值（仍写 `self.last_usage` 兼容旧消费者） | 并发出队时各页完成顺序不定，`with` 之后回读共享 `self.last_usage` 会把先完成者的用量记到另一页的 `CallCost` |
+
 ## 升级上游
 
 1. 拉取新 commit 到临时目录，**逐字节比对**当前本目录与旧 commit，确认本地差异只有上面的魔改点。
