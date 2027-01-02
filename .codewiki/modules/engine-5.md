@@ -1,7 +1,23 @@
 ---
 title: engine_5：工作区检索、原生产物采用门与作业持久化底座
 type: module
-source_files: []
+source_files:
+  - lib/engine/python/search_index.py
+  - lib/engine/python/source_surface.py
+  - lib/engine/python/stage_map.py
+  - lib/engine/python/tree_coverage.py
+  - lib/engine/quality-gate.js
+  - lib/engine/techdocs.js
+  - lib/engine/wiki-links.js
+  - lib/engine/workspace-snapshot.js
+  - lib/git-paths.js
+  - lib/job-logs.js
+  - lib/job-store.js
+  - lib/search/analyzer.js
+  - lib/search/cursor.js
+  - lib/search/rank.js
+  - lib/search/refs.js
+  - lib/search/signals.js
 tags: []
 generated_by: fsoft-native
 fsoft_page: Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md
@@ -84,10 +100,10 @@ flowchart TB
 
 | 子模块 | 文档 | 覆盖范围 |
 | --- | --- | --- |
-| `engine_5_python_runtime` | [overview.md](../../CodeWiki.md) | `lib/engine/python/` 下六个 Python 文件：全量模块并行与 `module_tree.json` 并发合并、agentic 历史压缩、源码分析面排除清单、五段→八段进度映射、未归属文件补挂、只读检索分析入口 |
-| `engine_5_quality_gate` | [overview.md](../../CodeWiki.md) | `quality-gate.js` 采用裁决与基线可推进性、`wiki-links.js` 跨页链接扫描、`techdocs.js` 站点回读、`workspace-snapshot.js` 工作区临时快照 |
-| `engine_5_job_state` | [overview.md](../../CodeWiki.md) | `git-paths.js` git 路径解码与 POSIX 归一、`job-logs.js` NDJSON 黑匣子日志、`job-store.js` `jobs.json` 原子持久化、跨实例所有权与原生通道重放裁决 |
-| `engine_5_workspace_search` | [overview.md](../../CodeWiki.md) | `analyzer.js` 结构分析子进程桥、`rank.js` 图个性化与 RRF 融合、`cursor.js` 分页游标、`refs.js` 内容哈希引用、`signals.js` 上下文信号 |
+| `engine_5_python_runtime` | [engine_5/engine_5_python_runtime.md](engine-5-python-runtime.md) | `lib/engine/python/` 下六个 Python 文件：全量模块并行与 `module_tree.json` 并发合并、agentic 历史压缩、源码分析面排除清单、五段→八段进度映射、未归属文件补挂、只读检索分析入口 |
+| `engine_5_quality_gate` | [engine_5/engine_5_quality_gate.md](engine-5-quality-gate.md) | `quality-gate.js` 采用裁决与基线可推进性、`wiki-links.js` 跨页链接扫描、`techdocs.js` 站点回读、`workspace-snapshot.js` 工作区临时快照 |
+| `engine_5_job_state` | [engine_5/engine_5_job_state.md](engine-5-job-state.md) | `git-paths.js` git 路径解码与 POSIX 归一、`job-logs.js` NDJSON 黑匣子日志、`job-store.js` `jobs.json` 原子持久化、跨实例所有权与原生通道重放裁决 |
+| `engine_5_workspace_search` | [engine_5/engine_5_workspace_search.md](engine-5-workspace-search.md) | `analyzer.js` 结构分析子进程桥、`rank.js` 图个性化与 RRF 融合、`cursor.js` 分页游标、`refs.js` 内容哈希引用、`signals.js` 上下文信号 |
 
 ```mermaid
 flowchart LR
