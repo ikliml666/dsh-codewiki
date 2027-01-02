@@ -112,6 +112,19 @@ graph = {
     "a.py::C1": Node(id="a.py::C1", name="C1", component_type="class", file_path="a.py", relative_path="a.py", source_code="class C1: pass", start_line=1, end_line=1),
     "b.py::C2": Node(id="b.py::C2", name="C2", component_type="class", file_path="b.py", relative_path="b.py", source_code="class C2: pass", start_line=1, end_line=1),
 }
+
+import logging as _logging
+class _LeafLogHandler(_logging.Handler):
+    def emit(self, record):
+        try:
+            m = record.getMessage()
+        except Exception:
+            return
+        if m.startswith("DSH leaf progress:"):
+            print("LEAFLOG " + m)
+_lg = _logging.getLogger("codewiki.src.be")
+_lg.setLevel(_logging.INFO)
+_lg.addHandler(_LeafLogHandler())
 """
 
 
@@ -192,6 +205,15 @@ class CrossTaskCheckpointTests(unittest.TestCase):
         self.assertEqual((docs2 / "B.md").read_text(encoding="utf-8"), "# complete B\n")
         self.assertFalse(store.exists(), "全部叶子完成后断点仓库必须清理")
 
+    def test_each_completed_leaf_emits_dsh_leaf_progress_log(self):
+        """每完成一片叶子必须发一条 DSH leaf progress 日志（面板计数/百分比据此刷新）。"""
+        p = _run_phase(self.docs1, self.repo, resume=True)
+        self.assertEqual(p.returncode, 0, f"{p.stdout}\n{p.stderr}")
+        logs = [l.split("LEAFLOG ", 1)[1] for l in p.stdout.splitlines() if "LEAFLOG " in l]
+        self.assertIn("DSH leaf progress: 0/2 (running) pages=0", logs, logs)
+        self.assertIn("DSH leaf progress: 1/2 (merged) pages=1", logs, logs)
+        self.assertIn("DSH leaf progress: 2/2 (merged) pages=2", logs, logs)
+
     def test_partial_finish_without_crash_keeps_checkpoint_for_next_task(self):
         """叶子撞预算失败导致本轮正常返回时，断点仍保留供下轮续跑。"""
         src = "import fsoft_runtime as fr\n" + _COMMON
@@ -239,6 +261,10 @@ print("STORE_LEFT", (fr.checkpoint_root(r"{self.repo}") / "plan.json").is_file()
         self.assertEqual([x["val"] for x in traces if x["kind"] == "leaf_always_limit_fail"], ["B@200"])
         # 2) record.calls 保留 error，entry._failed_calls_of 读得到（不被洗白成 done）
         self.assertIn("ERRCALLS 1", p1.stdout, p1.stdout)
+        # 失败叶子不落账也不发 merged 进度日志：A 完成是 1/2，不能被 B 推成 2/2
+        leaf_logs = [l.split("LEAFLOG ", 1)[1] for l in p1.stdout.splitlines() if "LEAFLOG " in l]
+        self.assertIn("DSH leaf progress: 1/2 (merged) pages=1", leaf_logs, leaf_logs)
+        self.assertNotIn("DSH leaf progress: 2/2 (merged) pages=2", leaf_logs, leaf_logs)
         # 3) B.md 已回滚到基线内容（而非半成品 "# partial B"），且断点未清
         self.assertEqual((self.docs1 / "B.md").read_text(encoding="utf-8"), "BASELINE_B\n")
         store = fr.checkpoint_root(self.repo)

@@ -388,6 +388,11 @@ def release_detail_tap(tap):
         _reset_detail()
 
 
+def _leaf_progress_ready():
+    """增量串行叶子进度可用：有活跃叶子进度且知道本轮叶子总数。"""
+    return bool(_DETAIL.get("leaf_active") and _DETAIL.get("leaf_total", 0) > 0)
+
+
 def detail_suffix():
     """当前正在处理的模块名，拼进进度帧 message；没有就返回空串。
 
@@ -397,7 +402,7 @@ def detail_suffix():
     try:
         module = _DETAIL["module"]
         phase = _DETAIL["phase"]
-        if _DETAIL.get("leaf_active") and _DETAIL.get("leaf_total", 0) > 0 and phase != "parse" and phase != "parse-start":
+        if _leaf_progress_ready() and phase != "parse" and phase != "parse-start":
             suffix = f"，已完成 {_DETAIL['leaf_done']}/{_DETAIL['leaf_total']} 个模块"
             if module and phase == "leaf":
                 m = module if len(module) <= _DETAIL_MAX_LEN else module[: _DETAIL_MAX_LEN] + "…"
@@ -703,7 +708,7 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
         if mode["incremental"] or int(stage or 0) == 3:
             # 增量并行按批合并：页面文件要等一整批叶子全部跑完才一次性 copy 回 docsDir，
             # 大叶子一批跑十几分钟时 written_now 一直是 0。有叶子计数就用真实合并进度。
-            if _DETAIL.get("leaf_active") and _DETAIL.get("leaf_total", 0) > 0:
+            if _leaf_progress_ready():
                 return articles_percent(_DETAIL["leaf_done"], _DETAIL["leaf_total"])
             return articles_percent(written, expected_total(written))
         if int(stage or 0) == 2 and not mode["incremental"] and stage_progress < 1.0:
@@ -747,6 +752,10 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
         return changed
 
     def display_written(written):
+        # 增量轮有叶子进度时，已写篇数就是已完成叶子数：written 是「相对基线改动的
+        # 文档路径数」，文档总数就那么多篇，第一帧就会饱和在总数上，永远不会再涨。
+        if mode["incremental"] and _leaf_progress_ready():
+            return _DETAIL["leaf_done"]
         return _DETAIL["pages_written"] if (mode["incremental"] and _DETAIL["pages_written"] > 0) else written
 
     def emit(stage, stage_progress, message, force=False):

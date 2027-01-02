@@ -109,7 +109,7 @@ A repository-level code-wiki compiler for DeepSeek Harness. It turns a repositor
 
 ## 进度与日志
 
-面板的任务卡把引擎阶段画成分段进度条，只画已执行的阶段，未执行的留成底色，不预先铺满颜色。写文章阶段按「已写篇数 / 本轮起始篇数」插值；「准备中」展开成 `env` / `graph` / `cluster` 三段，其中解析代码图按已解析文件数推进，而不是整段停在 0%。
+面板的任务卡把引擎阶段画成分段进度条，只画已执行的阶段，未执行的留成底色，不预先铺满颜色。写文章阶段按「已写篇数 / 本轮起始篇数」插值（增量轮按「已完成叶子数 / 本轮活跃叶子总数」插值，每完成一片叶子刷新一次）；「准备中」展开成 `env` / `graph` / `cluster` 三段，其中解析代码图按已解析文件数推进，而不是整段停在 0%。
 
 引擎事件逐条追加到**仓库外**的 NDJSON（默认 `%TEMP%/dsh-codewiki-logs/<jobId>.ndjson`，可用 `DSH_CODEWIKI_LOG_DIR` 改目录、`DSH_CODEWIKI_LOG_MAX_BYTES` 改单文件上限，默认 2MB，超限保留后半段现场）。进度帧按「阶段|百分比|篇数」去重后入档，避免把桥请求失败、stderr、阶段切换这些真正有用的事件挤出去。查看方式三选一：面板任务卡里可展开的「引擎日志」块、`GET /api/codewiki/logs?jobId=&limit=`（默认 200 条，带字节数与错误行计数）、或直接翻那个文件。日志写不进去不会静默：`job.logError` 会说明，并在 notes 里提示后续只在内存里保留最近 40 条。
 

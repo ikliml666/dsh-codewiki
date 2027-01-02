@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- **增量面板「已写 N 篇」与百分比整轮不动（一直停在文档总数 31 篇）**：① `fsoft_runtime` 补回叶子进度日志发射端——冻结计划确定后发 `DSH leaf progress: done/total (running) pages=done`，每片叶子成功落账后发 `(merged)` 版本，`entry.py` 的 `_DetailHandler` 据此推进 `leaf_done/leaf_total`，10 秒心跳帧按 `articles_percent(leaf_done, leaf_total)` 刷新百分比；② `entry.display_written` 在增量轮 `leaf_active` 时改报 `leaf_done`（0 篇也如实报 0），不再回退到 `written_now()` 的「相对基线改动路径数」——该数上限就是文档总数，第一帧即饱和；③ `codewiki_progress` 活动期「写 N 篇」优先用 `nativePagesWritten`（终态仍用真实写入篇数）。
 - **重聚类父路径多层时抛 `KeyError: 'engine_5'` 中断增量（任务显示部分完成）**：`_recluster` 回写重聚类子树前用 `cursor = cursor[seg]` 逐段下钻，第一段取到模块 info 后第二段直接在 info 字典里找模块名，父路径长度 ≥ 2（如 `("Workspace_Search...", "engine_5")`）必抛 `KeyError: '<模块名>'`，异常未被捕获、更新器中断，本轮已写内容被判 partial。改为前段经 `children` 下钻、末段节点清空 `children`；新增多层父路径重聚类测试。
 - **断点临时目录触发存量体检回滚 + 无 frontmatter 正文被错误剥段 + 孤儿页反复落盘（三者叠加导致「写 24 篇却整批回滚 failed / 顽固 partial」）**：
   1. **`lib/engine/apply-plan.js` 忽略 `.codewiki/temp/`**：`isArticleProductPath` 与 `auditExistingArticles` 跳过 `temp/`（引擎断点快照、依赖图等工作目录），不再把 `temp/dsh-leaf-checkpoint/base/*.md` 无 frontmatter 的基线快照当成存量坏页写进 `heal.repairs` 污染写集、触发整批回滚。

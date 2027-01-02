@@ -2917,6 +2917,7 @@ function progressToolDefinition(cfg, svc) {
                 progress: { oneOf: [{ type: 'number' }, { type: 'null' }] },
                 writtenCount: { type: 'number' },
                 failedCount: { type: 'number' },
+                nativePagesWritten: { oneOf: [{ type: 'number' }, { type: 'null' }], description: '原生引擎已完成叶子数（增量轮）：活动期「写 N 篇」优先取它，终态回退 writtenCount' },
                 cancelRequested: { type: 'boolean' },
                 taskList: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, state: { type: 'string' } } } },
                 batchProgress: { oneOf: [{ type: 'object' }, { type: 'null' }] },
@@ -2962,7 +2963,8 @@ function progressToolDefinition(cfg, svc) {
         const lines = [`codewiki_progress：${value.jobs.length} 个任务`]
         for (const j of value.jobs) {
           const pct = j.progress === null ? '' : ` ${j.progress}%`
-          const head = `${j.id} ${j.cwd}｜${j.kind}/${j.scope}｜stage=${j.stage}${pct}｜写 ${j.writtenCount} 篇/失败 ${j.failedCount}${j.cancelRequested ? '｜取消中' : ''}`
+          const written = !JOB_TERMINAL.has(j.stage) && typeof j.nativePagesWritten === 'number' ? j.nativePagesWritten : j.writtenCount
+          const head = `${j.id} ${j.cwd}｜${j.kind}/${j.scope}｜stage=${j.stage}${pct}｜写 ${written} 篇/失败 ${j.failedCount}${j.cancelRequested ? '｜取消中' : ''}`
           lines.push(head)
           if (typeof j.tps === 'number' && j.tps > 0) lines.push(`  吞吐：${j.tps} tok/s（生成阶段：输出 token / 解码耗时，最近 200 次请求${typeof j.avgTtftMs === 'number' ? `；首 token 平均等待 ${j.avgTtftMs} ms` : ''}）`)
           if (j.usage && (j.usage.inputTok || j.usage.outputTok)) lines.push(`  用量：输入 ${j.usage.inputTok} / 输出 ${j.usage.outputTok} tok${j.usage.requests ? `，${j.usage.requests} 次请求` : ''}`)
