@@ -87,7 +87,7 @@ flowchart TB
 - `stripCode` 来自 [engine.md](../engine.md) 覆盖的 `article-contract.js`；`applyNativeOutput` 的写盘/回滚语义也在 [engine.md](../engine.md)。
 - `gateNativeOutput`、`toQualityIssues`、`isWikiOnly`、`scanPageLinks`、`isExternalTarget`、`toPosix` 见 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](../../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md)。
 - `runEngine` 的引擎协议与静默/超时检测见 [engine.md](../engine.md) 与 [engine_4_entry_protocol.md](engine_4_entry_protocol.md)；Python 侧补丁见 [engine_4_runtime_patches.md](engine_4_runtime_patches.md)。
-- 宿主侧任务取消入口（`index.js::cancel`、`onAbort`）见 [Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md](../../Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md)。
+- 宿主侧任务取消入口（`index.js::cancel`、`onAbort`）见 [Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md](../../Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md)：`cancel(jobId)` 本身不直接杀进程，而是把任务标成 `cancelRequested`、记一条「将在本轮收尾」的日志，并对该任务的执行器调用 `AbortController.abort()`（排队中且还没有执行器的任务立即判 `cancelled` 落盘）。
 
 ## 产物读取与校验流程
 

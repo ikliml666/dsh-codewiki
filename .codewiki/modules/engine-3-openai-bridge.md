@@ -303,7 +303,7 @@ sequenceDiagram
 
 ## 配置与运行环境
 
-本模块自身无配置项；相关设置由宿主插件配置提供，见 [cordis.patch.yml](cordis-patch-yml.md) 与 `index.js` 的 `Config`：`batchProvider`、`batchModel`、`batchReasoningEffort`、`effortByStage`、`emptyStreakLimit`、`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`。`apply` 在启动/重载时会对比 raw 配置键与 `Config` 的键集，对插件已不认识的废弃键发出警告（其值会被静默忽略），因此旧键不会悄悄退回默认值。运行包与依赖声明见 [package.json](fsoft-engine.md)（Node ≥ 24.9.0，DSH ≥ 0.2.0-rc.0 < 0.5.0-0），Python 环境安装脚本见 [setup-env.sh](fsoft-engine.md)。
+本模块自身无配置项；相关设置由宿主插件配置提供，见 [cordis.patch.yml](cordis-patch-yml.md) 与 `index.js` 的 `Config`：`batchProvider`、`batchModel`、`batchReasoningEffort`、`effortByStage`、`emptyStreakLimit`、`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`。运行包与依赖声明见 [package.json](fsoft-engine.md)（Node ≥ 24.9.0，DSH ≥ 0.2.0-rc.0 < 0.5.0-0），Python 环境安装脚本见 [setup-env.sh](fsoft-engine.md)。
 
 ## 关联文档
 

@@ -29,7 +29,7 @@ fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine/engine_article_governance
 | --- | --- | --- |
 | `lib/article-contract.js` | `TYPE_BY_DIR`、`ROOT_TYPES`、`REQUIRED_SECTIONS`、`REQUIRED_FIELDS`、`NATIVE_ARTICLE_OPTS`、`SEVERITY` | 文章类型、章节与问题分级的统一常量 |
 | `lib/article-contract.js` | `parseFrontmatter`、`parseYamlLite`、`extractSections`、`fencesBalanced`、`collectWikiLinks`、`stripCode`、`hasDuplicateFrontmatter`、`inspectArticle` | 纯函数解析与契约检查主入口 `inspectArticle` |
-| `lib/article-repair.js` | `assemble`、`repairFences`、`repairArticle`、`repairArticleInner` | 存量页「keep / repair / drop」判定与就地修补 |
+| `lib/article-repair.js` | `assemble`、`repairFences`、`repairArticle`、`repairArticleInner` | 存量页「keep / repair / drop」判定与就地修补；`repairArticle` 是入口，流程主体在 `repairArticleInner`，出口再校验并重建真 YAML frontmatter |
 | `lib/compiled-wiki.js` | `isVisibleWikiPath`、`hasCompiledWiki` | 判定 `.codewiki/` 下是否存在可见文章 |
 
 ## 架构与依赖关系
@@ -51,18 +51,18 @@ flowchart TB
   end
 
   AC -->|"import scanPageLinks"| WL
-  AR -->|"import TYPE_BY_DIR, parseFrontmatter, stripCode<br/>+ YAML.parse（parseRealFmObject）"| AC
+  AR -->|"import TYPE_BY_DIR, parseFrontmatter, stripCode"| AC
   AP -->|"inspectArticle + NATIVE_ARTICLE_OPTS"| AC
   AP -->|"repairArticle"| AR
   QG -->|"inspectArticle + NATIVE_ARTICLE_OPTS"| AC
   QG -->|"repairFences"| AR
-  IDX -->|"hasCompiledWiki"| CW
+  IDX -->|"首次编译确认：job 历史 + cw status"| CW
   OUT -->|"source-missing / dead-link 单独判"| QG
 ```
 
 依赖要点：
 
-- `lib/article-repair.js` 单向依赖 `lib/article-contract.js`（复用 `TYPE_BY_DIR`、`parseFrontmatter`、`stripCode`）与第三方 `yaml`（`parseRealFmObject` 用它严格解析 frontmatter 块），不存在循环依赖。
+- `lib/article-repair.js` 单向依赖 `lib/article-contract.js`（复用 `TYPE_BY_DIR`、`parseFrontmatter`、`stripCode`），不存在循环依赖；另用严格 YAML 解析校验 frontmatter 是否合法（`parseRealFmObject`）。
 - `lib/article-contract.js` 仅引入 `node:path` 与 `./engine/wiki-links.js` 的 `scanPageLinks`，**不接触文件系统**，因此可直接单测；真正的落盘闸门由 `index.js` / `apply-plan.js` 调用它完成。
 - `lib/compiled-wiki.js` 是唯一读盘的组件，使用 `node:fs` 迭代 `.codewiki/`。
 
@@ -111,7 +111,7 @@ flowchart TB
 
 ### 解析与扫描函数
 
-- `parseFrontmatter(content)`：只认文首第一个 `---` 块（会剥离 BOM、兼容 `\r\n`），返回 `{ fields, body, endLine, closed, raw }`；未闭合时 `fields: null`。闭合标记必须**顶格**（`^---\s*$`）：块标量或正文里缩进的「  ---」属于内容，不能截断 frontmatter。
+- `parseFrontmatter(content)`：只认文首第一个 `---` 块（会剥离 BOM、兼容 `\r\n`），返回 `{ fields, body, endLine, closed, raw }`；未闭合时 `fields: null`。闭合标记必须**顶格**（`/^---\s*$/`）：块标量或正文里缩进的「  ---」属于内容，不能截断 frontmatter。
 - `parseYamlLite(raw)`：无依赖极简 YAML，支持 `key: value`、行内 `[a, b]` 与 `key:` 后跟 `- item` 列表；`unquote` 对双引号标量优先 `JSON.parse` 以正确还原转义序列（如 `"C:\\src\\a.py"`），失败回退切引号以兼容 YAML 专有的 `\e`；单引号标量按 YAML 规则将 `''` 还原为 `'`。
 - `extractSections(body)`：扫描围栏外的 `## 标题`，返回 `[{ title, content, line }]`；围栏内的 `##` 不算章节。
 - `fencesBalanced(body)`：统计 `` ``` `` / `~~~` 围栏标记数量是否为偶数，返回 `{ balanced, count }`。
@@ -166,39 +166,40 @@ flowchart TD
 3. frontmatter 未闭合（有字段但少了结束 `---`，导致 `parseFrontmatter` 连正文都读不出）；
 4. `type` 与目录不符（如 `learnings/` 下写成 `type: module`），以及嵌套的 `frontmatter:` 块、空章节、代码围栏奇偶错误。
 
-删掉这些页等于因格式问题销毁内容，留着则让基线永久推不动。因此 `repairArticle` 先修，修不动才删；**判删的唯一依据是正文里混进了模型的思考/提示原文**（提示回显描述的是一段不存在的施工对话，修掉开头也改变不了内容本身是错的）。
+删掉这些页等于因格式问题销毁内容，留着则让基线永久推不动。因此 `repairArticle` 先修，修不动才删；**判删的唯一依据是正文里混进了模型的思考/提示原文**（提示回显描述的是一段不存在的施工对话，修掉开头也改变不了内容本身是错的）。此外，闭合但 YAML 根本不合法（解析不出带 `title` / `type` 的对象）的 frontmatter 壳也会被剥掉、按纯正文重建，而不是判删。
 
 ### `LEAK_MARKERS` 判删指纹
 
 只检查文首前 24 行且经 `stripCode` 剥离代码后的文本：正文中引用日志或对话是正常写法，只有正文前的元话语才算泄漏。涵盖英文提示语（`I will now ...`、`Here is the ...`、`The user wants to ...`、`TASK AS OF THIS BLOCK`、`### Compression of Compressed Context`）、中文元话语（`以下是基于…`、`根据你提供的…`、`我注意到你提供`、`你的任务要求`、`压缩对话范围` / `压缩上下文` / `压缩 mN`）以及作者角色提示（`你是 CodeWiki 文章作者`）。其中压缩块标题与 TASK 行是两个独立来源，缺一条都会漏掉整批泄漏页。
 
-### `repairArticle(text, rel)` 决策流程
+### `repairArticle(text, rel)` / `repairArticleInner(text, rel)` 决策流程
 
 ```mermaid
 flowchart TD
-  A["repairArticle(text, rel)<br/>→ repairArticleInner(text, rel)"] --> B{"原文非空？"}
+  A["repairArticle(text, rel)"] --> B{"原文非空？"}
   B -->|否| DROP1["drop：正文为空"]
   B -->|是| C["剥外层 markdown 围栏<br/>含未闭合围栏的开头行"]
-  C --> D{"frontmatter 闭合且 YAML 解析后<br/>仍有 title/type？"}
+  C --> D{"parseFrontmatter 成功且<br/>真 YAML 解析出 title/type 锚点？"}
   D -->|是| D1["unwrapNestedFm 展开嵌套块<br/>fillFields 补必填字段<br/>按 rel 首段目录纠正 type"]
   D1 --> D2{"有改动？"}
   D2 -->|是| REP1["repair：assemble(fm, body)"]
   D2 -->|否| KEEP1["keep：src"]
-  D -->|否| D3{"有闭合 fm 块但 YAML 解析不了？"}
-  D3 -->|是| D4["丢弃坏 fm 壳，只留正文"]
-  D3 -->|否| E0["定位 fmStart（真正的 frontmatter 起点）"]
-  D4 --> E0
-  E0 --> E["并回溯代码围栏起点 bodyStart"]
-  E --> F{"bodyStart > 0、前言是短前言<br/>且切口后存在合法 frontmatter？"}
+  D -->|"否（闭合但 YAML 坏时先丢 fm 壳）"| E["定位 fmStart（isRealFrontmatterAt 命中的 --- 起点）<br/>并回溯代码围栏起点 bodyStart"]
+  E --> F{"是短前言（无标题、非空行 ≤10）<br/>且切口后存在真 frontmatter？"}
   F -->|是| F1["剥掉前言后递归 repairArticle"]
   F1 --> REP2["repair：拼接剥前言结果"]
   F -->|否| G{"文首 24 行命中 LEAK_MARKERS？"}
   G -->|是| DROP2["drop：文首混进模型输出"]
   G -->|否| H{"首行是 --- 或 --- frontmatter<br/>且首个标题位于其后？"}
-  H -->|是| H1["补结束 ---、展开嵌套块、fillFields<br/>解析后仍需通过 hasAnchor"]
+  H -->|是| H1["补结束 ---、展开嵌套块、fillFields<br/>真 YAML 有 title/type 锚点才组装"]
   H1 --> REP3["repair：assemble(fmText, body)"]
   H -->|否| I["按目录补一份 frontmatter"]
   I --> REP4["repair：assemble(fillFields('', body), body)"]
+  REP1 --> W["repairArticle 出口：真 YAML 有 title/type 锚点则原样返回，<br/>否则剥掉坏 fm 壳并用纯正文重建闭合 frontmatter"]
+  KEEP1 --> W
+  REP2 --> W
+  REP3 --> W
+  REP4 --> W
 ```
 
 关键细节：
@@ -210,14 +211,10 @@ flowchart TD
 - `fenceOpeningAt`：切分 `---` 前若落在代码围栏内部，必须回溯到围栏起点，否则修完的正文会缺少配对的围栏开头。
 - `assemble(fmText, body)`：拼回 `---\n<fm>\n---\n\n<body>\n`，是 `repair` 结果的统一输出格式。
 - `dirTypeOf(rel)` 无对应类型时返回 `keep`（不为未知目录臆造 frontmatter）。
-- `repairArticleInner(text, rel)`：修复流程本体（上图的全部判定都发生在这里）。
-- `repairArticle(text, rel)`：外层收尾。取 `repairArticleInner` 的结果，若结果以顶格 `---` 起头，就再解析一次其 frontmatter 块；YAML 解析不出对象或对象缺少 `title` / `type`（`hasAnchor`）时，按情形三把纯正文重建成一份闭合 frontmatter（`body` 为空则只交出正文）；`drop` 与无需重建的结果原样返回，`reasons` 追加 `原 frontmatter 非合法 YAML，…`。
-- `parseRealFmObject(fmText)`：用 `yaml` 的 `YAML.parse(..., { strict: true, uniqueKeys: false })` 严格解析 frontmatter 块，解析失败或结果不是普通对象时返回 `null`。
-- `hasAnchor(obj)`：`title` 或 `type` 至少有一个、且两者都不是对象（数组）才算是可用 frontmatter；没有锚点的块一律当坏壳丢弃。
-- `isRealFrontmatterAt(lines, idx)`：某行 `---` 之后必须存在**顶格**闭合的 `---`、块内是非空 YAML 对象且通过 `hasAnchor`，才算真正的 frontmatter 起点；正文中间的 `---` 分隔线不会被当成起点而切掉前半篇。
-- 前言判定收窄为「短前言」：`fmStart` 之前非空行 ≤ 10 行且不含任何 `#` 标题才允许剥；切口后的 `---` 也必须通过 `isRealFrontmatterAt`。
-- 情形二补未闭合 frontmatter 时，`fillFields` 的结果需经 `hasAnchor(parseRealFmObject(...))` 校验；不通过则落到情形三（纯正文重建），不产出坏 fm。
-- 外层与 `inspectArticle` 都把闭合 `---` 认作**顶格**行（`^---\s*$`）：块标量里缩进的 `  ---` 属于内容；frontmatter 块闭合但 YAML 本身坏了时，修复器一律丢弃坏壳、用纯正文重建，正文不受损失。
+- `parseRealFmObject(fmText)` + `hasAnchor(obj)`：用严格 YAML 真解析 frontmatter 文本，要求结果是普通对象且含 `title` / `type` 之一（两者若存在也不能是对象或数组）。只有「真 YAML + 有锚点」才算合法 frontmatter，`---` 之间塞了奇怪文本的壳会被判坏。
+- `isRealFrontmatterAt(lines, idx)`：判断第 `idx` 行的 `---` 是否开启一段真正的 frontmatter——向下找到顶格闭合 `---`，其间内容须真 YAML、非空且带锚点；正文里偶发的 `---` 因此不会被当成起点。
+- 短前言门槛：只有文首那一块「无 Markdown 标题、非空行 ≤10」的前言才允许被剥，剥完再递归 `repairArticle`；正文中间的 `---` 绝不当前言起点。
+- `repairArticle` 与 `repairArticleInner` 两段式：`repairArticleInner` 承担上述主体流程，`repairArticle` 在其结果上再复核一次——若结果仍以 `---` 开头、但 `parseRealFmObject` 解析不出带锚点的对象，就剥掉坏 fm 壳、用纯正文重建闭合 frontmatter（`reasons` 追加「原 frontmatter 非合法 YAML」）。
 
 ### `repairFences(text)` 就地修围栏
 
@@ -239,7 +236,7 @@ flowchart TD
 
 `hasCompiledWiki(cwd)` 从 `<cwd>/.codewiki` 深度优先迭代：跳过 `_` 开头的目录/文件，遇到第一个可见文章即返回 `true`；目录不存在（`ENOENT` / `ENOTDIR`）视为「未编译」返回 `false`，**其他读盘错误向上抛**，避免把权限或 I/O 故障误判成「未编译」。
 
-这一判据与 [engine_apply_plan](engine-apply-plan.md) 的 `isArticleProductPath`、`auditExistingArticles` 以及 `cw index` 的忽略规则（相对 `.codewiki/` 路径以 `_` 开头即跳过）保持对齐；注意判的是**完整路径前缀**而非每一段，因此 `.codewiki/modules/_draft.md` 会被 `cw index` 收录，不属于隐藏页。`hasCompiledWiki` 在 `index.js::apply` 的自动调度中参与「首次编译确认」：仅当仓库「没有编译历史 + 没有已编译 Wiki」时登记到 `pendingConfirm` 等待用户确认，不由调度器擅自替用户决定是否生成 Wiki。
+这一判据与 [engine_apply_plan](engine-apply-plan.md) 的 `isArticleProductPath`、`auditExistingArticles` 以及 `cw index` 的忽略规则（相对 `.codewiki/` 路径以 `_` 开头即跳过）保持对齐；注意判的是**完整路径前缀**而非每一段，因此 `.codewiki/modules/_draft.md` 会被 `cw index` 收录，不属于隐藏页。`hasCompiledWiki` 属于本模块对外的「这个仓库有没有已编译 Wiki」判定能力；宿主侧 `index.js::apply` 的自动调度改用「job 历史 + `cw status` 的 `missing` / `uncompiled` 判态」做首次编译确认：仅当仓库「没有编译历史 + 没有已编译 Wiki」时登记到 `pendingConfirm` 等待用户确认，不由调度器擅自替用户决定是否生成 Wiki。两者口径一致（都只把「有可见 `.md` 文章」视为已编译），因此本模块的判定仍可作为校验入口复用。
 
 ## 四、端到端治理数据流
 
@@ -260,7 +257,7 @@ sequenceDiagram
   A->>C: auditExistingArticles → inspectArticle(NATIVE_ARTICLE_OPTS, articlePath)
   C-->>A: 存量 error 清单
   A->>R: healExistingArticles → repairArticle(text, inner)
-  R-->>A: repairs[] / drops[]
+  R-->>A: repairs[] / drops[]（repairArticleInner 主体 + repairArticle 出口复核 fm）
   A->>A: drops 并入 deleteFiles，roundKind 判定
   A->>D: 写 repairs + 合格页 + 删孤儿/泄漏页（同事务）
   A->>D: cw index + 链接规范化 + findArticlesMissingFromIndex
@@ -302,7 +299,7 @@ flowchart LR
 1. **纯函数边界**：`article-contract.js` 与 `article-repair.js` 不碰文件系统，所有磁盘能力通过 `cwd`、`fsImpl`、`allowedLinks` 等参数注入；只有 `compiled-wiki.js` 读盘。新增判据应保持这一边界以便单测。
 2. **单一口径**：`quality-gate.js::checkRendered` 与 `apply-plan.js::auditExistingArticles` 都必须带 `NATIVE_ARTICLE_OPTS` 调用 `inspectArticle`；两处各写一套判据已经漂移过一次。
 3. **代码不是语义**：链接收集、重复 frontmatter 检测、泄漏指纹判定均需跳过围栏/行内代码；`stripCode` 的等长占位契约不可破坏。
-4. **先修后删**：只有 `LEAK_MARKERS` 命中的文首模型输出原文才判 `drop`；四类格式缺陷一律修。新增泄漏形态时只扩 `LEAK_MARKERS`，不要扩大判删范围。frontmatter 是否可用由 `parseRealFmObject` + `hasAnchor` 判定——YAML 坏掉或缺少 `title` / `type` 的 fm 壳一律丢弃、用纯正文重建，删页从来不是坏 YAML 的处置手段。
+4. **先修后删**：只有 `LEAK_MARKERS` 命中的文首模型输出原文才判 `drop`；四类格式缺陷一律修（坏 YAML 的 frontmatter 壳也属可修项，剥壳后按纯正文重建）。新增泄漏形态时只扩 `LEAK_MARKERS`，不要扩大判删范围。
 5. **改正文必重建索引**：任何写盘（含 `repairs`）都须与 `cw index` 同事务，索引失败或索引缺页整体回滚；`idle` 轮因此不落修复结果。
 6. **路径可见性一致**：`_architecture.md` 等以 `_` 开头的文件属于受管状态/隐藏页，不参与文章体检与索引收录；`isVisibleWikiPath` 与 `cw index` 规则变更需同步。
 
@@ -315,6 +312,6 @@ flowchart LR
 | [engine_protocol_client](engine-protocol-client.md) | 引擎协议客户端，产出供质量门裁决的原始结果 |
 | [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md](engine-5.md) | 提供 `quality-gate.js`、`wiki-links.js`（`scanPageLinks` / `rewritePageLinks` / `isExternalTarget`）与搜索侧可见路径判据 |
 | [CodeWiki_Generation_Engine_Pipeline](codewiki-generation-engine-pipeline.md) | 整体编译流水线、`output.js` 的 `source-missing` / `dead-link` / `pageAliases` 判据 |
-| [Extension_UI,_Command_Controller,_and_Host_Integration](extension-ui-command-controller-and-host-integration.md) | 宿主 `index.js` 使用 `hasCompiledWiki` 参与首次编译确认与自动调度 |
+| [Extension_UI,_Command_Controller,_and_Host_Integration](extension-ui-command-controller-and-host-integration.md) | 宿主 `index.js::apply` 的自动调度负责首次编译确认（job 历史 + `cw status` 判态）；本模块的 `hasCompiledWiki` 提供同口径的存在性判定 |
 
-运行环境由 `package.json` 声明（Node `>=24.9.0`、`dsh >=0.2.0-rc.0 <0.5.0-0`，运行时仅依赖 `@deepseek-ai/schemastery`、`@vscode/ripgrep` 与 `yaml`——`lib/article-repair.js` 的 `parseRealFmObject` 用它严格解析 frontmatter）；插件加载与 `nativeEngine` 等配置见 `cordis.patch.yml`，原生引擎环境脚本见 `tools/fsoft-engine/setup-env.sh`。
+运行环境由 `package.json` 声明（Node `>=24.9.0`、`dsh >=0.2.0-rc.0 <0.5.0-0`，运行时仅依赖 `@deepseek-ai/schemastery` 与 `@vscode/ripgrep`）；插件加载与 `nativeEngine` 等配置见 `cordis.patch.yml`，原生引擎环境脚本见 `tools/fsoft-engine/setup-env.sh`。

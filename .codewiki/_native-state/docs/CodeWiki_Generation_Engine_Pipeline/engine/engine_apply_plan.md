@@ -46,7 +46,7 @@ flowchart TB
     CONTRACT["contract.js<br/>BLOCKER_KINDS"]
     AC["article-contract.js<br/>parseFrontmatter / inspectArticle / NATIVE_ARTICLE_OPTS"]
     AR["article-repair.js<br/>repairArticle"]
-    GP["git-paths.js<br/>decodeGitPaths / withQuotepathOff / toPosix"]
+    GP["git-paths.js<br/>decodeGitPaths / withQuotepathOff / toPosix<br/>addWikiPaths"]
   end
 
   subgraph hosts["宿主注入 deps 与外部命令"]
@@ -85,9 +85,9 @@ flowchart TB
 | `checkWriteTargets` | 纯函数 | 写集校验，不碰磁盘；返回 `{ok, targets, problems}` |
 | `checkDeleteTargets` | 校验 | 删除集校验，与写集共用 `checkTargetPath`，另拒目录目标 |
 | `verifyCommitScope` | 校验 | 反查提交是否只动 wiki 产物范围 |
-| `commitWikiArtifacts` | 默认提交器 | 内置小提交器，安全边界对齐 `autoCommitWiki` |
+| `commitWikiArtifacts` | 默认提交器 | 内置小提交器，安全边界对齐 `autoCommitWiki`；暂存经 `git-paths.js` 的 `addWikiPaths` 完成 |
 | `toApplyBlockers` | 转换 | 落地问题 → 契约 `BLOCKER_KINDS`，并对未登记类别抛错 |
-| `isArticleProductPath` | 判据 | 判断是否为正式文章 `.md`（`.codewiki/` 下且路径各段不以 `_` 开头） |
+| `isArticleProductPath` | 判据 | 判断是否为正式文章 `.md`（`.codewiki/` 下、路径各段不以 `_` 开头，且首段不是 `temp`） |
 | `auditExistingArticles` | 存量体检 | 扫描未被本轮覆盖的存量坏页，口径对齐 `quality-gate.js` 的 `checkRendered` |
 | `healExistingArticles` | 存量修复 | 对坏页「先修再删」，调用 `repairArticle` 返回 `repairs` / `drops` |
 | `findOrphanPages` | 发现器 | `source_files` 全部失效的孤儿模块页 |
@@ -148,7 +148,11 @@ flowchart TD
   BASE -->|"否"| COMMIT
   BASE -->|"是"| METAUPD["cw meta update"]
   METAUPD -->|"exit != 0"| RB6["rollback + baseline-failed → failed"]
-  METAUPD -->|"成功"| COMMIT
+  METAUPD -->|"成功"| BASESHA{"baselineCommit 是 40 位 sha?"}
+  BASESHA -->|"否"| COMMIT
+  BASESHA -->|"是"| REWRITE["改写 _meta.yaml 的<br/>last_compiled_commit"]
+  REWRITE -->|"写失败"| RB7["rollback + baseline-failed → failed"]
+  REWRITE -->|"成功"| COMMIT
 
   COMMIT["doCommit<br/>默认 commitWikiArtifacts<br/>生产注入 autoCommitWiki"] --> SCOPE["verifyCommitScope<br/>git show --first-parent 反查路径"]
   SCOPE -->|"混进 wiki 外路径"| CSCOPE["记 commit-scope<br/>不回滚"]
@@ -174,6 +178,7 @@ flowchart TD
 - `deleteFiles`：显式删除集，同样纳入 pre-image；与写集冲突时写优先。
 - `noChanges`：引擎与四路变化集均无变化时的短路开关。
 - `advanceBaseline`：覆盖 `report.canAdvanceBaseline`（测试/预览用）。
+- `baselineCommit`：本轮已消费的起点提交（40 位 sha）。给出时在 `cw meta update` 之后改写 `_meta.yaml` 的 `last_compiled_commit`，避免编译中途 HEAD 前进导致新一轮提交被静默标记为「已消化」。写回失败同样回滚并记 `baseline-failed`。
 - `deps`：`{ runCw, commit, normalizeIndexLinks, verifyCommit, cwBinary, gitCommitMessage, jobId }`。
 - `beforeCommit`：提交前回调占位参数。
 
@@ -255,6 +260,9 @@ sequenceDiagram
     APPLY->>FS: normalizeIndexLinksIn(_index.md)
     opt roundKind=normal 且允许推进
       APPLY->>CW: cw meta update
+      opt meta update 成功且 baselineCommit 为 40 位 sha
+        APPLY->>FS: 改写 _meta.yaml 的 last_compiled_commit
+      end
       alt meta update 失败
         APPLY->>FS: restorePre
         APPLY-->>CALLER: failed，rolledBack=true，baseline-failed
@@ -277,7 +285,7 @@ sequenceDiagram
 
 1. `normalizeIndexLinksIn`：把 `_index.md` 中 `[[link|title]]` 的链接头 `\` 规范为 `/`（Windows 上 `cw index` 可能写出反斜杠）。只动链接头、不碰标题与正文；`ENOENT` 返回 `false`，其余读写错误**抛出并按索引失败回滚**，不吞掉错误继续往下走。
 2. `findArticlesMissingFromIndex`：以**本轮全写集 `targets`**（而非实际重写的 `written`——内容等价的页会被 `writeAll` 归入 `unchanged`，但它们可能此前就缺索引）比对索引链接。提取 `[[` 到 `|`（或 `]`、行尾）的路径段，规避标题里出现 `]` 导致的整条漏匹配；跳过 `_` 开头文件及非 `isArticleProductPath` 的项。缺页即整批回滚。
-3. `auditExistingArticles` / `healExistingArticles`：`cw index` 会递归收录 `.codewiki/` 下所有非 `_` 开头的 `.md`，包括历史坏页。体检口径逐字对齐 `quality-gate.js` 的 `checkRendered`（`NATIVE_ARTICLE_OPTS`：`requiredSections: []`、`allowEmptySourceFiles: true`、`fsImpl: null`），只取 `error` 级；跳过本轮裁决页与删除页避免重复记账。判 `drop`（正文是模型输出泄漏）的页进删除集，其余交 `repairArticle` 先修再写（详情见 [engine_article_governance.md](engine_article_governance.md)）。
+3. `auditExistingArticles` / `healExistingArticles`：`cw index` 会递归收录 `.codewiki/` 下所有非 `_` 开头的 `.md`，包括历史坏页。体检自身则额外跳过 `.codewiki/temp/`（断点快照、依赖图等工作目录，不是 wiki 文章产物）。体检口径逐字对齐 `quality-gate.js` 的 `checkRendered`（`NATIVE_ARTICLE_OPTS`：`requiredSections: []`、`allowEmptySourceFiles: true`、`fsImpl: null`），只取 `error` 级；跳过本轮裁决页与删除页避免重复记账。判 `drop`（正文是模型输出泄漏）的页进删除集，其余交 `repairArticle` 先修再写（详情见 [engine_article_governance.md](engine_article_governance.md)）。
 
 内容等价比对 `sameContent` 忽略 CRLF/LF，同时用于 `findStaleLanded` 与 `writeAll`。早年只在比对侧归一、写入侧仍逐字节比较，导致单篇真 stale 触发规范化时把整批仅行尾不同的页一起翻成 LF，制造无意义 diff 与 mtime 抖动。
 
@@ -313,12 +321,12 @@ flowchart TD
 
 ## 自动提交与安全边界
 
-`commitWikiArtifacts(cwd, { jobId })` 是阶段 3 自带的提交器，安全边界逐条对齐宿主的 `autoCommitWiki`：
+`commitWikiArtifacts(cwd, { jobId })` 是阶段 3 自带的提交器，安全边界逐条对齐宿主的 `autoCommitWiki`。paths 恒为完整 `APPLY_WRITE_ROOTS`（供 `ls-files`/`status` 判断仓库里是否存在已跟踪条目），`existingPaths` 才表示磁盘上实际存在的目录，用于 `.gitignore` 检测与「无产物」判定：
 
 ```mermaid
 flowchart TD
-  S["commitWikiArtifacts"] --> C1["仅取磁盘上存在的 APPLY_WRITE_ROOTS"]
-  C1 -->|"为空"| NC["noChanges: true"]
+  S["commitWikiArtifacts"] --> C1["paths = APPLY_WRITE_ROOTS<br/>existingPaths 仅取磁盘上存在的"]
+  C1 -->|"为空且无已跟踪条目"| NC["noChanges: true"]
   C1 --> C2["rev-parse --is-inside-work-tree / HEAD"]
   C2 --> C3["拒绝 MERGE_HEAD / CHERRY_PICK_HEAD<br/>拒绝 rebase-merge / rebase-apply 目录"]
   C3 --> C4["拒绝 ls-files -u 未解决冲突"]
@@ -326,7 +334,7 @@ flowchart TD
   C5 --> C6["status --porcelain 无改动?"]
   C6 -->|"是"| NC
   C6 -->|"否"| C7["检查 user.name / user.email"]
-  C7 --> C8["git add -- .codewiki CodeWiki.md"]
+  C7 --> C8["addWikiPaths(run, paths)<br/>ls-files -co 分批 git add<br/>删除项另走 git add -u"]
   C8 --> C9["decodeGitPaths 读暂存清单<br/>按 isArticleProductPath 计文章数"]
   C9 --> C10["git commit --no-verify -m<br/>docs(wiki): 更新 CodeWiki 编译产物（...）"]
   C10 -->|"成功"| OK["committed: true, sha, message, files"]
@@ -336,7 +344,8 @@ flowchart TD
 工程细节与真实故障教训：
 
 - **quotepath**：所有读路径的 git 调用统一经 `withQuotepathOff`（`-c core.quotepath=false`），再用 `decodeGitPaths` 逐项解码；两者缺一不可，否则中文模块名的合法产物会被判「混进 wiki 之外路径」，整轮被拉成 `partial`（纯 ASCII 测试数据碰不到）。
-- **错误提取**：`errText` 优先取 `^(error|fatal):` 行再退回原文，避免 `git add` 因 Windows ACL 失败时 error 被 CRLF 警告挤出前 200 字。
+- **错误提取**：`errText` 优先取 `^(error|fatal):` 行（外加 git 的 `The following paths are ignored ...` 行）再退回原文，截断 600 字，避免 `git add` 因 Windows ACL 失败时 error 被 CRLF 警告挤出前几百字。
+- **暂存走 `addWikiPaths`**：`git add` 不再直接对固定 pathspec 执行，而是交给 `git-paths.js` 的 `addWikiPaths(run, paths)`：先 `ls-files -co --exclude-standard -z` 取未忽略的文件、每 50 个一批 `git add --`，已跟踪但工作区已删的条目另走 `git add -u --`（两类混在一次 `git add --` 里会让 `add -u` 报 pathspec 不匹配）；失败信息原样带回 `reason`。
 - **提交范围反查**：`verifyCommitScope` 通过 `defaultVerifyCommit` 执行 `git show --name-only --pretty=format: --first-parent <sha>` 反查实际提交文件并比对 `APPLY_WRITE_ROOTS`（+ `allowExtra`）。`--first-parent` 是必须的：自动提交走「主题分支 → merge 回原分支」，编译期间原分支有提交时合成真 merge commit，`git show --name-only` 默认对 merge commit 输出为空，越界检查会被洗白成 ok。提交成立但越界时记 `commit-scope`（映射为 `commit-failed`），**不回滚**。
 - **默认不缺提交器**：不注入 `commit` 时默认走 `commitWikiArtifacts`，而不是「不提交还能报 done」；生产注入的分支合并式 `autoCommitWiki` 保留任务边界。
 - **事务不可中断**：宿主 `startNativeRun` 的 `applyDeps` 故意不传 `AbortController.signal` 给落地器——取消只终止引擎阶段，一旦进入 `applyNativeOutput` 就会跑完，否则取消会 kill 掉 `cw meta update` 触发回滚，吞掉整轮成果。
@@ -367,7 +376,7 @@ flowchart TD
 | [engine_protocol_client.md](engine_protocol_client.md) | `runEngine` 负责引擎协议与进程树生命周期；落地器在其结果之后运行 |
 | [engine_2.md](../engine_2.md) | `contract.js` 提供 `BLOCKER_KINDS`；`mapping.js` 提供 `WIKI_DIR` / `WIKI_ENTRY` / `WIKI_META_REL` / `WIKI_MODULES_REL` / `moduleSlug` |
 | [engine_4.md](../engine_4.md) | `native-run.js` 编排八段原生流水线并调用 `applyNativeOutput`；`output.js`、`proofread.js` 在落地之前准备产物 |
-| [engine_5.md](../../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md) | `quality-gate.js` 给出 `report`，`git-paths.js` 提供 `decodeGitPaths` / `withQuotepathOff` / `toPosix` |
+| [engine_5.md](../../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md) | `quality-gate.js` 给出 `report`，`git-paths.js` 提供 `decodeGitPaths` / `withQuotepathOff` / `toPosix` / `addWikiPaths` |
 | [Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md](../../Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md) | 插件主入口：`apply()` 装配服务，`startNativeRun` 注入 `runCw` 与 `autoCommitWiki`，`progressView` 与面板消费落地阶段/终态 |
 
 运行环境要求见 [package.json 与 setup-env.sh 所在页面](../../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md)（Node `>=24.9.0`、`"type": "module"`、随包分发 `bin/cw` / `bin/cw.exe`，以及原生引擎 Python 环境）。`cw` 二进制默认取 `deps.cwBinary`，其次环境变量 `DSH_CODEWIKI_CW`，最后 `'cw'`；`cw init` / `cw index` / `cw meta update` 均带 120s 超时。

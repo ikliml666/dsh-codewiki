@@ -411,6 +411,21 @@ class ClusterModulesTests(unittest.TestCase):
             with self.assertRaises(channel_breaker.ChannelBreakerTripped):
                 self._run_cluster(3, concurrency=3)
 
+    def test_cluster_concurrency_rejects_invalid_values(self):
+        cfg = SimpleNamespace(cluster_batch_concurrency=None)
+        for raw in ("abc", "0", "99", "-1"):
+            with patch.dict(os.environ, {"CODEWIKI_CLUSTER_CONCURRENCY": raw}):
+                with self.assertRaises(ValueError) as ctx:
+                    cm._resolve_cluster_concurrency(cfg)
+                self.assertIn("concurrency", str(ctx.exception))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CODEWIKI_CLUSTER_CONCURRENCY", None)
+            self.assertEqual(cm._resolve_cluster_concurrency(cfg), 4)
+        with patch.dict(os.environ, {"CODEWIKI_CLUSTER_CONCURRENCY": " 3 "}):
+            self.assertEqual(cm._resolve_cluster_concurrency(cfg), 3)
+        with self.assertRaises(ValueError):
+            cm._resolve_cluster_concurrency(SimpleNamespace(cluster_batch_concurrency=0))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

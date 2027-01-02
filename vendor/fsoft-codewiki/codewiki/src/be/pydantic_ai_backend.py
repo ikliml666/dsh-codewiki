@@ -70,6 +70,10 @@ def _run_usage(result: Any) -> dict[str, Any] | None:
 class PydanticAIBackend(LLMBackend):
     """API-key based backend using pydantic-ai + openai/litellm/google-genai clients."""
 
+    # Each call builds its own Agent and the SDK client is shared; no chdir or
+    # module-level state, so several pages may be repaired at once.
+    supports_concurrent_update_agents = True
+
     def __init__(self, config: Config) -> None:
         self._config = config
         self._usage_ledger = UsageLedger()
@@ -116,6 +120,7 @@ class PydanticAIBackend(LLMBackend):
             capabilities=_history_capabilities(),
         )
         started = time.time()
+        usage: dict[str, Any] | None = None
         with track_usage(
             self.usage_ledger, self._config, "update_agent", deps.current_module_name
         ) as tracked:
@@ -126,9 +131,11 @@ class PydanticAIBackend(LLMBackend):
                     usage_limits=UsageLimits(request_limit=self._config.request_limit),
                 )
             finally:
-                self.last_usage = tracked.totals()
+                # Concurrent update agents finish in arbitrary order; keep this
+                # call's usage local instead of re-reading the shared last_usage.
+                usage = tracked.totals()
+                self.last_usage = usage
         seconds = time.time() - started
-        usage = self.last_usage
         text = result.output if isinstance(result.output, str) else str(result.output)
         return AgentReply(text=text, usage=usage, seconds=seconds)
 

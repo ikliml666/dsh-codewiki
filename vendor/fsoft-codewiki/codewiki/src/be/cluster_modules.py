@@ -53,15 +53,20 @@ _CLUSTER_FINISHED_CALLS = 0
 
 
 def _resolve_cluster_concurrency(config: Config) -> int:
+    raw = getattr(config, "cluster_batch_concurrency", None)
+    if raw is None:
+        raw = os.getenv("CODEWIKI_CLUSTER_CONCURRENCY")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return 4
     try:
-        concurrency = int(
-            getattr(config, "cluster_batch_concurrency", None)
-            or os.getenv("CODEWIKI_CLUSTER_CONCURRENCY")
-            or 4
-        )
+        concurrency = int(raw)
     except (TypeError, ValueError):
-        concurrency = 4
-    return max(1, min(concurrency, 8))
+        raise ValueError(
+            f"cluster concurrency must be an integer in 1..8, got {raw!r}"
+        ) from None
+    if not 1 <= concurrency <= 8:
+        raise ValueError(f"cluster concurrency must be in 1..8, got {concurrency}")
+    return concurrency
 
 
 def format_potential_core_components(

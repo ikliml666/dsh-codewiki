@@ -2,7 +2,7 @@
 
 `lib/engine/python/entry.py` 是 Node 侧与 vendored FSoft 引擎（`CLIDocumentationGenerator`）之间的**协议边界**，对应流水线中的阶段 2。它不是编译器实现：依赖图、聚类、文章写作与增量 diff 全部由 FSoft 自身完成；本模块只负责把一行 JSON 请求翻译成一次 FSoft 调用，并把 FSoft 的五段进度、终态与异常翻译成跨语言契约（`EngineResult` / `EngineProgress`），同时守住两条红线：**不读本机凭证库**、**不让 FSoft 的打印污染协议流**。
 
-本页属于 [CodeWiki_Generation_Engine_Pipeline](../../CodeWiki_Generation_Engine_Pipeline.md) 的 `engine_4` 分组，与同组的 [engine_4_runtime_patches](engine_4_runtime_patches.md)（熔断 `channel_breaker.py` 与增量并行 `fsoft_runtime.py`）、[engine_4_output_validation](engine_4_output_validation.md)（产物校验、校对与进程树）共同构成原生引擎运行层。上游的进程/协议适配见 [engine](../engine.md) 的 `lib/engine/client.js::runEngine` 与 `lib/engine/contract.js`；模型通道注入见 [engine_2](../engine_2.md) 的 `lib/engine/llm-bridge.js`；运行期安装的全量并行与状态采集分别见 [engine_3](../engine_3.md) 及 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform](../../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md)。
+本页属于 [CodeWiki_Generation_Engine_Pipeline](../../CodeWiki_Generation_Engine_Pipeline.md) 的 `engine_4` 分组，与同组的 [engine_4_runtime_patches](engine_4_runtime_patches.md)（熔断 `channel_breaker.py`、叶子守卫 `leaf_progress_guard.py` 与增量适配器 `fsoft_runtime.py`）、[engine_4_output_validation](engine_4_output_validation.md)（产物校验、校对与进程树）共同构成原生引擎运行层。上游的进程/协议适配见 [engine](../engine.md) 的 `lib/engine/client.js::runEngine` 与 `lib/engine/contract.js`；模型通道注入见 [engine_2](../engine_2.md) 的 `lib/engine/llm-bridge.js`；运行期的状态采集见 [engine_3](../engine_3.md) 及 [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform](../../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md)。
 
 ## 核心组件
 
@@ -12,9 +12,9 @@
 | `_ProtocolOnly` | `sys.stdout` 替身守卫：协议写出走保存的真实 stdout，其余 `write` / `flush` 改道 stderr |
 | `main` | 进程主循环：发 `hello`、读一行请求 JSON、分派 `handle_request`、发 `result`，恒定以 0 退出 |
 | `emit` / `emit_hello` / `emit_progress` / `emit_result` | 唯一的协议写出通道，由 `_EMIT_LOCK` 保证心跳线程与主线程整行串行 |
-| `attach_detail_tap` / `release_detail_tap` / `detail_suffix` | 旁路日志探针，从 `codewiki.src.be` 日志抽取当前模块名/解析文件数，补进进度帧 |
+| `attach_detail_tap` / `release_detail_tap` / `detail_suffix` | 旁路日志探针，从 `codewiki.src.be` 日志抽取当前模块名/解析文件数/叶子计数，补进进度帧；进入与退出时都用 `_reset_detail()` 归零 `_DETAIL` |
 | `bridge_progress` | 替换 `adapter.progress_tracker` 的三个阶段方法并挂心跳线程，把 FSoft 五段进度翻成契约阶段枚举 |
-| `action_doctor` / `action_generate` / `handle_request` | 四种 action 的分派与执行，异常归一成 `EngineResult` |
+| `action_doctor` / `action_generate` / `handle_request` | 四种 action 的分派与执行，异常归一成 `EngineResult`；`handle_request` 在 payload 带 `docsDir` 时用 `_acquire_docs_dir_lock` / `_release_docs_dir_lock` 给产物目录加进程级排他锁（拿不到锁即返回 `engine-timeout` 失败），确保同一 docs 目录不会被两轮编译并发写入 |
 | `_classify_exception` / `_salvage` / `_done_result` / `failure` / `_cancelled_result` | 终态构造与异常分类：按异常**类型**映射契约错误码，已写产物降 `partial` |
 
 ## 架构与协议边界
@@ -40,7 +40,7 @@ flowchart TB
 
   subgraph FSoft["vendored FSoft（CLIDocumentationGenerator）"]
     ADAPTER["adapter.generate()<br/>graph / cluster / articles"]
-    RUNTIME["channel_breaker + full_parallel_runtime<br/>+ fsoft_runtime"]
+    RUNTIME["channel_breaker + leaf_progress_guard<br/>+ fsoft_runtime"]
   end
 
   NR --> CL
@@ -86,9 +86,9 @@ flowchart LR
 
 | 方向 | type | 关键字段 |
 | --- | --- | --- |
-| 入站 | 一行 JSON | `requestId`, `action`, 以及**平铺**的 payload（`repoPath`, `docsDir`, `language`, `requestLimit`, `moduleConcurrency`, `updateOptions`, `commitId`, `techdocsDir`, `emptyStreakLimit`, `historyCompactionKeep`）；兼容显式 `payload` 对象，`{**nested, **flat}` 合并 |
+| 入站 | 一行 JSON | `requestId`, `action`, 以及**平铺**的 payload（`repoPath`, `docsDir`, `language`, `requestLimit`, `moduleConcurrency`, `updateOptions`, `commitId`, `techdocsDir`, `emptyStreakLimit`, `leafNoProgressLimit`）；兼容显式 `payload` 对象，`{**nested, **flat}` 合并 |
 | 出站 | `hello` | `protocolVersion`, `engine="fsoft-native"` |
-| 出站 | `progress` | `requestId`, `contractVersion`, `stage`, `percent`, `message`, `writtenCount`, `failedCount`, `totalCount` |
+| 出站 | `progress` | `requestId`, `contractVersion`, `stage`, `percent`, `message`, `writtenCount`, `failedCount`, `totalCount`, `pagesWritten`, `detail` |
 | 出站 | `result` | `requestId`, `result`（`EngineResult`；`cancel` 时是 `{"cancelled": true}`） |
 
 `emit()` 用 `json.dumps(obj, ensure_ascii=False)` 写单行到 `_REAL_STDOUT` 并 flush，持 `_EMIT_LOCK` 串行：心跳线程与主线程并发写文本缓冲流，GIL 只保证单次 `write` 不交错，不保证整行不被切进中间。
@@ -98,7 +98,7 @@ flowchart LR
 ### 与 client.js 的关键配合
 
 - 请求按平铺发送（`client.js` 写 `{ requestId, action, ...(options.payload ?? {}) }`），入口顶层平铺优先；曾有只读 `msg["payload"]` 导致 `docsDir` 丢失、增量轮把水合目录写回产生 `_native-state/docs/_native-state/docs/...` 自嵌套的事故。
-- `writtenCount` 是 `client.js` 超时/静默分支判「有进度 → partial」的唯一依据。进度桥因此每帧都带真实改动篇数，阶段切换/完成走 `force=True` 重算，不吃节流缓存。
+- `writtenCount` 是 `client.js` 超时/静默分支判「有进度 → partial」的唯一依据。进度桥因此每帧都带真实改动篇数，阶段切换/完成走 `force=True` 重算，不吃节流缓存。面板显示的篇数另走 `pagesWritten`（见下文 `display_written`），与判定用的 `writtenCount` 解耦；每帧还带 `detail`（`detail_suffix` 去掉前导逗号的措辞）。
 - `_HEARTBEAT_SEC = 10.0` 显著小于 `client.js` 的 `silenceMs`（默认 10 分钟），让 Node 侧区分「慢」与「僵死」；心跳只重发当前阶段与当前真实篇数，不推进 percent（不谎报进展）。
 
 ```mermaid
@@ -111,13 +111,13 @@ sequenceDiagram
   Py-->>Node: hello(protocolVersion=1)
   Py->>Py: _model_config() 读环境变量
   Py-->>Node: progress(env, 100, "环境与模型通道就绪")
-  Py->>F: install_channel_breaker + install_full_runtime / install_incremental_runtime
+  Py->>F: install_channel_breaker + install_leaf_progress_guard / install_incremental_adapters
   Py->>F: CLIDocumentationGenerator(...).generate()
   F->>Br: POST /v1/chat/completions（占位 key）
   Br-->>F: SSE / completion
   loop 阶段 1..5 / 心跳 10s
     F->>Py: start_stage / update_stage / complete_stage
-    Py-->>Node: progress(stage, percent, message, writtenCount, totalCount)
+    Py-->>Node: progress(stage, percent, message, writtenCount, totalCount, pagesWritten, detail)
   end
   F-->>Py: job / UpdateRecord
   Py->>Py: validate_generated_docs + _failed_calls_of + _usage_of
@@ -133,12 +133,15 @@ flowchart TD
   V -->|"否"| PF["failure(engine-protocol)"]
   V -->|"doctor"| D["action_doctor<br/>_engine_version + _pip_check"]
   V -->|"cancel"| C["返回 {cancelled: True}"]
-  V -->|"generate / update"| G["action_generate(is_update)"]
+  V -->|"generate / update"| L{"handle_request：docsDir 排他锁"}
+  L -->|"拿不到"| PF3["failure(engine-timeout)"]
+  L -->|"拿到"| G["action_generate(is_update)"]
   G --> P{"repoPath 存在？模型通道齐备？"}
   P -->|"否"| PF2["failure(engine-missing / engine-model)"]
   P -->|"是"| RUN["构造 config → 安装运行期 patch → 建 adapter → bridge_progress → generate()"]
   RUN --> X{"异常类型"}
   X -->|"ChannelBreakerTripped"| SV["_salvage(engine-model, usage=_usage_of_ledger, kind=model-channel-tripped)"]
+  X -->|"_LeafProgressTripped"| SV2["_salvage(engine-model, leaf no-progress guard tripped)"]
   X -->|"SystemExit(0)"| DN["_done_result"]
   X -->|"IncompleteGenerationError<br/>RuntimeError(Documentation failed for modules:)"| PART["_done_result + outcome=partial + article-missing blockers"]
   X -->|"APIError / ConfigurationError / RepositoryError / KeyboardInterrupt"| CL["_classify_exception → _salvage / failure / _cancelled_result"]
@@ -149,7 +152,9 @@ flowchart TD
   C --> RES
   PF --> RES
   PF2 --> RES
+  PF3 --> RES
   SV --> RES
+  SV2 --> RES
   DN --> RES
   PART --> RES
   CL --> RES
@@ -159,16 +164,16 @@ flowchart TD
 
 - **`doctor`**：`_engine_version()` 读 `codewiki.__version__` 或 `importlib.metadata.version("codewiki")`；`_pip_check(timeout=120)` 跑 `python -m pip check` 提前发现半装的 venv（避免生成中途缺包白烧模型调用）。返回 `checks`（import / python / pip）与 `engine.deps`，失败码为 `engine-missing` / `engine-deps`。
 - **`cancel`**：控制面动作，立刻返回 `{"cancelled": True}` 而非 `EngineResult`；真正的取消由 Node 侧 `lib/engine/process-tree.js` 杀进程树完成（见 [engine_4_output_validation](engine_4_output_validation.md)）。
-- **`generate` / `update`**：入口不判断改了什么、该写哪些文章，只组装 config → 跑 adapter → 把异常翻译为契约终态。`update` 额外安装 `fsoft_runtime.install_incremental_runtime()`。
+- **`generate` / `update`**：入口不判断改了什么、该写哪些文章，只组装 config → 跑 adapter → 把异常翻译为契约终态。全量轮不再安装模块级并行（`full_parallel_runtime` 已退役），叶子按上游串行执行；`update` 额外用 `fsoft_runtime.install_incremental_adapters(resume=True, repo_path=...)` 挂上文件归属补齐与断点续跑，全新一轮绝不读取或跳过旧断点。
 
 ### config 组装要点
 
 | 字段 | 来源与语义 |
 | --- | --- |
 | `base_url` / `api_key` / `main_model` / `cluster_model` / `fallback_model` / `provider="openai-compatible"` | `_model_config()` 读环境变量；`fallback_model` 必须显式等于 `main_model`，否则 FSoft `create_fallback_models` 在 `model_name.lower()` 上必崩；缺失时返回 `engine-model` |
-| `update`, `max_tokens=32768`, `max_token_per_module=36369`, `max_token_per_leaf_module=16000`, `max_depth=2`, `agent_retries=3`, `use_gitignore=True`, `prompt_caching=True` | 固定参数 |
-| `request_limit` | `payload.requestLimit`，默认 300（上限 1000），非正值退回 100；上游 `doc_guard.run_until_doc_written` 可能续发 2 次提醒、各自吃满一份预算，100 会让大模块撞上限 |
-| `module_concurrency` | `payload.moduleConcurrency`，默认 1，上限 8；配合 `full_parallel_runtime` 按拓扑层并行 |
+| `update`, `max_tokens=32768`, `max_token_per_module=36369`, `max_token_per_leaf_module=16000`, `max_depth=2`, `min_modules_for_super_grouping=10`, `agent_retries=1`, `use_gitignore=True`, `prompt_caching=True` | 固定参数；`max_tokens` 保持 32768 不能压小（聚类 JSON 与仓库总览需要足够输出预算），叶子输出量改由 prompts 约束 |
+| `request_limit` | `payload.requestLimit`，默认 120（上限 1000），非正值同样回落到 120；单叶只写自己那一篇页，120 次模型请求绰绰有余，不留让模型在一篇页上反复整篇重读的宽裕预算 |
+| `module_concurrency` | 已移除：叶子按上游串行执行，不再安装模块级并行运行时 |
 | `agent_instructions.exclude_patterns` | `source_surface.source_exclude_patterns(repo_path)`，排除 wiki 产物、孤立 gitlink 与非源码噪声；只作用于依赖分析文件树，不影响 git 变化集与输出 |
 | `agent_instructions.language` | `payload.language` 非空才写入，透传上游 `normalize_language`（默认中文由插件设置下发） |
 | `update_options` | `payload.updateOptions`（如 `rung`），缺省保持 FSoft 默认（rung 3 + metadata.commit_id） |
@@ -196,7 +201,7 @@ flowchart TB
   end
   subgraph Detail["_DetailHandler 旁路日志探针"]
     H1["解析计数 [done/total]"]
-    H2["leaf / parent / cluster / overview / super-group"]
+    H2["leaf / parent / cluster / overview / super-group<br/>leaf-progress、leaf-finished、cluster-done 计数"]
   end
   subgraph EC["契约阶段枚举（contract.js::ENGINE_STAGES）"]
     E1["env / graph / cluster / articles / proofread / validate / index / baseline / commit"]
@@ -215,16 +220,21 @@ flowchart TB
 
 ### 产物指纹与 writtenCount
 
-`_doc_fingerprints(docs_dir)` 建立 `{相对路径: (size, mtime_ns)}` 基线（递归 `*.md`，跳过点开头目录与 `temp/`）。`written_now(force=False)` 按 `_WRITTEN_RECOUNT_SEC = 2.0` 节流重算，上报的是**本轮真实改动篇数**——相对基线指纹变化（新增、改写、删除）的篇数，而非 docs 目录绝对篇数或净差。这样既不会把增量轮进场时已水合的上一轮文章算成新写，也不会把「原地重写 20 篇」记成零进展。`expected_total(written)` 取基线 `.md` 篇数与 `written` 的较大值，保证百分比单调不倒退。
+`_doc_fingerprints(docs_dir)` 建立 `{相对路径: (size, mtime_ns)}` 基线（递归 `*.md`，跳过点开头目录与 `temp/`）。`written_now(force=False)` 按 `_WRITTEN_RECOUNT_SEC = 2.0` 节流重算，上报的是**本轮真实改动篇数**——相对基线指纹变化（新增、改写、删除）的篇数，而非 docs 目录绝对篇数或净差。这样既不会把增量轮进场时已水合的上一轮文章算成新写，也不会把「原地重写 20 篇」记成零进展。`expected_total(written)` 取「基线 `.md` 篇数」与「`module_tree.json` 节点数 + 1（仓库总览）」的较大值，再与 `written` 取大，保证百分比单调不倒退；模块树兜底用于首轮 docs 目录原本为空、baseline 为 0 的场景（否则分母恒等于分子，第一篇落盘就把百分比推满）。
+
+`display_written(written)` 决定每帧上报的 `pagesWritten`：增量轮且 `_leaf_progress_ready()` 时用已完成叶子数 `_DETAIL["leaf_done"]`（`written` 是相对基线改动的路径数，会在第一帧就饱和）；其余情况用叶子日志回填的 `_DETAIL["pages_written"]`，没有则退回 `written`。心跳帧的「引擎仍在运行（已写 N 篇）」同样走这个口径。
 
 `frame_percent` 的处理：
-- 增量轮与阶段 3 用 `stage_map.articles_percent(written, expected_total)`（这两段 FSoft 的 `update_stage` 全门控在 `if self.verbose:`，stage_progress 恒为 0）；
+- 增量轮与阶段 3 优先用叶子计数 `stage_map.articles_percent(_DETAIL["leaf_done"], _DETAIL["leaf_total"])`：增量按批合并，页面文件要等一整批叶子跑完才 copy 回 `docsDir`，只看 `written_now` 会长时间停在 0；无叶子计数时仍用 `stage_map.articles_percent(written, expected_total)`（这一段 FSoft 的 `update_stage` 全门控在 `if self.verbose:`，stage_progress 恒为 0）；
+- 全量轮阶段 2 用已完成聚类 LLM 调用数 `_DETAIL["cluster_done"]` 走单调饱和曲线 `min(0.95, 1 - 0.78**n)`（尚无调用时先给 6%），避免面板一直停在「聚类模块 0%」；完成帧（`stage_progress=1.0`）仍走 `percent_of(2, 1.0)`；
 - 阶段 1 若有 `_DETAIL["parsed_total"]`，用逐文件解析日志的 `done / total` 计算 `percent_of(1, ...)`；完成帧（`stage_progress=1.0`）不走此路，避免上游最后一条日志常停在 0.9 造成百分比倒退；
 - 其余阶段用 `percent_of(stage, stage_progress)`。
 
 ### 细节探针与心跳
 
-`_DetailHandler` 挂在 `codewiki.src.be` logger 上，用 `_DETAIL_PATTERNS` 匹配 ASCII 日志文本（避开 cp936 控制台 emoji 打印的 `UnicodeEncodeError`），覆盖阶段 1 的 `[done/total]` 解析计数、阶段 2 的聚类子树、阶段 3 的 leaf/parent/overview、super-group；所有异常被吞掉，观测失败绝不能弄崩编译。`attach_detail_tap()` 在挂只读 handler 的同时把已有 handler 提到 WARNING，防止 INFO 灌进 stderr 污染 `client.js` 的 stderr tail；`release_detail_tap()` 在 `finally` 中还原，保证不给后续请求留下被降级过的 logger。`detail_suffix()` 按阶段措辞（「已解析 N/M 个源文件」「正在聚类 X」「正在写 X」「正在生成仓库总览」），模块名超 `_DETAIL_MAX_LEN = 80` 截断。
+`_DetailHandler` 挂在 `codewiki.src.be` logger 上，用 `_DETAIL_PATTERNS` 匹配 ASCII 日志文本（避开 cp936 控制台 emoji 打印的 `UnicodeEncodeError`），覆盖阶段 1 的 `[done/total]` 解析计数、阶段 2 的聚类子树、阶段 3 的 leaf/parent/overview、super-group；所有异常被吞掉，观测失败绝不能弄崩编译。`attach_detail_tap()` 在挂只读 handler 的同时把已有 handler 提到 WARNING，防止 INFO 灌进 stderr 污染 `client.js` 的 stderr tail；`release_detail_tap()` 在 `finally` 中还原，保证不给后续请求留下被降级过的 logger；两者进场时都调用 `_reset_detail()` 把控件的状态整体归零。`detail_suffix()` 按阶段措辞（「已解析 N/M 个源文件」「正在聚类 X」「正在写 X」「正在生成仓库总览」），模块名超 `_DETAIL_MAX_LEN = 80` 截断；叶子计数就绪且不在解析阶段时，改用「已完成 N/M 个模块（，正在写 X）」措辞，同时去掉前导逗号写进进度帧的 `detail` 字段。
+
+叶子与聚类计数有两个专门处理：`cluster-done` 日志用**本地自增** `_DETAIL["cluster_done"]` 而非读引擎全局计数（全局计数跨轮累加，而 `_reset_detail()` 每轮清零，第二轮首条日志就会把进度顶到 95%）；`leaf-finished` / `leaf-progress` 日志更新 `leaf_done`、`leaf_total`、`pages_written` 并置 `leaf_active=True`、`phase="leaf"`，其中 `leaf-finished` 的计数只增不减（`max`），`leaf-progress` 按当前值覆盖；阶段 3 开始时（`mode["incremental"] = False`）把 `leaf_active` 复位，避免上一轮的叶子计数继续被当成活跃进度。
 
 心跳线程每 `_HEARTBEAT_SEC = 10.0` 秒重发当前阶段与当前真实篇数（`stage=0` 时跳过，避免 `map_stage` 报错），挂在 `adapter.generate` 上由 `generate_with_heartbeat` 包装，保证 `try/finally` 停表；没有 `generate` 的调用方只装进度桥不装心跳。
 
@@ -239,6 +249,7 @@ flowchart TB
 
 - `_classify_exception` 按异常**类型**（而非消息文本）分类：`IncompleteGenerationError` / `IncompleteDocumentationError` → `partial` + `article-missing`；`RuntimeError("Documentation failed for modules:")` → 解析模块名并给 `partial`；`*APIError` / `ConfigurationError` → `_salvage(engine-model)`；`RepositoryError` → `failure(engine-missing, stage="graph")`；`KeyboardInterrupt` → `_cancelled_result`；其余 → `_salvage(engine-crashed)` 附 traceback 尾部。
 - `ChannelBreakerTripped` 是 `BaseException` 子类（专门穿过 FSoft 内部吞 `Exception` 的位置），必须由 `except ChannelBreakerTripped` 显式收口，否则会撕掉协议流；`_salvage` 传 `usage=_usage_of_ledger(adapter)` 与 `adapter=adapter`（从 `_usage_ledger.summary()` 补真实用量与 `updateOutcome`），blocker `kind="model-channel-tripped"` 与崩溃区分处置动作。
+- 叶子无净进展守卫抛出的 `LeafProgressTripped`（阈值由 `payload["leafNoProgressLimit"]` 下发，见 [engine_4_runtime_patches](engine_4_runtime_patches.md) 的 `leaf_progress_guard.py`）正常出口在 `fsoft_runtime` 里按叶转成 `partial`；`action_generate` 仍在进程边界显式捕获它并 `_salvage(..., "engine-model", kind="article-failed")`，作为遗漏路径的安全网，避免撕掉协议流。
 - `_usage_of(job)` 从 `job.statistics.usage_totals` 读 `input_tokens` / `output_tokens` / `cache_read_tokens` / `requests`，每条出口都调用；`_usage_of_ledger` 在账本尚未挂载时返回全 0，绝不在熔断块里二次抛异常。
 - `_counts_of(adapter)` 从 `adapter._last_update_record` 读 `keptCount`（`verdict == "no-op"`）、`removedCount`（`pages_removed` 去重）、`unmappedCount`（`repair.orphans` 长度），全量路径无 record 时返回全 0。
 - `_state_files(docs_dir)` 只报磁盘上真实存在的跨轮状态文件（顶层 `*.json`、`temp/reference_index.json`、`temp/artifact_index.json`、`temp/dependency_graphs/*`），供上层交叉校验，避免白名单写错导致下一轮增量拿着空图跑。
@@ -246,9 +257,9 @@ flowchart TB
 
 ## 依赖与相关文档
 
-- [engine_4_runtime_patches](engine_4_runtime_patches.md)：`channel_breaker.py`（`install` 必须在建 adapter 前调用，入口按 `payload["emptyStreakLimit"]` 与 `payload.get("historyCompactionKeep", 3)` 下发）与 `fsoft_runtime.py`（增量轮隔离并行）。
+- [engine_4_runtime_patches](engine_4_runtime_patches.md)：`channel_breaker.py` 与 `leaf_progress_guard.py`（两个 `install` 都必须在建 adapter 前调用，入口分别按 `payload["emptyStreakLimit"]` 与 `payload["leafNoProgressLimit"]` 下发）与 `fsoft_runtime.py`（增量轮的文件归属补齐与断点续跑适配器）。
 - [engine_4_output_validation](engine_4_output_validation.md)：`proofread.js`、`output.js`、`process-tree.js`（取消时的进程树终止）。
-- [engine_3_native_run](../engine_3/engine_3_native_run.md) 与 [engine_3_native_state](../engine_3/engine_3_native_state.md)：全量并行运行时 `full_parallel_runtime.install_full_runtime` 与受管状态采集。
+- [engine_3_native_run](../engine_3/engine_3_native_run.md) 与 [engine_3_native_state](../engine_3/engine_3_native_state.md)：native-run 的受管状态采集（全量并行运行时 `full_parallel_runtime.install_full_runtime` 已退役，入口不再安装）。
 - [engine_2](../engine_2.md)：`llm-bridge.js`（模型通道注入与桥侧熔断）、`contract.js`（`ENGINE_CONTRACT_VERSION=3`、`validateEngineResult`）。
 - [engine](../engine.md)：`client.js::runEngine` 的协议不变量、超时/静默/resultGrace 判定与 `apply-plan.js`。
 - [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform](../../Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md)：`source_surface.py`、`stage_map.py`、`quality-gate.js`、`workspace-snapshot.js` 与 `tools/fsoft-engine/setup-env.sh`（依赖锁定环境）。

@@ -1,105 +1,121 @@
 # dsh-codewiki 仓库概览
 
-`dsh-codewiki` 是 `@ikliml666/dsh-codewiki` 的插件仓库，面向 DSH 宿主提供仓库文档自动生成、更新、检索与任务管理能力。仓库按三层协作：宿主扩展层负责配置表单、命令控制器、常驻任务机与浏览器面板；生成引擎层将 `git` 变更、原生 Python 引擎输出、质量门报告和跨轮受管状态收敛为 `.codewiki/` 写集与 `CodeWiki.md`；工作区与平台支撑层提供采用门、作业状态持久化、检索排序增强和内置 FSoft 平台验证。
+## 用途
+
+`dsh-codewiki` 是面向 DeepSeek Harness（DSH）的 CodeWiki 扩展与原生生成平台，包名为 `@ikliml666/dsh-codewiki`。它以 `git CLI` 的 committed / staged / unstaged / untracked 变化证据为输入，编排宿主模型桥、Python 薄入口与 vendored FSoft 引擎，把生成结果映射到 `CodeWiki.md` 与 `.codewiki/`，并通过契约、质量门、写集封闭、`restorePre` 回滚与终态裁决避免脏库和误报 `done`。同时，它提供扩展设置、命令控制、任务调度、面板 UI、工作区检索与 `codewiki_search` / `codewiki_read`。
 
 ## 端到端架构
 
-宿主侧由 `cordis.patch.yml` 声明装载入口，`index.js` 提供 `Config`、`apply(ctx, config)`、`cw / codewiki_generate / codewiki_update / codewiki_progress` 四个工具、`createJobService` 与 `installWebServer` 六个本机回环端点；`client.js` 通过 `configForms`、`CodewikiCard`、`CodewikiPanel`、`ReposTab` 和 `PanelIcon` 注入设置与任务界面。作业进入 `runNativeJob` 后，经 `JSON-lines` 协议与 `entry.py` 协作，并由 `quality-gate.js`、`workspace-snapshot.js` 和 `apply-plan.js` 完成采用裁决与原子落地。
+图 1：宿主装载、原生生成流水线与工作区底座的端到端架构。
 
 ```mermaid
 flowchart TB
-  subgraph EXT["扩展与宿主集成"]
-    PATCH["cordis.patch.yml<br/>声明 id: codewiki 与裸包名 @ikliml666/dsh-codewiki"]
-    HOST["dsh / cordis 宿主"]
-    CFG["index.js<br/>Config / apply / 命令控制器 / createJobService"]
-    WEB["installWebServer<br/>六个本机回环端点"]
-    UI["client.js<br/>configForms / CodewikiPanel / ReposTab"]
+  subgraph HOST["宿主与集成层"]
+    PATCH["cordis.patch.yml<br/>声明 id: codewiki 与 @ikliml666/dsh-codewiki"]
+    IDX["index.js<br/>Config、命令控制器、createJobService 与 installWebServer"]
+    UI["client.js<br/>CodewikiCard、CodewikiPanel、ReposTab 与 PanelIcon"]
   end
 
-  subgraph GEN["生成引擎流水线"]
-    RUN["engine_3<br/>runNativeJob 裁决链"]
-    PROTO["engine<br/>change-set.js / client.js / apply-plan.js"]
-    BRIDGE["engine_2 与 engine_4<br/>llm-bridge.js / entry.py"]
+  subgraph PIPELINE["CodeWiki_Generation_Engine_Pipeline"]
+    CS["engine_change_tracking<br/>四路源码变更采集与降级信号"]
+    NR["engine_3_native_run<br/>runNativeJob 与终态裁决"]
+    BR["llm-bridge.js<br/>127.0.0.1 loopback 模型桥"]
+    PC["engine_protocol_client<br/>JSON-lines 协议客户端"]
+    EP["engine_4_entry_protocol<br/>entry.py 协议流"]
+    PYENG["vendored FSoft<br/>CLIDocumentationGenerator"]
+    OV["engine_4_output_validation<br/>产物校验"]
+    MP["mapping.js<br/>FSoft docs 到写集描述"]
+    AG["engine_article_governance<br/>文章契约与围栏修复"]
+    AP["engine_apply_plan<br/>写集封闭、回滚与原子落地"]
   end
 
-  subgraph PLAT["工作区检索、质量与内置 FSoft 平台"]
-    GATE["engine_5<br/>quality-gate.js / workspace-snapshot.js"]
-    SEARCH["fsoft-engine<br/>WorkspaceIndex / createSearchTools"]
-    STATE["engine_5<br/>job-store.js / job-logs.js"]
-    ENV["tools/fsoft-engine/setup-env.sh<br/>独立环境引导"]
+  subgraph BASE["Workspace_Search,_Quality,_and_Vendored_FSoft_Platform"]
+    E5["engine_5<br/>增量续跑、运行护栏、质量门与持久化"]
+    SEARCH["search<br/>分析、排序、分页、引用与上下文信号"]
+    FSOFT["fsoft-engine<br/>可信 venv、离线回归、图探针与运行期检索"]
   end
 
-  NAT["原生 DSH grep / read"]
-  OUT["最终产物<br/>.codewiki/ 与 CodeWiki.md"]
+  GIT["git CLI<br/>committed / staged / unstaged / untracked"]
+  LLM["宿主 llm.stream 与真实凭证"]
+  FS["仓库文件系统与 CLI<br/>CodeWiki.md / .codewiki/ / cw / git"]
+  AGENT["DSH 代理"]
 
-  PATCH -->|"服务装载与客户端激活"| HOST
-  HOST -->|"应用配置与命令"| CFG
-  CFG -->|"注册本机端点"| WEB
-  UI -->|"读写配置与轮询控制"| WEB
-  WEB -->|"投递作业与查询进度"| CFG
-  CFG -->|"启动原生作业"| RUN
-  CFG -->|"持久化任务状态"| STATE
-  CFG -->|"调用本地检索"| SEARCH
-  SEARCH -->|"新鲜度不足时回退"| NAT
-  STATE -->|"路径、日志与幂等状态"| GATE
-  RUN -->|"调用采用门与基线裁决"| GATE
-  GATE -->|"GateReport"| RUN
-  RUN -->|"启动协议客户端并按报告落地"| PROTO
-  PROTO <-->|"JSON-lines 协议"| BRIDGE
-  ENV -->|"复制冻结依赖"| BRIDGE
-  PROTO -->|"预快照与原子落地"| OUT
+  PATCH --> IDX
+  PATCH --> UI
+  UI -->|"configForms.mutate 与回环端点"| IDX
+  IDX -->|"createJobService 注入 llm、config、signal"| NR
+  GIT -->|"变化证据"| CS
+  CS -->|"ChangeSet 与降级信号"| NR
+  NR -->|"startLlmBridge"| BR
+  BR -->|"GenerateOptions 子集"| LLM
+  NR -->|"runEngine 发送单行 JSON 请求"| PC
+  PC -->|"stdin 一行 JSON 请求"| EP
+  EP -->|"action_generate / action_update"| PYENG
+  PYENG -->|"POST /v1/chat/completions"| BR
+  EP -->|"hello / progress / result"| PC
+  NR -->|"validateOutput / proofreadPages"| OV
+  NR -->|"mapFsoftOutput"| MP
+  NR -->|"inspectArticle / repairFences"| AG
+  OV -->|"problems 与写集计划"| E5
+  MP -->|"写集描述"| E5
+  AG -->|"文章契约"| E5
+  E5 -->|"质量门裁决"| AP
+  AP -->|"原子写盘 / cw index / 基线 / 提交"| FS
+  IDX -->|"搜索工具与系统提示"| SEARCH
+  FSOFT -->|"codewiki_search / codewiki_read"| AGENT
+  SEARCH -->|"排序、分页与引用"| FSOFT
+  FS -->|"工作区结构分析"| SEARCH
 ```
 
-图 1：从宿主装载、命令与面板到生成引擎、质量采用门和最终写集的端到端架构。
-
-一次生成或更新作业的主链路如下：`runNativeJob` 组织原生运行，原生输出经 `quality-gate.js` 采用裁决后，再由 `apply-plan.js` 完成写盘、索引与基线推进。
+图 2：从宿主启动到编译落地与检索读取的主要链路。
 
 ```mermaid
 sequenceDiagram
-  autonumber
   actor U as "用户"
-  participant UI as "client.js 浏览器界面"
-  participant H as "index.js 与 createJobService"
-  participant R as "native-run.js 裁决链"
-  participant E as "entry.py 与 llm-bridge.js"
-  participant G as "quality-gate.js"
-  participant A as "apply-plan.js"
+  participant P as "cordis.patch.yml"
+  participant H as "dsh 宿主"
+  participant I as "index.js"
+  participant C as "client.js"
+  participant J as "JobService 与 runNativeJob"
+  participant E as "entry.py 与 FSoft 引擎"
+  participant G as "质量门、文章治理与 applyNativeOutput"
+  participant FS as "仓库文件系统与 CLI"
+  participant S as "codewiki_search 与 codewiki_read"
 
-  U->>UI: 修改配置或点击编译、取消、排除
-  UI->>H: 通过 /api/codewiki/control 提交控制
-  H->>R: runNativeJob(repoRoot, scope, deps)
-  R->>E: 启动原生引擎并转发 /v1/chat/completions
-  E-->>R: hello, progress, result(JSON-lines)
-  R->>G: gateNativeOutput(docsDir, repoRoot, consumedInputCommit)
-  G-->>R: GateReport, outcome, baselineEligible
-  R->>A: applyNativeOutput(report, extraFiles)
-  A-->>H: 原子写集与终态证据
-  H-->>UI: 任务、仓库与日志快照
+  U->>H: 启动 dsh
+  H->>P: 合并随包装载清单
+  P-->>H: insert id: codewiki
+  H->>I: 装载 Config 与 apply(ctx, config)
+  I-->>H: 注册命令、任务机、六个回环端点与自动调度
+  H->>C: 激活浏览器半侧 client.js
+  U->>C: 编辑设置或打开侧边栏面板
+  C->>I: GET /api/codewiki/models、/api/codewiki/repos、/api/codewiki/jobs 或 POST /api/codewiki/control
+  I->>J: runNativeJob 注入 llm config signal
+  J->>E: 通过 JSON-lines 协议启动原生编译
+  E-->>J: hello progress result
+  J->>G: validateOutput、mapFsoftOutput、inspectArticle 与 GateReport
+  G->>FS: capturePre 后原子写盘或 restorePre 回滚
+  G->>FS: cw index 与 cw meta update 后 doCommit
+  U->>S: 在 DSH 代理中检索与读取
+  S-->>U: 返回分页命中、安全 ref 与读取窗口
 ```
 
-图 2：一次生成或更新作业的运行时主链路，终态从严且只有采用门允许时推进基线。
+## 核心模块文档
 
-关键设计约束包括：`lib/change-set.js` 合并 committed、staged、unstaged、untracked 四路改动，避免漏采；文章契约、质量门与 `apply-plan.js` 共用口径，阻止坏文章静默入库；`runNativeJob` 按 `cancelled < failed < partial < done` 合成最弱终态，`failed`、`cancelled`、`partial` 均不推进基线；`llm-bridge.js` 仅绑定 `127.0.0.1` 随机端口并使用占位 `key`，不读凭证文件、不转发 `Authorization`。
+| 顶层模块文档 | 覆盖范围 |
+| --- | --- |
+| [CodeWiki_Generation_Engine_Pipeline.md](CodeWiki_Generation_Engine_Pipeline.md) | 原生生成引擎流水线：变更采集、跨进程契约、模型桥、单次编译编排、Python 入口、产物校验与原子落地。 |
+| [Extension_UI,_Command_Controller,_and_Host_Integration.md](Extension_UI,_Command_Controller,_and_Host_Integration.md) | 扩展 UI、命令控制器与宿主集成：`cordis.patch.yml`、`index.js`、`client.js` 的装载、配置、命令、任务机、回环端点与面板。 |
+| [Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md) | 工作区检索、质量门与内置 FSoft 平台：`engine_5` 的运行保障、采用门与检索支撑，以及 `fsoft-engine` 的可信环境、离线回归、图探针和运行期检索。 |
 
 ## 构建、测试、打包与运行
 
-仓库工件包括 `package.json`、`cordis.patch.yml` 与 `tools/fsoft-engine/setup-env.sh`。本页不重复这些文件的逐项内容，按用途引用对应模块文档：
+项目运行时由 `cordis.patch.yml` 声明随包装载入口，DSH 宿主启动 `@ikliml666/dsh-codewiki` 后装载 `index.js` 并激活 `client.js`；`index.js` 注册 `cw`、`codewiki_generate`、`codewiki_update`、`codewiki_progress`、`createJobService` 与回环端点，进而调用 `runNativeJob` 驱动原生编译。构建、打包、发布清单、可信环境与测试验证的具体步骤由以下模块文档覆盖：
 
-- 安装与装载：`cordis.patch.yml` 插入 `id: codewiki` 与裸包名 `@ikliml666/dsh-codewiki`，用于 DSH / cordis 装载与 client 半边激活；配置覆盖规则、bundle 与 `file:///` 装法见 [cordis.patch.yml.md](Extension_UI,_Command_Controller,_and_Host_Integration/cordis.patch.yml.md)。
-- 运行入口：`index.js` 通过 `Config`、`apply(ctx, config)`、四个工具、`createJobService`、`installWebServer`、`autoScan` 与 `autoCommitWiki` 驱动作业；界面侧由 `client.js` 的 `configForms` 与 `/api/codewiki/*` 端点联动，见 [index.js.md](Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md) 与 [client.js.md](Extension_UI,_Command_Controller,_and_Host_Integration/client.js.md)。
-- 原生环境与打包：`tools/fsoft-engine/setup-env.sh` 在插件仓库外以 `--no-deps -c constraints.txt -r locked-requirements.txt` 精确复制冻结依赖；`package.json`、更新终态与打包引导见 [fsoft-engine/fsoft-engine_update_record_and_packaging.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_update_record_and_packaging.md)。
-- 验证与回归：vendored FSoft 探针、无模型图验收、中文空格 fixture、语义回归、变异验证以及图段正确性与性能探针见 [fsoft-engine/fsoft-engine_vendored_regression.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_vendored_regression.md) 与 [fsoft-engine/fsoft-engine_graph_probes.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_graph_probes.md)。
-
-## 核心模块文档索引
-
-| 顶层模块 | 文档 | 职责摘要 |
-| --- | --- | --- |
-| `Extension_UI,_Command_Controller,_and_Host_Integration` | [宿主集成概览](Extension_UI,_Command_Controller,_and_Host_Integration.md) | `cordis.patch.yml` 装载声明、`index.js` 命令与任务机、`client.js` 设置与面板 |
-| `CodeWiki_Generation_Engine_Pipeline` | [生成引擎概览](CodeWiki_Generation_Engine_Pipeline.md) | `runNativeJob` 裁决链、四路变更采集、`JSON-lines` 协议、原子落地 |
-| `Workspace_Search,_Quality,_and_Vendored_FSoft_Platform` | [支撑平台概览](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform.md) | `engine_5` 采用门与作业状态、`fsoft-engine` 本地检索与 vendored 回归 |
-
-| 分片 | 子模块文档 |
+| 关注点 | 对应文档 |
 | --- | --- |
-| 宿主 | [cordis.patch.yml.md](Extension_UI,_Command_Controller,_and_Host_Integration/cordis.patch.yml.md)、[index.js.md](Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md)、[client.js.md](Extension_UI,_Command_Controller,_and_Host_Integration/client.js.md) |
-| 生成引擎 | [engine.md](CodeWiki_Generation_Engine_Pipeline/engine.md)、[engine_2.md](CodeWiki_Generation_Engine_Pipeline/engine_2.md)、[engine_3.md](CodeWiki_Generation_Engine_Pipeline/engine_3.md)、[engine_4.md](CodeWiki_Generation_Engine_Pipeline/engine_4.md) |
-| 支撑平台 | [engine_5.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5.md)、[fsoft-engine.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine.md)、[engine_5/engine_5_quality_gate.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_quality_gate.md)、[engine_5/engine_5_workspace_search.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/engine_5/engine_5_workspace_search.md)、[fsoft-engine/fsoft-engine_search.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_search.md)、[fsoft-engine/fsoft-engine_update_record_and_packaging.md](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_update_record_and_packaging.md) |
+| 随包装载与配置入口 `cordis.patch.yml` | [cordis.patch.yml.md](Extension_UI,_Command_Controller,_and_Host_Integration/cordis.patch.yml.md) |
+| 宿主运行入口、命令控制器与回环端点 `index.js` | [index.js.md](Extension_UI,_Command_Controller,_and_Host_Integration/index.js.md) |
+| 浏览器半侧设置与面板 `client.js` | [client.js.md](Extension_UI,_Command_Controller,_and_Host_Integration/client.js.md) |
+| 打包清单 `package.json`、原生引擎环境脚本 `tools/fsoft-engine/setup-env.sh` 与更新记录 | [更新记录、终态裁决与原生引擎打包环境](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_update_record_and_packaging.md) |
+| 离线回归与无模型验证 | [内置 FSoft 回归验证套件](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_vendored_regression.md) 与 [图性能与正确性探针套件](Workspace_Search,_Quality,_and_Vendored_FSoft_Platform/fsoft-engine/fsoft-engine_graph_probes.md) |
