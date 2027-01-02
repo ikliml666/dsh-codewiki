@@ -747,6 +747,10 @@ def bridge_progress(adapter, request_id, on_stage=None, docs_dir=None):
         return changed
 
     def display_written(written):
+        # 增量轮有叶子进度时，已写篇数就是已完成叶子数：written 是「相对基线改动的
+        # 文档路径数」，文档总数就那么多篇，第一帧就会饱和在总数上，永远不会再涨。
+        if mode["incremental"] and _DETAIL.get("leaf_active") and _DETAIL.get("leaf_total", 0) > 0:
+            return _DETAIL["leaf_done"]
         return _DETAIL["pages_written"] if (mode["incremental"] and _DETAIL["pages_written"] > 0) else written
 
     def emit(stage, stage_progress, message, force=False):

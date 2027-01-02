@@ -238,6 +238,15 @@ def _read_progress_rows(gp: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _emit_leaf_progress(store: Path, total: int, state: str = "running") -> None:
+    """发一条 DSH leaf progress 日志：entry._DetailHandler 把它转成叶子完成度，
+    心跳帧据此刷新百分比与已写篇数（否则默认只报「相对基线的路径改动数」，会饱和在文档总数上）。"""
+    if total <= 0:
+        return
+    done = min(len(_read_progress_rows(_progress_file(store))), total)
+    logger.info("DSH leaf progress: %d/%d (%s) pages=%d", done, total, state, done)
+
+
 def _md_hashes(root: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     if not root.is_dir():
@@ -512,7 +521,11 @@ def install_incremental_adapters(resume: bool = True, repo_path: str | None = No
 
         # 叶子包装从这里拿 store 路径与 docs_dir，逐叶落盘，进程强杀也不丢已完成叶子
         tap_store = str(store) if plan_path_owned else ""
+        active_leaf_keys = [str(k) for k in (plan.get("active_keys") or []) if str(k)] if plan_path_owned else []
         token_store = _CURRENT_STORE.set(tap_store)
+        token_total = _CURRENT_LEAF_TOTAL.set(len(active_leaf_keys))
+        if active_leaf_keys:
+            _emit_leaf_progress(store, len(active_leaf_keys), "running")
         try:
             record = await orig_run(
                 self, effective_old_graph_path, new_graph, leaf_nodes, revision,
@@ -520,6 +533,7 @@ def install_incremental_adapters(resume: bool = True, repo_path: str | None = No
             )
         finally:
             _CURRENT_STORE.reset(token_store)
+            _CURRENT_LEAF_TOTAL.reset(token_total)
 
         # 只有冻结计划里的全部 active 叶子都成功记入进度才清断点；
         # 否则保留断点，让下一次任务（无论新 jobId 与否）接着写剩余叶子。
@@ -543,6 +557,9 @@ def install_incremental_adapters(resume: bool = True, repo_path: str | None = No
 
 import contextvars
 _CURRENT_STORE: contextvars.ContextVar[str] = contextvars.ContextVar("dsh_leaf_store", default="")
+# 本轮冻结计划的 active 叶子总数；每完成一片叶子据此发一条 DSH leaf progress 日志，
+# entry._DetailHandler 收到后推进 leaf_done/leaf_total，心跳帧按它刷新百分比与已写篇数。
+_CURRENT_LEAF_TOTAL: contextvars.ContextVar[int] = contextvars.ContextVar("dsh_leaf_total", default=0)
 
 
 def _guard_trip_call(self: Any, report: Any, reason: str) -> CallCost:
@@ -674,6 +691,8 @@ def _install_progress_tap() -> None:
                 "changed_rel": sorted(changed_map),
                 "removed_rel": sorted(removed_map),
             })
+
+            _emit_leaf_progress(store, _CURRENT_LEAF_TOTAL.get(), "merged")
 
     LeafAgentRunner.run = tapped_run
     LeafAgentRunner._dsh_progress_tap_installed = True
