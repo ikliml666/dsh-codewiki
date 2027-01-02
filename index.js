@@ -243,10 +243,10 @@ export function liveConfig(config) {
       const raw = Number(val(c.leafNoProgressLimit))
       return Number.isFinite(raw) && raw >= 0 ? Math.min(Math.round(raw), 30) : 6
     })(),
-    // 陈旧引用修复并发页数：1–8，非数字/越界退回默认 2。
+    // 陈旧引用修复并发页数：1–8 的整数；缺省、非整数或越界一律退回默认 2（不静默钳制）。
     staleFixConcurrency: (() => {
       const raw = Number(val(c.staleFixConcurrency))
-      return Number.isFinite(raw) ? Math.min(8, Math.max(1, Math.round(raw))) : 2
+      return Number.isInteger(raw) && raw >= 1 && raw <= 8 ? raw : 2
     })(),
     serialProjects: val(c.serialProjects) !== false,
     parallelLimit: (() => {
