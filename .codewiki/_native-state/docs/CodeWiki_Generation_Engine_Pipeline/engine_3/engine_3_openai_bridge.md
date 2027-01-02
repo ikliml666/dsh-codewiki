@@ -130,7 +130,7 @@ flowchart TD
 | assistant 消息（含 tool_calls） | `source: { kind: 'model', provider, model }` | **必需**：宿主 `LlmRuntime.forAdapter()` 会无条件读 `message.source.replayState`，缺 `source` 会抛 `Cannot read properties of undefined (reading 'replayState')` 导致整轮判 error；桥无 replay 能力，只填 provider/model，不伪造 `replayState` |
 | `body.messages[].role = tool` | `{ role: 'tool', toolCallId, isError, content }` | `tool_call_id` 必须对上，否则工具循环断链；`isError = msg.is_error === true` |
 | `body.tools[].function` | `ToolSchema[]`：`{ name, description, parameters }` | `toolsToSchemas` 兼容 `t.function ?? t`；`parameters` 缺省为 `{ type: 'object', properties: {} }`；转换结果为空时返回 `undefined`（不写 tools 字段）。缺这一步 agentic 工具循环会退化成空谈 |
-| `reasoningEffort` | `reasoningEffort` | 服务器层按 `effortOf(currentStage)` 传入，实现按阶段选档 |
+| `reasoningEffort` | `reasoningEffort` | 服务器层按阶段目标解析结果（`targetOf(stage)`）传入，实现按阶段选档 |
 | `body.temperature` (number) | `temperature` | 仅 number 类型透传 |
 | `body.max_tokens` (number) | `maxTokens` | 仅 number 类型透传 |
 | `body.stop` (array) | `stop: string[]` | 逐项 `String()` |
@@ -243,7 +243,7 @@ sequenceDiagram
 
   PY->>BR: POST /v1/chat/completions<br/>Authorization: Bearer dsh-bridge-...
   BR->>BR: 占位 key 校验 / 熔断态检查 / JSON 解析
-  BR->>OB: toLlmRequest({provider, model,<br/>reasoningEffort: effortOf(currentStage), body})
+  BR->>OB: toLlmRequest({provider, model,<br/>reasoningEffort: targetOf(stage), body})
   OB-->>BR: GenerateOptions 子集（无 apiKey）
   loop 退避重试（attempt ≤ retryBudget）
     BR->>HOST: llm.stream({...options, signal})
@@ -274,7 +274,7 @@ sequenceDiagram
 
 ### 阶段档位与熔断协同
 
-- `runNativeJob`（[engine_3_native_run](engine_3_native_run.md)）在 `onProgress` 中同步调用 `bridge.setStage(p.stage)`；服务器层 `effortOf(currentStage)` 优先取 `effortByStage[stage]`，缺省回落到 `reasoningEffort`，再交给 `toLlmRequest`。
+- `runNativeJob`（[engine_3_native_run](engine_3_native_run.md)）在 `onProgress` 中同步调用 `bridge.setStage(p.stage)`；服务器层 `targetOf(currentStage)`（内部为 `stageTarget`）按阶段解析目标：优先取 `modelByStage[stage]` 与 `effortByStage[stage]`，缺省回落到主 `model` 与 `reasoningEffort`，再交给 `toLlmRequest`。
 - `emptyStreakLimit` 由上层同时下发给桥与引擎侧的 `ChannelBreaker`（见 [engine_4](../engine_4.md) 中的 `ChannelBreaker`）：桥在连续空产出达阈值后返回 400 + `error.code='empty_response_breaker'`。400 是 OpenAI SDK 既不自动重试、也不被 pydantic-ai 归入 `ModelUnavailableError` 触发 fallback 的拒绝码；引擎读到该 code 后即把整轮判停。若两侧阈值不一致，会出现「引擎认为通道健康、桥已全部拒绝」的窗口，那段请求会被记成 APIError 而非熔断。
 
 ## 关键不变式速查

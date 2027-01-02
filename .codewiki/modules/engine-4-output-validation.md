@@ -32,7 +32,7 @@ fsoft_page: CodeWiki_Generation_Engine_Pipeline/engine_4/engine_4_output_validat
 | --- | --- | --- |
 | `lib\engine\output.js` | `OUTPUT_PROBLEM_KINDS`、`collectOutput`、`bodyLength`、`relativeLinks`、`buildWritePlan`、`pageAliases`（含内部 `add`）、`overviewStaleLinks`、`validateOutput` | 读取 docs 目录、委托映射、输出可机读的 `problems` |
 | `lib\engine\process-tree.js` | `isAlive`、`terminateProcessTree` | 探测 pid 存活并按平台终止整棵受管子进程树 |
-| `lib\engine\proofread.js` | `DEFAULT_MAX_PAGES`、`deadLinkSources`、`listPageNames`、`buildProofreadPrompt`、`parseProofreadReply`、`proofreadPages`、`missingLinksOf` | 用模型把「链到不存在页面」的正文链接改对或降级 |
+| `lib\engine\proofread.js` | `DEFAULT_MAX_PAGES`、`DEFAULT_CONCURRENCY`、`deadLinkSources`、`listPageNames`、`buildProofreadPrompt`、`parseProofreadReply`、`proofreadPages`、`missingLinksOf` | 用模型把「链到不存在页面」的正文链接改对或降级 |
 
 其中模块树标记的 `lib\engine\output.js::add` 是 `pageAliases` 内部的候选别名登记函数：`add(alias, page)` 在别名与真实页同名时以真实页为准，否则把 `alias → page` 收进候选集合；最终只有**唯一命中**的别名才会进入返回的 `Map`，歧义别名一律丢弃，避免把「链接断了」静默改写成「连接到另一篇」。
 
@@ -201,9 +201,9 @@ sequenceDiagram
   GATE-->>NATIVE: report.defects
   NATIVE->>DEAD: deadLinkSources(report.defects)
   DEAD-->>NATIVE: 源页列表按 POSIX 排序
-  NATIVE->>PROOF: proofreadPages(docsDir, sources, chat, maxPages, signal)
+  NATIVE->>PROOF: proofreadPages(docsDir, sources, chat, maxPages, concurrency, signal)
   PROOF->>DISK: listPageNames 递归列真实页名
-  loop 队列内每页且未取消
+  loop 并发出队（至多 concurrency 个 worker）队列内每页且未取消
     PROOF->>DISK: 读取 source 原文
     PROOF->>PROOF: missingLinksOf 找失效链接
     PROOF->>CHAT: buildProofreadPrompt 含原文 清单 失效目标
@@ -222,7 +222,7 @@ sequenceDiagram
 - **`listPageNames(docsDir)`**：与 `collectOutput` 的页枚举口径一致，递归收集 `.md`，跳过隐藏目录与 `temp/`。
 - **`buildProofreadPrompt`**：同时给出本页原文、真实页名清单、门报出的失效目标；要求只改链接、不改叙述/标题/代码块/表格/锚点/frontmatter；失效目标有对应真实页则改成相对路径，否则降级为纯文字（保留措辞去掉 `[]()`）；无需改动时输出 `NO_CHANGE`。返回格式为 `<PAGE>` 包裹的完整正文。
 - **`parseProofreadReply(reply)`**：提取 `<PAGE>...</PAGE>` 段并识别末尾 `NO_CHANGE`；返回 `{ ok, unchanged, text }`。
-- **`proofreadPages`**：默认 `DEFAULT_MAX_PAGES = 6`，每篇一次模型请求；只处理 `knownSet` 中存在且 `missingLinksOf` 非空的页。安全性闸门有两道：若原文有 frontmatter 而结果缺 frontmatter，保留原文；若校对后失效链接数没有**严格减少**（`after.length >= missing.length`），保留原文。返回结果 `{ checked, changed, failed, notes }`。
+- **`proofreadPages`**：默认 `DEFAULT_MAX_PAGES = 6`，并发度由 `concurrency`（默认 `DEFAULT_CONCURRENCY`）控制，非正整数直接抛 `RangeError`（否则 worker 数为 0 会静默不校对任何页）；启动 `min(concurrency, queue.length)` 个 `worker` 并发出队，每页只写自己的文件，全部结束后按 `queue` 顺序合并结果，输出顺序与串行一致。每篇一次模型请求；只处理 `knownSet` 中存在且 `missingLinksOf` 非空的页。安全性闸门有两道：若原文有 frontmatter 而结果缺 frontmatter，保留原文；若校对后失效链接数没有**严格减少**（`after.length >= missing.length`），保留原文。返回结果 `{ checked, changed, failed, notes }`。
 - **`missingLinksOf(text, source, knownSet)`**：与质量门同源的判据，同时识别标准 markdown 链接（方括号包文字、圆括号包目标，经 `scanPageLinks` 提取）与 `[[x]]` / `[[x|文字]]` 两种语法；使用 `stripCode` 忽略代码里的示例；`isExternalTarget` 排除协议外链；对省略 `.md` 的 wiki 词条目标补 `.md` 再判；任一候选写法命中 `knownSet` 即算有效；忽略指向 `../` 的仓外目标。
 
 ## 受管进程树终止
@@ -266,7 +266,7 @@ flowchart TD
 2. **代码不是链接**：`stripCode` 等长替换防止文章里讲解 `[文字](x.md)` 语法示例时被判死链（真机 `job-mw32wsci-h` 曾因此从 `done` 掉成 `partial`）。
 3. **根页别名不重复报**：`./README.md` / `./overview.md` 指向 `CodeWiki.md` 入口，入口缺失由 `entry-missing` 负责，不在死链检查里再报一次（真机 `job-mvzbcw87-0`、`testing_fixtures.md`）。
 4. **别名歧义不猜**：同目录同时存在 `X.ts.md` 与 `X.js.md` 时不生成 `X.md` 别名；猜一个等于把断链静默改写成错链。
-5. **校对不修判据**：`proofreadPages` 只写回「失效链接数严格下降且保留 frontmatter」的结果，其余保留原文，由质量门如实上报。
+5. **校对不修判据**：`proofreadPages` 只写回「失效链接数严格下降且保留 frontmatter」的结果，其余保留原文，由质量门如实上报；`concurrency` 非正整数时直接抛 `RangeError`，不允许静默跳过全部页。
 6. **终止必须整树**：`terminateProcessTree` 负责孙进程回收，`ok=false` 时由调用方显式报错。
 7. **只读与不抛**：`collectOutput`、`validateOutput` 均不抛异常（未登记的问题类别除外），坏文件一律转成 `problems`；唯一会写盘的是 `proofreadPages` 对失效链接的正文修订。
 

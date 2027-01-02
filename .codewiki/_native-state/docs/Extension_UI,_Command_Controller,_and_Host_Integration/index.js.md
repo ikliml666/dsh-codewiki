@@ -101,8 +101,9 @@ flowchart TB
 | 组件 | 层级 | 职责 |
 | --- | --- | --- |
 | `apply(ctx, config)` | 插件入口 | 废弃键告警、注入 `llm`/`workspaceRegistry`、启动任务机与调度器、注册四个工具与 HTTP 路由、安装搜索工具与系统提示 |
-| `Config` / `liveConfig` / `updateOptionsOf` / `retiredConfigKeys` | 配置 | schema 定义、运行参数归一化与硬顶裁剪、增量档位校验、升级后废弃键诊断 |
+| `Config` / `liveConfig` / `updateOptionsOf` / `retiredConfigKeys` | 配置 | schema 定义、运行参数归一化与硬顶裁剪、阶段模型与增量档位校验、升级后废弃键诊断 |
 | `nativeChannelFor` / `resolveNativePython` / `nativeEnginePlan` | 引擎桥接 | 判定原生通道是否接管、解析 Python 解释器、构造只含占位 key 的子进程环境 |
+| `createProofreadChat` / `validateStageModels` | 阶段模型 | 按 `modelByStage` / `effortByStage` 解析语义校对的目标模型与档位，目标不可用时粘滞切备选模型；提交前校验阶段模型引用与档位 |
 | `cwToolDefinition` / `resolveBinary` / `runCw` / `parseStatus` | 命令控制器 | `cw` CLI 薄封装、三态判态、超时与 `onAbort` 信号终止 |
 | `generateToolDefinition` / `updateToolDefinition` / `progressToolDefinition` | 命令控制器 | 提交制编译、确认卡片、排除/主分支/worktree/空壳闸门、只读进度视图 |
 | `createJobService` 及其 `submit` / `cancel` / `list` / `listRaw` / `stop` / `tick` | 任务机 | 10s 节拍状态推进、项目闸门、原生执行器启停与结果收割、多实例合并与孤儿接管、429 限流接力 |
@@ -119,7 +120,8 @@ flowchart TB
 `Config` 使用 `@deepseek-ai/schemastery` 定义全部 `volatile()` 字段，默认覆盖在 `cordis.patch.yml` 的 `codewiki` 条目中。配置读取统一经 `val(x)` 兼容 schemastery 包装对象与普通对象，再由 `liveConfig(config)` 归一化为内部运行参数：
 
 - **编译模型通道**：`batchProvider` / `batchModel` 无默认值，留空会在 `submit` 的唯一模型通道校验中显式报错，杜绝静默空跑；`batchReasoningEffort` 与 `effortByStage` 由模型目录 `reasoning.efforts` 校验（`effortError`），`resolveModelEfforts` 优先 `llm.resolveModelInfo`，兼容 `llm.resolveModel`。备选通道 `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` 必须成对填写或都留空，且不得与主编译模型相同，其思考档位同样经 `resolveModelEfforts` 校验。
-- **并发与预算**：`requestLimit`（默认 100，硬顶 1000）、`emptyStreakLimit`（默认 3，0 关闭）、`leafNoProgressLimit`（默认 6，0 关闭，上限 30）、`staleFixConcurrency`（陈旧引用修复并发页数，1–8 的整数，默认 2，缺省/非整数/越界一律退回默认而不静默钳制）、`serialProjects`（默认 true）/ `parallelProjects`（默认 2，上限 4）。
+- **阶段模型与阶段档位**：`modelByStage` 按阶段名指定模型引用 `provider/model`，`effortByStage` 按阶段名指定思考档位，二者只认会调用模型的三个阶段（`cluster` / `articles` / `proofread`）；`liveConfig` 仅做 trim、去空与阶段白名单过滤（旧配置残留的非模型阶段键不阻塞提交也不生效），模型引用格式与阶段档位由 `submit` 前的 `validateStageModels` 统一校验，拼错 key 或引用非法当场报错，不静默不生效。
+- **并发与预算**：`requestLimit`（默认 100，硬顶 1000）、`emptyStreakLimit`（默认 3，0 关闭）、`leafNoProgressLimit`（默认 6，0 关闭，上限 30）、`staleFixConcurrency`（陈旧引用修复并发页数）、`overviewRefreshConcurrency`（父总览刷新并发）、`proofreadConcurrency`（语义校对并发）——三者均经 `boundedConcurrency` 归一化为 1–8 的整数，缺省/非整数/越界一律退回默认 2 而不静默钳制——以及 `serialProjects`（默认 true）/ `parallelProjects`（默认 2，上限 4）。
 - **原生引擎**：`nativeEngine`（默认 true）、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`（0 = `DEFAULT_ENGINE_TIMEOUT_MS`），以及增量档位 `updateRung`（`0/1/2/3/3b`）和四个阈值 `updateTauNb/Grow/Full/Tree`。阈值留空返回 `undefined` 交给上游引擎默认，避免插件侧焊死上游默认；非法档位在 `submit` 时由 `updateOptionsOf` 提前抛错。
 - **行为开关**：`autoCommit`、`autoUpdate`/`autoUpdateMin`、`mainBranchOnly`（默认 true）、`dirtyWorkspaceTask`（默认 true）/`dirtyWorkspaceModel`（默认 `workbuddy/hy4.1-flash`）/`dirtyWorkspaceIntervalMin`（默认 30，最小 5）、`workspaceOnly`、`excludePaths`、`articleLanguage`、`updateReminder`、`searchEnabled`、`semanticEnabled`、`searchIndexWaitMs`、`techdocs`、`nativeEngine`。
 
@@ -129,7 +131,7 @@ flowchart LR
   RAW -->|启动时一次| RETIRED["warnRetiredConfigKeys<br/>retiredConfigKeys"]
   RAW --> VAL["val 解包"]
   VAL --> LIVE["liveConfig 归一化与裁剪"]
-  LIVE --> SUBMIT["submit 校验<br/>provider/model/effort/rung"]
+  LIVE --> SUBMIT["submit 校验<br/>provider/model/阶段模型与档位/rung"]
   LIVE --> CH["nativeChannelFor<br/>resolveNativePython"]
   LIVE --> GATE["项目闸门<br/>serialProjects / parallelLimit"]
   LIVE --> SVC["tick / startNativeRun"]
@@ -239,7 +241,7 @@ sequenceDiagram
 ```
 
 - `startNativeRun` 将引擎原始产物 `docsDir`、TechDocs `techdocsDir`、原始树留档根 `nativeRawTreeDir()`、更新记录目录 `nativeRecordDir()` 全部放在仓库外临时目录，避免 `.codewiki/` 被提前建出导致落地器误判 `wiki-missing`，也避免污染 git 状态；临时件的清理统一走 `cleanupNativeTempDirs(jobId)`（`docsDir`、`${docsDir}.dsh-leaf-base` 与 `techdocsDir`），但 `finally` 在非 `done`/非 `cancelled` 且未取消时保留 `docsDir` 现场供下一轮重放续跑，且同 job 已有新执行器接管时旧执行器不碰共享 `docsDir`；`finishJob` / `fail` 在无活动执行器时兜底清理，留档树始终保留。`deps.applyDeps.runCw` 与 `commit` 复用主实现，且落地事务**故意不接 `ac.signal`**：取消只终止引擎进程树，已启动的 apply 事务照常跑完，`tickNative` 按真实结果收割，杜绝把「已落盘、已提交」改写成「产物未落地」。
-- `deps.chat` 使用与写作相同的编译模型通过 `llmChat` 做语义校对；`nativeEnginePlan` 只把 `bridge.placeholderKey` 放入 `CODEWIKI_API_KEY`，真实凭证不进入子进程环境或日志，并设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`、`CODEWIKI_NO_KEYRING=1`。
+- `deps.chat` 由 `createProofreadChat` 构造：按阶段模型解析目标（`modelByStage.proofread` / `effortByStage.proofread`，没配就用主编译模型与全局兜底档），目标模型不可用时整轮粘滞切备选模型（单轮请求遇 429/401/403/404/5xx 立即切，桥内 5xx 需重试耗尽才切），切换以 `note` 记录到任务现场；实际请求经 `llmChat` 走宿主 `llm`，`llmChat` 抛出的错误带结构化 `code` / `status` 供切换判定。同一轮内 `staleFixConcurrency` / `overviewRefreshConcurrency` / `proofreadConcurrency` 分别控制陈旧引用修复、父总览刷新与语义校对的并发页数；`nativeEnginePlan` 只把 `bridge.placeholderKey` 放入 `CODEWIKI_API_KEY`，真实凭证不进入子进程环境或日志，并设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`、`CODEWIKI_NO_KEYRING=1`。
 - `cancel(jobId)` 仅置 `cancelRequested` 并立即落盘（`queued` 且无执行器的任务当场置 `cancelled` 终态，已有 `nativeAborters` 入口则直接 `abort()`），不必等下一轮 tick；`tickBody` 在跨实例同步取消标记后分情况处理：结果已就绪或执行器已结束则按真实结果收割，执行器仍在跑则 `AbortController.abort()` 并等待收割，否则直接置 `cancelled` 终态。
 - **429 限流接力**：桥遇 429 由 `llm-bridge` 判停整轮后，`afterRateLimitOutcome` 按 `decideRateLimitRelay` 决定是否自动重新提交同仓库任务接力（`relayOf` / `relayCount` 记录接力链，单链上限 `RATE_LIMIT_RELAY_MAX`）；连续 `RATE_LIMIT_ALL_NODES_STREAK` 个任务均 429 或带明确冷却时间时改为等待（`rateLimitRetryWaitMs`）后由 `tickBody` 的 `kickDeferredRelays` 到点重新提交；渠道级拒绝（`rateLimitChannelRejection`）直接停链并写 note 提示人工处理。等待队列只在内存，进程重启即丢。
 

@@ -117,27 +117,29 @@ flowchart TD
 | `en` / `zh` | 字典工厂 | 返回英文 / 中文全量文案字典，供 `locale.register` 使用 |
 | `mount` | 局部函数 | 在 `apply` 内注册 `plugins.item` 插槽 |
 | `line` | 局部函数 | `engineLogBlock` 内单条引擎日志行格式化（时间戳、阶段、类别、详情；HTTP 调用行末尾追加 `e.tools` 说明） |
-| `toOption` | 局部函数 | 按环节设档位下拉的选项构造，兼容目录对象 `{ id, name }` 与通用档位裸字符串 |
+| `toOption` | 局部函数 | `stageRow` 内阶段档位下拉的选项构造，兼容目录对象 `{ id, name }` 与通用档位裸字符串 |
 
 除上述组件外，文件还包含若干纯函数用于阶段换算与格式化：`withinRange`、`stageOf`、`stageLabel`、`nativeStageName`、`stateLabel`、`kindLabelOf`、`progressBar`、`repoName`、`fmtMs`、`activityRow`、`fmtTok`、`fmtDur`、`fmtAgo`、`fmtClock`、`stepName`、`timingsOf`、`lastTimedStage`、`stageFraction`、`stageRows`、`prepareRows`、`stageWeight`、`hasTimings`、`hasLiveSegments`、`stageSegments`、`expandPrepareRows`、`stageLegend`、`overallPct`、`poolSummary`、`throughputBadge`、`usageLine`、`engineLogBlock`、`validateDraft`、`flush`、`scheduleSave`、`apiGet`、`apiPost`。
 
-`CodewikiCard` 内部的局部辅助还包括表单布局与模型控件相关的一批：`SECTIONS`（分区定义）、`jumpTo`、`sectionShell`、`row`、`switchRow`、`pickControl`、`useEfforts`、`choicesFrom`、`effortHintFor` / `effortHint`、`effortField`、`modelTrio`、`fallbackPair`；面板侧另有 `nativeSelfPct`、`articlesWrittenNum`、`articlesCountText`、`isWritingArticles`。
+`CodewikiCard` 内部的局部辅助还包括表单布局与模型控件相关的一批：`SECTIONS`（分区定义）、`jumpTo`、`sectionShell`、`row`、`switchRow`、`pickControl`、`useEfforts`、`choicesFrom`、`effortHintFor` / `effortHint`、`effortField`、`modelTrio`、`fallbackPair`、`parseRef`（内联的 `provider/model` 解析）、`stageRefOf`（阶段模型引用）、`setStageField`（写 `modelByStage` / `effortByStage`）、`stageRow`（单阶段一行的模型 + 档位控件）；面板侧另有 `nativeSelfPct`、`articlesWrittenNum`、`articlesCountText`、`isWritingArticles`。
 
 ## 设置表单（CodewikiCard）
 
 ### 字段分组与自动保存
 
-表单改为「顶部分区导航 + 五个分区」的纵向结构（`[data-dscw-nav]` 导航条 + `[data-dscw-sec]` 分区），不再一次铺开多张卡片；导航项由 `SECTIONS` 定义，点击调用 `jumpTo(id)` 滚动到对应分区，滚动时由 `onScroll` 反推高亮当前分区（`top <= 120` 的最靠下一个分区）：
+表单改为「顶部分区导航 + 七个分区」的纵向结构（`[data-dscw-nav]` 导航条 + `[data-dscw-sec]` 分区），不再一次铺开多张卡片；导航项由 `SECTIONS` 定义，点击调用 `jumpTo(id)` 滚动到对应分区，滚动时由 `onScroll` 反推高亮当前分区（`top <= 120` 的最靠下一个分区）：
 
-1. **编译模型**（`secCompile`，id `model`）：`batchProvider`、`batchModel`、`batchReasoningEffort`、备选模型（`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`）、`requestLimit`、`emptyStreakLimit`、`leafNoProgressLimit`、`staleFixConcurrency`、`effortByStage`。
-2. **增量策略**（`secIncremental`，id `incremental`）：`updateRung`，以及归入 `tauGroupTitle` 分组的四个阈值 `updateTauNb`、`updateTauGrow`、`updateTauFull`、`updateTauTree`（留空即用上游默认值，标签右侧角标显示默认值）。
-3. **运行与并发**（`secRun`，id `run`）：`enabled`、`updateReminder`、`autoCommit`、`workspaceOnly`、`techdocs`、`searchEnabled`、`searchIndexWaitMs`、`serialProjects`、`parallelProjects`、`articleLanguage`、`binaryPath`。
-4. **调度与排除**（`secSchedule`，id `schedule`）：`mainBranchOnly`、`dirtyWorkspaceTask`、`autoUpdate`、`autoUpdateMin`、`excludePaths`。
-5. **原生引擎**（`secNative`，id `engine`）：`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`。
+1. **编译模型**（`secCompile`，id `model`）：`batchProvider`、`batchModel`、`batchReasoningEffort`，以及默认收起、标题行带启用摘要的备选模型折叠区（`fallbackProvider`、`fallbackModel`、`fallbackReasoningEffort`）。
+2. **阶段模型与档位**（`secStages`，id `stages`）：`modelByStage` 与 `effortByStage`，由 `stageRow` 渲染「模块聚类 / 文章写作 / 语义校对」三行（每行一个模型下拉 + 一个档位下拉），下方按需显示主模型与各阶段模型的档位状态提示，并附「只列会调用模型的阶段」与阶段模型说明。
+3. **请求与并发**（`secLimits`，id `limits`）：`requestLimit`、`emptyStreakLimit`、`leafNoProgressLimit`，以及三个 1–8 的并发项 `staleFixConcurrency`、`overviewRefreshConcurrency`、`proofreadConcurrency`。
+4. **增量策略**（`secIncremental`，id `incremental`）：`updateRung`，以及归入 `tauGroupTitle` 分组的四个阈值 `updateTauNb`、`updateTauGrow`、`updateTauFull`、`updateTauTree`（留空即用上游默认值，标签右侧角标显示默认值）。
+5. **运行**（`secRun`，id `run`）：`enabled`、`updateReminder`、`autoCommit`、`workspaceOnly`、`techdocs`、`searchEnabled`、`searchIndexWaitMs`、`serialProjects`、`parallelProjects`、`articleLanguage`、`binaryPath`。
+6. **调度与排除**（`secSchedule`，id `schedule`）：`mainBranchOnly`、`dirtyWorkspaceTask`、`autoUpdate`、`autoUpdateMin`、`excludePaths`。
+7. **原生引擎**（`secNative`，id `engine`）：`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`。
 
 分区与行布局由局部辅助 `sectionShell(id, title, subtitle, children)`（把分区节点登记到 `secRefs` 供滚动联动）、`row(title, hint, control, opts)` 与 `switchRow(...)` 构造；`pickControl` 从 `modelTrio` / `effortField` / `fallbackPair` 的节点里剥出纯控件，标签与提示统一交给 `row` 渲染。
 
-相比早期版本，`maxConcurrency`、`moduleConcurrency`、`historyCompactionKeep` 三项已从表单与 `SAVE_KEYS` 移除；并发改由 `serialProjects` 与 `parallelProjects`（1–4）表达，新增 `leafNoProgressLimit`（无净进展熔断，0 = 关闭）、`staleFixConcurrency`（写完叶子后陈旧引用修复的按页并发，1–8，默认 2）、`mainBranchOnly`（仅编译主分支）与 `dirtyWorkspaceTask`（脏工作区定时清理，关闭时立即暂停已建任务）。
+相比早期版本，`maxConcurrency`、`moduleConcurrency`、`historyCompactionKeep` 三项已从表单与 `SAVE_KEYS` 移除；并发改由 `serialProjects` 与 `parallelProjects`（1–4）表达，新增 `leafNoProgressLimit`（无净进展熔断，0 = 关闭）、`staleFixConcurrency`（写完叶子后陈旧引用修复的按页并发，1–8，默认 2）、`overviewRefreshConcurrency`（增量收尾 Step 6.2b 按层刷新父总览的并发，1–8，默认 2）、`proofreadConcurrency`（质量门报出死链后按页语义校对的并发，1–8，默认 2）、`mainBranchOnly`（仅编译主分支）与 `dirtyWorkspaceTask`（脏工作区定时清理，关闭时立即暂停已建任务）。
 
 所有可持久化字段集中在 `SAVE_KEYS` 白名单中；新增设置项必须同时加入 `SAVE_KEYS` 与渲染代码，否则改动不会落盘。`form.getSnapshot()` 与 `form.subscribe(pull)` 订阅宿主配置快照，仅当 `snapshot.status === 'ready'` 且 `revision` 变化时才用 `structuredClone(snap.value)` 覆盖草稿，避免保存回收读打断用户正在编辑的内容。
 
@@ -168,7 +170,8 @@ flowchart TD
   - `requestLimit`：1–1000 的整数（`invalidRequestLimit`）。
   - `emptyStreakLimit`：0–20 的整数，0 表示关闭；缺字段不拦截老配置（`invalidEmptyStreakLimit`）。
   - `leafNoProgressLimit`：0–30 的整数，0 表示关闭；缺字段不拦截（`invalidLeafNoProgressLimit`）。
-  - `staleFixConcurrency`：1–8 的整数，缺省按默认 2；缺字段不拦截（`invalidStaleFixConcurrency`）。
+  - `staleFixConcurrency`、`overviewRefreshConcurrency`、`proofreadConcurrency`：各为 1–8 的整数，缺省按默认 2；缺字段不拦截（`invalidStaleFixConcurrency` / `invalidOverviewRefreshConcurrency` / `invalidProofreadConcurrency`）。
+  - `modelByStage`：每个非空值必须是 `provider/model` 形式，由内联的 `parseRef` 判定，格式非法在保存前拦住（`invalidStageModel`）。
 - 状态条 `[data-dscw-bar]` 粘底，用 `idle / saving / saved / error` 四种状态与「改动会自动保存 / 保存中… / 已保存 / 保存失败，稍后会重试」文案；仅出错或校验失败时显示「立即重试」按钮；只读快照追加 `readonlyHint`。
 
 ### 模型目录联动
@@ -189,14 +192,15 @@ flowchart LR
   I -->|catalog| J["只列目录声明档位"]
   I -->|generic| K["目录未声明：列出 GENERIC_EFFORTS"]
   I -->|loading / unset / error| L["显示对应提示，等待或保持模型默认档"]
-  J --> M["batchReasoningEffort 与 effortByStage 共用 effortChoices"]
+  J --> M["batchReasoningEffort 与各阶段行共用 choicesFrom"]
   K --> M
 ```
 
 - `GENERIC_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max']`；当模型目录未声明 efforts 时供手动指定，若模型不支持所选值，由宿主 `llmChat` 兜底剥档重试，不会失败。
-- `effortByStage` 把多个引擎阶段映射为同一格：`[['graph', 'cluster'], 'effortByStageGraph']`、`[['articles'], 'effortByStageArticles']`、`[['proofread'], 'effortByStageProofread']`、`[['validate'], 'effortByStageValidate']`；同格阶段一起写或一起删，避免 key 分叉。`toOption` 统一目录对象与通用档位字符串的显示格式。留空项的占位文案带上当前模型的 `defaultEffort`。
-- 思考档位控件抽成 `effortField({ pKey, eKey, st, showLabel })`，思考状态判定由 `choicesFrom(provider, state)` 返回 `unset / loading / error / generic / catalog`，提示文案由 `effortHintFor(status, st)` 生成；主模型与备选模型各有一套 `useEfforts` 状态。
-- 备选模型用 `fallbackPair()`：单个下拉把 `fallbackProvider` + `fallbackModel` 打包成 JSON 值并按提供商 `optgroup` 分组，首项为「不启用备选模型」；旁边是 `fallbackReasoningEffort` 下拉（复用 `effortField`）。清空或在目录外保留已配置组合，避免静默丢配置。
+- 阶段模型与档位由 `stageRow(stage, labelKey, ref, effortsState)` 渲染，只列真正调用模型的三个阶段：`cluster` / `articles` / `proofread`（依赖图、质量门、索引与提交不调用模型）。每行两个下拉：模型下拉的首项为「跟随主模型（…）」，其余按提供商 `optgroup` 列出目录模型，目录外已配置值保留 `__custom` 选项；档位下拉留空时，跟随主模型时显示全局兜底档（`effortByStageFallback` + 主模型 `defaultEffort`），配了独立模型时显示「模型默认档」。
+- 阶段模型引用由 `stageRefOf(stage)`（内联的 `parseRef`，与 `lib/engine/stage-models.js` 的 `parseModelRef` 同口径）从 `modelByStage[stage]` 解析，三个阶段各有一套 `useEfforts` 状态（跟随主模型时复用主模型状态）；`setStageField` 写入或删除 `modelByStage` / `effortByStage` 的对应键。`toOption` 统一目录对象与通用档位字符串的显示格式。
+- 思考档位控件抽成 `effortField({ pKey, eKey, st, showLabel })`，思考状态判定由 `choicesFrom(provider, state)` 返回 `unset / loading / error / generic / catalog`，提示文案由 `effortHintFor(status, st)` 生成；主模型、备选模型与三个独立阶段模型各有一套 `useEfforts` 状态，阶段行跟随主模型时复用主模型状态。
+- 备选模型用 `fallbackPair()`，整块装在默认收起的折叠区里：折叠按钮 `[data-dscw-foldbtn]` 显示 `fallbackSummaryOn`（已启用 · `provider/model`）或 `fallbackSummaryOff`（未启用）摘要，展开后才出现两个下拉。模型下拉把 `fallbackProvider` + `fallbackModel` 打包成 JSON 值并按提供商 `optgroup` 分组，首项为「不启用备选模型」；旁边是 `fallbackReasoningEffort` 下拉（复用 `effortField`）。清空或在目录外保留已配置组合，避免静默丢配置；备选模型是通道级兜底，阶段模型不可用时整轮切到备选。
 
 ## 侧边栏面板（CodewikiPanel）
 
@@ -349,7 +353,7 @@ sequenceDiagram
 
 - 设置页改为「顶部分区导航 + 分区内逐行字段」布局（`[data-dscw-nav]` 粘顶导航、`[data-dscw-row]` 左标签右控件）；开关类字段用 `switchRow`（`[data-dscw-switchrow]`）与控件同行；原生 `<select>` 用 `[data-dscw-select]`、文本框用 `[data-dscw-input]` 统一外观与焦点态。
 - 分段带用固定色相 `hsl(var(--seg-hue) 58% 52%)` 区分阶段身份，用 `--seg-done` 填充宽度表达完成度，两个视觉通道互不干扰；失败段改用 `--dsw-alias-state-error-primary`。
-- 折叠指示器统一用 `summary::before` 的 ▸ 三角，展开旋转 90°；骨架屏 `dscw-shimmer`、脉动 `dscw-pulse` 均遵守 `prefers-reduced-motion: reduce`。
+- 折叠指示器统一用 `summary::before` 的 ▸ 三角，展开旋转 90°；设置页的备选模型折叠使用按钮形式（`[data-dscw-foldbtn]` + `[data-dscw-foldarrow]` 的 ▸ / ▾ 箭头与 `aria-expanded`）；骨架屏 `dscw-shimmer`、脉动 `dscw-pulse` 均遵守 `prefers-reduced-motion: reduce`。
 - 设置页与面板页签分别以 `[data-dscw-*]` 与 `[data-dscw-p-*]` 前缀命名空间隔离，避免与宿主样式冲突。
 
 ## 与其他模块的关联

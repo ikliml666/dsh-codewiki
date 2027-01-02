@@ -2,16 +2,27 @@
   "CodeWiki_Generation_Engine_Pipeline": {
     "ids": [],
     "links": [
+      "Extension_UI,_Command_Controller,_and_Host_Integration",
+      "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
       "engine",
       "engine_2",
       "engine_3",
-      "engine_4"
+      "engine_3_native_run",
+      "engine_3_native_state",
+      "engine_3_openai_bridge",
+      "engine_4",
+      "engine_4_entry_protocol",
+      "engine_4_output_validation",
+      "engine_4_runtime_patches",
+      "engine_apply_plan",
+      "engine_article_governance",
+      "engine_change_tracking",
+      "engine_protocol_client"
     ],
     "names": [
       "apply",
       "done",
-      "run",
-      "runNativeJob"
+      "run"
     ]
   },
   "Extension_UI,_Command_Controller,_and_Host_Integration": {
@@ -27,11 +38,13 @@
       "CodewikiCard",
       "CodewikiPanel",
       "ReposTab",
+      "apply",
       "autoCommitWiki",
       "autoScan",
       "createJobService",
-      "load",
-      "main",
+      "installWebServer",
+      "jobSummary",
+      "liveConfig",
       "runNativeJob"
     ]
   },
@@ -50,9 +63,10 @@
     ],
     "names": [
       "WorkspaceIndex",
+      "createSearchTools",
       "done",
       "git",
-      "judgeOutcome"
+      "progress"
     ]
   },
   "client.js": {
@@ -117,6 +131,8 @@
       "nativeStageName",
       "onScroll",
       "overallPct",
+      "parseModelRef",
+      "parseRef",
       "pickControl",
       "poolSummary",
       "prepareRows",
@@ -128,10 +144,13 @@
       "run",
       "scheduleSave",
       "sectionShell",
+      "setStageField",
       "stageFraction",
       "stageLabel",
       "stageLegend",
       "stageOf",
+      "stageRefOf",
+      "stageRow",
       "stageRows",
       "stageSegments",
       "stageWeight",
@@ -234,10 +253,12 @@
       "setStage",
       "sleep",
       "sourceFilesOf",
+      "stageTarget",
       "staleDocPages",
       "startLlmBridge",
       "streamChunkToSse",
       "switchToFallback",
+      "targetOf",
       "tick",
       "toLlmRequest",
       "toPosix",
@@ -250,7 +271,6 @@
   "engine_3": {
     "ids": [],
     "links": [
-      "CodeWiki_Generation_Engine_Pipeline",
       "Extension_UI,_Command_Controller,_and_Host_Integration",
       "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
       "engine",
@@ -266,18 +286,23 @@
       "captureDocsDir",
       "chunksToCompletion",
       "done",
+      "finish",
       "finishFailureToHttp",
       "finishReasonToOpenAI",
       "hydrateDocsDir",
       "isUpdateEligible",
       "mergeUnconsumed",
+      "readState",
+      "run",
+      "runEngine",
       "runNativeJob",
-      "sseFrame",
+      "settle",
       "startLlmBridge",
       "stateDocFiles",
       "streamChunkToSse",
       "toLlmRequest",
-      "usageToOpenAI"
+      "usageToOpenAI",
+      "weakest"
     ]
   },
   "engine_3_native_run": {
@@ -416,7 +441,6 @@
       "base",
       "chunksToCompletion",
       "contentToBlocks",
-      "effortOf",
       "failure",
       "finish",
       "finishFailureToHttp",
@@ -429,10 +453,12 @@
       "runNativeJob",
       "setStage",
       "sseFrame",
+      "stageTarget",
       "start",
       "startLlmBridge",
       "stop",
       "streamChunkToSse",
+      "targetOf",
       "toLlmRequest",
       "toolsToSchemas",
       "usageToOpenAI"
@@ -441,20 +467,23 @@
   "engine_4": {
     "ids": [],
     "links": [
+      "CodeWiki_Generation_Engine_Pipeline",
+      "engine",
+      "engine_2",
+      "engine_3_native_run",
       "engine_4_entry_protocol",
       "engine_4_output_validation",
-      "engine_4_runtime_patches"
+      "engine_4_runtime_patches",
+      "engine_5"
     ],
     "names": [
+      "ChannelBreaker",
       "ChannelBreakerTripped",
-      "action_generate",
-      "buildWritePlan",
-      "cancel",
       "collectOutput",
-      "doctor",
       "done",
-      "progress",
-      "runEngine",
+      "emit",
+      "proofreadPages",
+      "terminateProcessTree",
       "validateOutput"
     ]
   },
@@ -586,7 +615,8 @@
       "toQualityIssues",
       "validateEngineResult",
       "validateOutput",
-      "waitForDeath"
+      "waitForDeath",
+      "worker"
     ]
   },
   "engine_4_runtime_patches": {
@@ -999,8 +1029,8 @@
     ],
     "names": [
       "WorkspaceIndex",
-      "done",
-      "judgeOutcome"
+      "createSearchTools",
+      "done"
     ]
   },
   "fsoft-engine_graph_probes": {
@@ -1207,6 +1237,7 @@
       "autoCommitWiki",
       "autoScan",
       "base",
+      "boundedConcurrency",
       "buildReposSnapshot",
       "buildUpdateRecord",
       "cancel",
@@ -1219,6 +1250,7 @@
       "createDialogHelpers",
       "createJobService",
       "createJobsStore",
+      "createProofreadChat",
       "cwToolDefinition",
       "decideRateLimitRelay",
       "decodeGitPaths",
@@ -1280,6 +1312,7 @@
       "nativeResultBrief",
       "normPathKey",
       "normalizeCwd",
+      "note",
       "noteAutoScanOnce",
       "occupancyHeld",
       "onAbort",
@@ -1328,6 +1361,7 @@
       "updateOptionsOf",
       "updateToolDefinition",
       "val",
+      "validateStageModels",
       "withQuotepathOff",
       "worker",
       "workspaceFilterPaths",
@@ -1340,26 +1374,32 @@
       "CodeWiki_Generation_Engine_Pipeline",
       "Extension_UI,_Command_Controller,_and_Host_Integration",
       "Workspace_Search,_Quality,_and_Vendored_FSoft_Platform",
-      "client.js",
       "cordis.patch.yml",
       "engine",
-      "engine_2",
-      "engine_3",
-      "engine_4",
-      "engine_5",
+      "engine_3_native_run",
+      "engine_3_native_state",
+      "engine_3_openai_bridge",
+      "engine_4_entry_protocol",
+      "engine_4_output_validation",
+      "engine_4_runtime_patches",
       "engine_5_engine",
+      "engine_apply_plan",
+      "engine_article_governance",
+      "engine_change_tracking",
+      "engine_protocol_client",
       "fsoft-engine",
       "fsoft-engine_graph_probes",
+      "fsoft-engine_search",
       "fsoft-engine_update_record_and_packaging",
       "fsoft-engine_vendored_regression",
       "index.js",
       "search"
     ],
     "names": [
-      "apply",
-      "autoScan",
       "createJobService",
+      "doctor",
       "done",
+      "run",
       "runNativeJob"
     ]
   },

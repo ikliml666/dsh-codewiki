@@ -1,16 +1,16 @@
 {
   "generation_info": {
-    "timestamp": "2027-01-02T13:03:57.376180+00:00",
+    "timestamp": "2027-01-02T14:17:50.934468+00:00",
     "provider": "openai-compatible",
     "main_model": "hy4.1-flash",
     "generator_version": "2.0.0",
     "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
-    "commit_id": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+    "commit_id": "90fd5c9fc70c8e085fd5cfc9051ab3b2532e3741",
     "language": "中文",
     "layout": "hierarchical"
   },
   "statistics": {
-    "total_components": 785,
+    "total_components": 799,
     "leaf_nodes": 102,
     "max_depth": 2
   },
@@ -54,57 +54,57 @@
     "cost_status": "unknown",
     "incomplete": false,
     "unknown_usage_calls": 0,
-    "n_calls": 44,
+    "n_calls": 65,
     "totals": {
-      "input_tokens": 758680,
-      "output_tokens": 45492,
-      "cache_read_tokens": 456704,
+      "input_tokens": 1653150,
+      "output_tokens": 68970,
+      "cache_read_tokens": 1283328,
       "cache_write_tokens": 0,
-      "requests": 44,
-      "total_tokens": 804172
+      "requests": 65,
+      "total_tokens": 1722120
     },
     "by_phase": {
       "update": {
-        "calls": 38,
-        "input_tokens": 634301,
-        "output_tokens": 24571,
-        "cache_read_tokens": 456192,
+        "calls": 58,
+        "input_tokens": 1520986,
+        "output_tokens": 40911,
+        "cache_read_tokens": 1282816,
         "cache_write_tokens": 0,
-        "requests": 38,
-        "total_tokens": 658872,
-        "unpriced_calls": 38
+        "requests": 58,
+        "total_tokens": 1561897,
+        "unpriced_calls": 58
       },
       "parent_modules": {
-        "calls": 5,
-        "input_tokens": 116435,
-        "output_tokens": 16821,
+        "calls": 6,
+        "input_tokens": 124511,
+        "output_tokens": 24973,
         "cache_read_tokens": 384,
         "cache_write_tokens": 0,
-        "requests": 5,
-        "total_tokens": 133256,
-        "unpriced_calls": 5
+        "requests": 6,
+        "total_tokens": 149484,
+        "unpriced_calls": 6
       },
       "overview": {
         "calls": 1,
-        "input_tokens": 7944,
-        "output_tokens": 4100,
+        "input_tokens": 7653,
+        "output_tokens": 3086,
         "cache_read_tokens": 128,
         "cache_write_tokens": 0,
         "requests": 1,
-        "total_tokens": 12044,
+        "total_tokens": 10739,
         "unpriced_calls": 1
       }
     },
     "by_model": {
       "deepseek-v4.1-flash": {
-        "calls": 44,
-        "input_tokens": 758680,
-        "output_tokens": 45492,
-        "cache_read_tokens": 456704,
+        "calls": 65,
+        "input_tokens": 1653150,
+        "output_tokens": 68970,
+        "cache_read_tokens": 1283328,
         "cache_write_tokens": 0,
-        "requests": 44,
-        "total_tokens": 804172,
-        "unpriced_calls": 44
+        "requests": 65,
+        "total_tokens": 1722120,
+        "unpriced_calls": 65
       }
     },
     "unpriced_models": [
@@ -112,45 +112,45 @@
     ]
   },
   "last_update": {
-    "run_id": "f587caeb-086a-490f-b1a0-2c95606a2b7a",
-    "started_at": "2027-01-02T20:57:49+0800",
+    "run_id": "3032dd75-a4b8-45c9-9fd5-8a7b3af15b59",
+    "started_at": "2027-01-02T22:11:16+0800",
     "outcome": "incremental",
-    "finished_at": "2027-01-02T21:03:57+0800",
+    "finished_at": "2027-01-02T22:17:50+0800",
     "rung": "3",
     "revision": {
-      "old_commit": "968102c424156a4da87ec92331888ccffe11a5a4",
-      "new_commit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+      "old_commit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+      "new_commit": "90fd5c9fc70c8e085fd5cfc9051ab3b2532e3741",
       "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
     },
     "diff_counts": {
-      "added": 0,
-      "deleted": 0,
+      "added": 15,
+      "deleted": 1,
       "interface": 0,
-      "body": 9,
-      "edge": 0,
+      "body": 16,
+      "edge": 1,
       "renamed": 0
     },
-    "n_active": 5,
-    "n_adopted": 6,
+    "n_active": 9,
+    "n_adopted": 11,
     "n_adopted_by_agent": 0,
     "fallback": {
-      "fired": false,
-      "n_active": 5,
+      "r_leaf": 0.42857142857142855,
+      "r_tree": 0.0,
+      "n_active": 9,
       "n_leaves": 21,
       "n_structural": 0,
-      "r_leaf": 0.23809523809523808,
-      "r_tree": 0.0,
       "tau_full": 0.5,
-      "tau_tree": 0.3
+      "tau_tree": 0.3,
+      "fired": false
     },
-    "n_calls": 44,
+    "n_calls": 65,
     "usage_total": {
-      "input_tokens": 758680,
-      "output_tokens": 45492,
-      "cache_read_tokens": 456704,
+      "input_tokens": 1653150,
+      "output_tokens": 68970,
+      "cache_read_tokens": 1283328,
       "cache_write_tokens": 0,
-      "requests": 44,
-      "total_tokens": 804172
+      "requests": 65,
+      "total_tokens": 1722120
     },
     "usage": {
       "schema_version": 2,
@@ -159,57 +159,57 @@
       "cost_status": "unknown",
       "incomplete": false,
       "unknown_usage_calls": 0,
-      "n_calls": 44,
+      "n_calls": 65,
       "totals": {
-        "input_tokens": 758680,
-        "output_tokens": 45492,
-        "cache_read_tokens": 456704,
+        "input_tokens": 1653150,
+        "output_tokens": 68970,
+        "cache_read_tokens": 1283328,
         "cache_write_tokens": 0,
-        "requests": 44,
-        "total_tokens": 804172
+        "requests": 65,
+        "total_tokens": 1722120
       },
       "by_phase": {
         "update": {
-          "calls": 38,
-          "input_tokens": 634301,
-          "output_tokens": 24571,
-          "cache_read_tokens": 456192,
+          "calls": 58,
+          "input_tokens": 1520986,
+          "output_tokens": 40911,
+          "cache_read_tokens": 1282816,
           "cache_write_tokens": 0,
-          "requests": 38,
-          "total_tokens": 658872,
-          "unpriced_calls": 38
+          "requests": 58,
+          "total_tokens": 1561897,
+          "unpriced_calls": 58
         },
         "parent_modules": {
-          "calls": 5,
-          "input_tokens": 116435,
-          "output_tokens": 16821,
+          "calls": 6,
+          "input_tokens": 124511,
+          "output_tokens": 24973,
           "cache_read_tokens": 384,
           "cache_write_tokens": 0,
-          "requests": 5,
-          "total_tokens": 133256,
-          "unpriced_calls": 5
+          "requests": 6,
+          "total_tokens": 149484,
+          "unpriced_calls": 6
         },
         "overview": {
           "calls": 1,
-          "input_tokens": 7944,
-          "output_tokens": 4100,
+          "input_tokens": 7653,
+          "output_tokens": 3086,
           "cache_read_tokens": 128,
           "cache_write_tokens": 0,
           "requests": 1,
-          "total_tokens": 12044,
+          "total_tokens": 10739,
           "unpriced_calls": 1
         }
       },
       "by_model": {
         "deepseek-v4.1-flash": {
-          "calls": 44,
-          "input_tokens": 758680,
-          "output_tokens": 45492,
-          "cache_read_tokens": 456704,
+          "calls": 65,
+          "input_tokens": 1653150,
+          "output_tokens": 68970,
+          "cache_read_tokens": 1283328,
           "cache_write_tokens": 0,
-          "requests": 44,
-          "total_tokens": 804172,
-          "unpriced_calls": 44
+          "requests": 65,
+          "total_tokens": 1722120,
+          "unpriced_calls": 65
         }
       },
       "unpriced_models": [
@@ -218,14 +218,16 @@
     },
     "pages_written": [
       "client.js",
+      "engine_2",
       "engine_3_native_run",
+      "engine_3_openai_bridge",
       "engine_4_entry_protocol",
       "engine_4_output_validation",
-      "engine_article_governance",
+      "fsoft-engine_search",
       "index.js"
     ],
     "pages_removed": [],
-    "wall_seconds": 367.47
+    "wall_seconds": 394.44
   },
   "update_history": [
     {
@@ -1122,6 +1124,124 @@
       ],
       "pages_removed": [],
       "wall_seconds": 367.47
+    },
+    {
+      "run_id": "3032dd75-a4b8-45c9-9fd5-8a7b3af15b59",
+      "started_at": "2027-01-02T22:11:16+0800",
+      "outcome": "incremental",
+      "finished_at": "2027-01-02T22:17:50+0800",
+      "rung": "3",
+      "revision": {
+        "old_commit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
+        "new_commit": "90fd5c9fc70c8e085fd5cfc9051ab3b2532e3741",
+        "repo_path": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki"
+      },
+      "diff_counts": {
+        "added": 15,
+        "deleted": 1,
+        "interface": 0,
+        "body": 16,
+        "edge": 1,
+        "renamed": 0
+      },
+      "n_active": 9,
+      "n_adopted": 11,
+      "n_adopted_by_agent": 0,
+      "fallback": {
+        "r_leaf": 0.42857142857142855,
+        "r_tree": 0.0,
+        "n_active": 9,
+        "n_leaves": 21,
+        "n_structural": 0,
+        "tau_full": 0.5,
+        "tau_tree": 0.3,
+        "fired": false
+      },
+      "n_calls": 65,
+      "usage_total": {
+        "input_tokens": 1653150,
+        "output_tokens": 68970,
+        "cache_read_tokens": 1283328,
+        "cache_write_tokens": 0,
+        "requests": 65,
+        "total_tokens": 1722120
+      },
+      "usage": {
+        "schema_version": 2,
+        "scope": "this run only (modules resumed from disk cost nothing)",
+        "currency": "USD",
+        "cost_status": "unknown",
+        "incomplete": false,
+        "unknown_usage_calls": 0,
+        "n_calls": 65,
+        "totals": {
+          "input_tokens": 1653150,
+          "output_tokens": 68970,
+          "cache_read_tokens": 1283328,
+          "cache_write_tokens": 0,
+          "requests": 65,
+          "total_tokens": 1722120
+        },
+        "by_phase": {
+          "update": {
+            "calls": 58,
+            "input_tokens": 1520986,
+            "output_tokens": 40911,
+            "cache_read_tokens": 1282816,
+            "cache_write_tokens": 0,
+            "requests": 58,
+            "total_tokens": 1561897,
+            "unpriced_calls": 58
+          },
+          "parent_modules": {
+            "calls": 6,
+            "input_tokens": 124511,
+            "output_tokens": 24973,
+            "cache_read_tokens": 384,
+            "cache_write_tokens": 0,
+            "requests": 6,
+            "total_tokens": 149484,
+            "unpriced_calls": 6
+          },
+          "overview": {
+            "calls": 1,
+            "input_tokens": 7653,
+            "output_tokens": 3086,
+            "cache_read_tokens": 128,
+            "cache_write_tokens": 0,
+            "requests": 1,
+            "total_tokens": 10739,
+            "unpriced_calls": 1
+          }
+        },
+        "by_model": {
+          "deepseek-v4.1-flash": {
+            "calls": 65,
+            "input_tokens": 1653150,
+            "output_tokens": 68970,
+            "cache_read_tokens": 1283328,
+            "cache_write_tokens": 0,
+            "requests": 65,
+            "total_tokens": 1722120,
+            "unpriced_calls": 65
+          }
+        },
+        "unpriced_models": [
+          "deepseek-v4.1-flash"
+        ]
+      },
+      "pages_written": [
+        "client.js",
+        "engine_2",
+        "engine_3_native_run",
+        "engine_3_openai_bridge",
+        "engine_4_entry_protocol",
+        "engine_4_output_validation",
+        "fsoft-engine_search",
+        "index.js"
+      ],
+      "pages_removed": [],
+      "wall_seconds": 394.44
     }
   ]
 }

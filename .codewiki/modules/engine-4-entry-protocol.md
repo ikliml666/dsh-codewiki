@@ -95,7 +95,7 @@ flowchart LR
 
 | 方向 | type | 关键字段 |
 | --- | --- | --- |
-| 入站 | 一行 JSON | `requestId`, `action`, 以及**平铺**的 payload（`repoPath`, `docsDir`, `language`, `requestLimit`, `moduleConcurrency`, `updateOptions`, `commitId`, `techdocsDir`, `emptyStreakLimit`, `leafNoProgressLimit`, `staleFixConcurrency`）；兼容显式 `payload` 对象，`{**nested, **flat}` 合并 |
+| 入站 | 一行 JSON | `requestId`, `action`, 以及**平铺**的 payload（`repoPath`, `docsDir`, `language`, `requestLimit`, `moduleConcurrency`, `updateOptions`, `commitId`, `techdocsDir`, `emptyStreakLimit`, `leafNoProgressLimit`, `staleFixConcurrency`, `overviewRefreshConcurrency`）；兼容显式 `payload` 对象，`{**nested, **flat}` 合并 |
 | 出站 | `hello` | `protocolVersion`, `engine="fsoft-native"` |
 | 出站 | `progress` | `requestId`, `contractVersion`, `stage`, `percent`, `message`, `writtenCount`, `failedCount`, `totalCount`, `pagesWritten`, `detail` |
 | 出站 | `result` | `requestId`, `result`（`EngineResult`；`cancel` 时是 `{"cancelled": true}`） |
@@ -190,7 +190,7 @@ flowchart TD
 
 adapter 构造后由 `bridge_progress()` 接管进度；`techdocsDir` 指向仓库外临时目录，避免上游直接写盘绕过落地器的写集封闭与回滚。
 
-`action_generate` 在建 adapter 之前把三个阈值参数转成进程环境：`emptyStreakLimit` / `leafNoProgressLimit` 交给两个 `install_*` 守卫，`staleFixConcurrency` 写进 `CODEWIKI_STALE_FIX_CONCURRENCY`（供 `stale_scan` 的陈旧引用修复并发页数读取）。三者都直接下标取键，缺键当场 `KeyError` 暴露上下游协议不一致，不做静默默认。
+`action_generate` 在建 adapter 之前把四个阈值参数转成进程环境：`emptyStreakLimit` / `leafNoProgressLimit` 交给两个 `install_*` 守卫，`staleFixConcurrency` 写进 `CODEWIKI_STALE_FIX_CONCURRENCY`（供 `stale_scan` 的陈旧引用修复并发页数读取），`overviewRefreshConcurrency` 写进 `CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY`（供 orchestrator 的父总览刷新 Step 6.2b 按层并发出队，同层总览互不依赖）。四个都直接下标取键，缺键当场 `KeyError` 暴露上下游协议不一致，不做静默默认。
 
 ## 进度桥接：五段 → 契约阶段枚举
 
