@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 _LINK_RE = re.compile(r"\]\(\s*<?([^)\s>#]+\.md)(?:#[^)]*)?>?\s*\)")
 
-_DEFAULT_FIX_CONCURRENCY = 3
+_DEFAULT_FIX_CONCURRENCY = 2
 
 
 def _stale_fix_concurrency() -> int:
