@@ -233,9 +233,9 @@ class IncrementalUpdater:
 
                     rest_tree = copy.deepcopy(tree)
                     cursor = rest_tree
-                    for seg in parent:
-                        cursor = cursor[seg]
-                    cursor["children"] = {}
+                    for seg in parent[:-1]:
+                        cursor = cursor[seg]["children"]
+                    cursor[parent[-1]]["children"] = {}
                     reserved = collect_module_tree_names(rest_tree)
                     info["children"] = _uniquify_subtree_names(sub, parent[-1], reserved)
                     # 父节点改作纯容器后清掉旧 components，避免父/子重复归属同一组件

@@ -565,6 +565,47 @@ class ReclusterTests(unittest.TestCase):
         self.assertIn(("P1", "NewA"), reclustered)
         self.assertIn("OldA", removed)
 
+    def test_recluster_multilevel_parent_clears_nested_children(self):
+        from codewiki.src.be.updater import orchestrator as orch
+
+        tree = {
+            "Root": {
+                "path": "src/root", "components": ["src/root/a.py::x"], "children": {
+                    "engine_5": {
+                        "path": "src/root/engine_5",
+                        "components": ["src/root/a.py::x", "src/root/b.py::x"],
+                        "children": {
+                            "OldSub": {"path": "src/root/engine_5/sub", "components": ["src/root/b.py::x"], "children": {}},
+                        },
+                    },
+                },
+            },
+        }
+        graph = {
+            "src/root/a.py::x": _node("src/root/a.py"),
+            "src/root/b.py::x": _node("src/root/b.py"),
+        }
+        updater = IncrementalUpdater.__new__(IncrementalUpdater)
+        updater.record = orch.UpdateRecord()
+        updater.docs_dir = tempfile.mkdtemp()
+        updater.config = SimpleNamespace(cluster_model="m")
+        updater.backend = SimpleNamespace(complete=lambda p, model=None: "{}")
+
+        def fake_cluster(comps, g, cfg, **kw):
+            return {"NewSub": {"path": "src/root/engine_5/sub", "components": list(comps), "children": {}}}
+
+        with patch.object(orch, "cluster_modules", side_effect=fake_cluster), \
+             patch.object(orch.P, "remove_page", return_value=False):
+            reclustered, removed_pages = updater._recluster(
+                tree, [("Root", "engine_5", "OldSub")], graph, set(graph)
+            )
+
+        engine_children = tree["Root"]["children"]["engine_5"]["children"]
+        self.assertIn("NewSub", engine_children)
+        self.assertNotIn("OldSub", engine_children)
+        self.assertNotIn("components", tree["Root"]["children"]["engine_5"])
+        self.assertIn(("Root", "engine_5", "NewSub"), reclustered)
+
     def test_recluster_usage_attribution_survives_nested_track_usage(self):
         from codewiki.src.be.api_usage import record_response, track_usage
         from codewiki.src.be.backend import UsageLedger

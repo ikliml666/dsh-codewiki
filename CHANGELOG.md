@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- **重聚类父路径多层时抛 `KeyError: 'engine_5'` 中断增量（任务显示部分完成）**：`_recluster` 回写重聚类子树前用 `cursor = cursor[seg]` 逐段下钻，第一段取到模块 info 后第二段直接在 info 字典里找模块名，父路径长度 ≥ 2（如 `("Workspace_Search...", "engine_5")`）必抛 `KeyError: '<模块名>'`，异常未被捕获、更新器中断，本轮已写内容被判 partial。改为前段经 `children` 下钻、末段节点清空 `children`；新增多层父路径重聚类测试。
 - **断点临时目录触发存量体检回滚 + 无 frontmatter 正文被错误剥段 + 孤儿页反复落盘（三者叠加导致「写 24 篇却整批回滚 failed / 顽固 partial」）**：
   1. **`lib/engine/apply-plan.js` 忽略 `.codewiki/temp/`**：`isArticleProductPath` 与 `auditExistingArticles` 跳过 `temp/`（引擎断点快照、依赖图等工作目录），不再把 `temp/dsh-leaf-checkpoint/base/*.md` 无 frontmatter 的基线快照当成存量坏页写进 `heal.repairs` 污染写集、触发整批回滚。
   2. **`lib/article-repair.js` 精确识别 frontmatter 起点**：新增 `isRealFrontmatterAt`——`---` 闭合区间必须是 YAML 字段/列表行且非标题，正文里的水平分隔线 `---` 不再被误当 frontmatter 起点把正文吞进 YAML（此前导致 `serde_yaml` 解析失败、`cw index` 静默跳过 12 篇并整批回滚）。
