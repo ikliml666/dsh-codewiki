@@ -31,7 +31,7 @@ flowchart TB
   end
 
   subgraph Python["FSoft 原生 Python 引擎进程"]
-    ENTRY["entry.py<br/>emit_hello / main / handle_request<br/>bridge_progress / emit_progress / emit_result"]
+    ENTRY["entry.py<br/>emit_hello / main / handle_request<br/>emit_progress / emit_result"]
     FSOFT["FSoft CLIDocumentationGenerator<br/>依赖图、聚类、文章写作"]
   end
 
@@ -72,7 +72,7 @@ flowchart LR
 
 - `contract.js` 提供结果、进度与错误的唯一词汇表，详见 [engine_2.md](engine-2.md) 的「跨进程契约」章节；`ENGINE_CONTRACT_VERSION = 3` 管「结果字段」。
 - `process-tree.js` 提供 `terminateProcessTree(pid, { graceMs, onLog })`，Windows 用 `taskkill /T /F`，POSIX 先对负 pid（进程组）发 `SIGTERM`、宽限后发 `SIGKILL`，见 [engine_4.md](engine-4.md)。
-- `entry.py` 是协议的对端实现：启动时先 `emit_hello()`，再读一行 stdin JSON，`main()` 的任何路径都必须以 `emit_result()` 收尾；进度帧经 `bridge_progress()` 替换 `adapter.progress_tracker` 的阶段方法、并挂载心跳线程后由 `emit_progress()` 写出；`_ProtocolOnly` 把所有非协议 print 改道 stderr，保证 stdout 只承载 JSON-lines，见 [engine_4.md](engine-4.md)。
+- `entry.py` 是协议的对端实现：启动时先 `emit_hello()`，再读一行 stdin JSON，`main()` 的任何路径都必须以 `emit_result()` 收尾；`_ProtocolOnly` 把所有非协议 print 改道 stderr，保证 stdout 只承载 JSON-lines，见 [engine_4.md](engine-4.md)。
 - `native-run.js` 通过依赖注入调用 `runEngineImpl`（默认即本模块的 `runEngine`），并把 `EngineResult` 接入「环境 → 增量决议 → 引擎 → 质量门 → 落地器」的裁决链，见 [engine_3.md](engine-3.md)。
 
 ---
@@ -114,7 +114,7 @@ flowchart LR
 | `type` | 是否校验 `requestId` | 处理 | 对端来源 |
 | --- | --- | --- | --- |
 | `hello` | 否（核对 `protocolVersion`） | 版本不等于 `ENGINE_PROTOCOL_VERSION` 时记 `protocol-version` 违规 | `emit_hello()` |
-| `progress` | 是 | 经 `engineProgress(msg)` 构造契约快照，存入 `progress` 并作为实时回调增量返回 | `entry.py::bridge_progress()` 的 `emit()`（调用 `emit_progress()`）/ 心跳线程 / `stage_map.py` |
+| `progress` | 是 | 经 `engineProgress(msg)` 构造契约快照，存入 `progress` 并作为实时回调增量返回 | `emit_progress()` / 心跳线程 / `stage_map.py` |
 | `error` | 是 | 经 `engineError(msg.error ?? msg)` 存入 `errors`；属于**语义失败**，不是协议破坏，后续可能还有 `result` | 引擎主动报错 |
 | `result` | 是 | 经 `engineResult(msg.result ?? {})` 构造终态；取消后或重复到达均记为违规并丢弃 | `emit_result()` |
 | 其它 | 是 | 记 `bad-shape` 违规 | 协议破坏 |
@@ -256,7 +256,7 @@ flowchart TB
 ### 5.4 进度回调与日志
 
 - `flushProgress()` 按 `reported.count` 索引增量推送 `reader.progress`，在 `stdout` 的 `data` 事件与 `finish()` 中调用。
-- **`onProgress` 抛出的异常绝不吞掉**：上游进度回调在契约阶段名对不上时会当场抛错（编程错误）；若这里吞掉，会变成「某一帧悄悄丢了、任务照样报成功」。异常从 `data` 事件冒出，由调用方的 `try/catch` 收成 `engine-crashed`，不会留下半截状态。
+- **`onProgress` 抛出的异常绝不吞掉**：`native-run.js` 的进度回调在契约阶段名对不上时会当场抛错（编程错误）；若这里吞掉，会变成「某一帧悄悄丢了、任务照样报成功」。异常从 `data` 事件冒出，由调用方的 `try/catch` 收成 `engine-crashed`，不会留下半截状态。
 - `stderr` 分片累积到 `stderrBuf`，每片通过 `onLog({ kind: 'stderr', text })` 透出；最终以 `stderrTail` 截断后附在结果中。没有 `result` 的崩溃路径会把最多 1200 字符的 stderr 尾部拼进 `message`，避免把可机读的失败变成需要人工翻日志的失败。
 - `killTree` 的每次调用都通过 `onLog({ kind: 'terminate', reason, pid })` 记录，并把 `terminateProcessTree` 的日志与结果透出；根进程仍存活时记 `error: '根进程仍存活'`。
 
@@ -294,7 +294,7 @@ flowchart TB
 | stdout 纯净性 | 非 JSON 行记 `not-json` 但不丢结果 | `_ProtocolOnly` 在导入 codewiki 前接管 `sys.stdout`，普通 print 改道 stderr；`emit()` 用 `_EMIT_LOCK` 整行串行写出 |
 | UTF-8 编码 | 按字节缓冲，UTF-8 解码整行 | 三条流钉死 UTF-8，并给 text 模式 `subprocess.Popen` 打 UTF-8 补丁，避免中文路径乱码 |
 | 请求形状 | `{requestId, action, ...payload}` 平铺 | `handle_request` 顶层平铺优先、兼容嵌套 `payload` |
-| 心跳与静默 | 默认 10 分钟静默判死 | `_HEARTBEAT_SEC = 10s` 定时补帧（心跳线程挂在 `adapter.generate` 上，调用 `bridge_progress()` 的 `emit()` 经 `emit_progress()` 发出） |
+| 心跳与静默 | 默认 10 分钟静默判死 | `_HEARTBEAT_SEC = 10s` 定时补帧 |
 | 退出码语义 | 只作进程层信息，语义以 `result` 为准 | 协议破坏用退出码 0 + `failed` result 表达 |
 
 ---

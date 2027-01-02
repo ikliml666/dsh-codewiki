@@ -35,7 +35,7 @@ flowchart LR
     Panel["CodewikiPanel 任务面板"]
     Repos["ReposTab 仓库总览"]
     Icon["PanelIcon"]
-    Helper["Skeleton / Spark / byCreated / byUpdated / line / toOption / mount"]
+    Helper["Skeleton / Spark / byUpdated / byCreated / onScroll / line / toOption / mount"]
   end
 
   subgraph Host["DSH 宿主"]
@@ -111,27 +111,29 @@ flowchart TD
 | `PanelIcon` | React 组件 | 摊开的书形 SVG 图标，尺寸默认 16，支持 `props.size` |
 | `Skeleton` | 渲染函数 | 加载骨架，`rows` 默认 `[100, 72, 46]`，输出 `[data-dscw-p-skel]` 呼吸条 |
 | `Spark` | 渲染函数 | `tps` 微趋势 SVG 折线（30 点滚动窗口），数据不足 2 点返回 `null` |
-| `byCreated` | 比较函数 | 按 `createdAt ?? updatedAt` 升序（同值按 `id`）排列进行中任务，避免心跳刷新导致卡片换位 |
-| `byUpdated` | 比较函数 | 按 `updatedAt ?? createdAt` 降序排列任务，用于「最近一条」与历史排序 |
+| `byUpdated` | 比较函数 | 按 `updatedAt ?? createdAt` 降序排列任务，用于「最近一条」门面与历史任务排序 |
+| `byCreated` | 比较函数 | 按 `createdAt ?? updatedAt` 升序排列进行中任务，避免心跳刷新导致并行卡片互相换位 |
+| `onScroll` | 局部函数 | 监听窗口滚动，按区块顶部位置回写分区导航高亮 `activeSec` |
 | `en` / `zh` | 字典工厂 | 返回英文 / 中文全量文案字典，供 `locale.register` 使用 |
 | `mount` | 局部函数 | 在 `apply` 内注册 `plugins.item` 插槽 |
-| `line` | 局部函数 | `engineLogBlock` 内单条引擎日志行格式化（时间戳、阶段、类别、详情等），HTTP 详情后追加 `e.tools` |
+| `line` | 局部函数 | `engineLogBlock` 内单条引擎日志行格式化（时间戳、阶段、类别、详情等；请求类日志若有 `tools` 会追加其内容） |
 | `toOption` | 局部函数 | 按环节设档位下拉的选项构造，兼容目录对象 `{ id, name }` 与通用档位裸字符串 |
 
-除上述组件外，文件还包含若干纯函数用于阶段换算与格式化：`withinRange`、`stageOf`、`stageLabel`、`nativeStageName`、`stateLabel`、`kindLabelOf`、`progressBar`、`repoName`、`fmtMs`、`activityRow`、`fmtTok`、`fmtDur`、`fmtAgo`、`fmtClock`、`stepName`、`timingsOf`、`lastTimedStage`、`stageFraction`、`stageRows`、`prepareRows`、`stageWeight`、`hasTimings`、`hasLiveSegments`、`stageSegments`、`expandPrepareRows`、`stageLegend`、`overallPct`、`poolSummary`、`throughputBadge`、`usageLine`、`engineLogBlock`、`isWritingArticles`、`articlesWrittenNum`、`nativeSelfPct`、`articlesCountText`、`validateDraft`、`flush`、`scheduleSave`、`apiGet`、`apiPost`。
+除上述组件外，文件还包含若干纯函数用于阶段换算与格式化：`withinRange`、`stageOf`、`stageLabel`、`nativeStageName`、`stateLabel`、`kindLabelOf`、`progressBar`、`repoName`、`fmtMs`、`activityRow`、`fmtTok`、`fmtDur`、`fmtAgo`、`fmtClock`、`stepName`、`timingsOf`、`lastTimedStage`、`stageFraction`、`stageRows`、`prepareRows`、`stageWeight`、`hasTimings`、`hasLiveSegments`、`stageSegments`、`expandPrepareRows`、`stageLegend`、`overallPct`、`poolSummary`、`throughputBadge`、`usageLine`、`engineLogBlock`、`validateDraft`、`flush`、`scheduleSave`、`apiGet`、`apiPost`。
 
 ## 设置表单（CodewikiCard）
 
 ### 字段分组与自动保存
 
-表单以「顶部分区导航 + 单列分区」呈现：`[data-dscw-nav]` 列出五个分区按钮（`SECTIONS`），点击 `jumpTo(id)` 平滑滚动到对应 `sectionShell`；滚动监听 `onScroll` 取 `getBoundingClientRect().top <= 120` 的最下一个分区作为 `activeSec` 高亮。分区内每行由 `row(title, hint, control)` 渲染（左标签与提示、右控件），开关字段用 `switchRow`；`modelTrio` / `effortField` 生成的控件经 `pickControl` 抽成纯控件后交给 `row` 排版。
+顶部是分区导航（`[data-dscw-nav]`，`jumpTo` 平滑滚动到对应 `sectionShell`），表单分为五个分区（`[data-dscw-sec]`，一次聚焦一个分区）：
 
-1. **编译模型**（`secCompile`）：`batchProvider`、`batchModel`、`batchReasoningEffort`、备选模型（`fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort`，`fallbackPair` 以 `[provider, model]` 为值、按提供商 `optgroup` 分组并含「不启用」首项）、`requestLimit`、`emptyStreakLimit`、`leafNoProgressLimit`、`effortByStage`。
-2. **增量策略**（`secIncremental`）：`updateRung`，以及 `[data-dscw-4col]` 里一组的 `updateTauNb`、`updateTauGrow`、`updateTauFull`、`updateTauTree`（标签右侧角标显示上游默认值）。
-3. **运行与并发**（`secRun`）：`enabled`、`updateReminder`、`autoCommit`、`workspaceOnly`、`techdocs`、`searchEnabled`、`searchIndexWaitMs`、`serialProjects`、`parallelProjects`（`serialProjects` 开启时禁用）、`articleLanguage`、`binaryPath`。
-4. **调度与排除**（`secSchedule`）：`mainBranchOnly`、`dirtyWorkspaceTask`、`autoUpdate`、`autoUpdateMin`、`excludePaths`。
-5. **原生引擎**（`secNative`）：`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`。
+1. **编译模型**（`secCompile` / `model`）：`batchProvider`、`batchModel`、`batchReasoningEffort`；备选模型子框 `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort`；`requestLimit`、`emptyStreakLimit`、`leafNoProgressLimit`；`effortByStage`。
+2. **增量策略**（`secIncremental` / `incremental`）：`updateRung`，以及 `tauGroupTitle` 分组下的 `updateTauNb`、`updateTauGrow`、`updateTauFull`、`updateTauTree`（留空即用上游默认值，标签右侧角标给出 `tauDefaults` 默认值）。
+3. **运行与并发**（`secRun` / `run`）：`enabled`、`updateReminder`、`autoCommit`、`workspaceOnly`、`techdocs`、`searchEnabled`、`searchIndexWaitMs`、`serialProjects`、`parallelProjects`（`serialProjects` 开启时禁用）、`articleLanguage`、`binaryPath`。
+4. **调度与排除**（`secSchedule` / `schedule`）：`mainBranchOnly`、`dirtyWorkspaceTask`、`autoUpdate`、`autoUpdateMin`、`excludePaths`。
+5. **原生引擎**（`secNative` / `engine`）：`nativeEngine`、`nativeEnginePython`、`nativeEngineEntry`、`nativeEngineTimeoutMs`。
 
+行渲染统一走 `row(title, hint, control)`（`[data-dscw-row]`，可选 `wide` / `switchRow`），开关类字段用 `switchRow`；`onScroll` 按各分区顶部位置回写 `activeSec` 以高亮导航项。
 
 所有可持久化字段集中在 `SAVE_KEYS` 白名单中；新增设置项必须同时加入 `SAVE_KEYS` 与渲染代码，否则改动不会落盘。`form.getSnapshot()` 与 `form.subscribe(pull)` 订阅宿主配置快照，仅当 `snapshot.status === 'ready'` 且 `revision` 变化时才用 `structuredClone(snap.value)` 覆盖草稿，避免保存回收读打断用户正在编辑的内容。
 
@@ -166,28 +168,27 @@ flowchart TD
 
 ### 模型目录联动
 
-`CodewikiCard` 挂载时拉取 `GET /api/codewiki/models` 获取 `{ providers }`；失败时 `catalogError` 有值，提供商与模型输入框降级为手填形态，不阻断保存。选中 `provider` 与 `model` 后，`useEfforts` 二次请求 `GET /api/codewiki/model-efforts?provider=...&model=...` 获取 `{ efforts, defaultEffort }`；主模型与备选模型各持一份 `effortsState` / `fallbackEffortsState`。`modelTrio` 支持 `optional` 以在可选提供商下拉中加入「不启用」首项，模型变更同时清空旧思考档位；`effortChoices` 与 `effortField` 共用 `choicesFrom(p, st)` 判定 `unset / loading / error / generic / catalog` 状态。
+`CodewikiCard` 挂载时拉取 `GET /api/codewiki/models` 获取 `{ providers }`；失败时 `catalogError` 有值，提供商与模型输入框降级为手填形态，不阻断保存。选中 `provider` 与 `model` 后，`useEfforts` 二次请求 `GET /api/codewiki/model-efforts?provider=...&model=...` 获取 `{ efforts, defaultEffort }`；主模型与备选模型（`fallbackProvider` / `fallbackModel`）各持一份 `useEfforts` 状态，由 `choicesFrom` 与 `effortField` 共用同一套档位判定逻辑。备选模型通过 `fallbackPair` 以按提供商分组的下拉选择（含「不启用备选模型」首项），切换会清空备选思考程度。主模型遇限流、渠道拒绝、鉴权失败、持续超时/5xx 或连续空产出时自动切到备选模型，本轮后续请求继续使用它。
 
 ```mermaid
 flowchart LR
   A["GET /api/codewiki/models"] --> B{"catalogError?"}
-  B -->|是| C["提供商/模型手填 input"]
+  B -->|是| C["提供商/模型手填 Input"]
   B -->|否| D["provider 下拉 + 目录内 model 下拉"]
-  D --> E["切换 provider 清空 model 与 effort，并填入该 provider 首个模型"]
+  D --> E["切换 provider 清空旧 model 与 effort，填入该 provider 首个模型；切换 model 也会清空旧 effort"]
   D --> F["目录外已配置值保留 __custom 选项，避免静默丢失"]
   D --> G["useEfforts(provider, model)"]
   C --> G
   G --> H["GET /api/codewiki/model-efforts"]
-  H --> I{"choicesFrom 状态"}
+  H --> I{"choicesFrom 判定的 efforts 状态"}
   I -->|catalog| J["只列目录声明档位"]
   I -->|generic| K["目录未声明：列出 GENERIC_EFFORTS"]
-  I -->|loading / unset / error| L["effortHintFor 显示对应提示，等待或保持模型默认档"]
-  J --> M["effortField 共用 choicesFrom，供 batchReasoningEffort / fallbackReasoningEffort / effortByStage"]
+  I -->|loading / unset / error| L["显示对应提示，等待或保持模型默认档"]
+  J --> M["effortField 供 batchReasoningEffort / fallbackReasoningEffort / effortByStage 共用"]
   K --> M
 ```
 
 - `GENERIC_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max']`；当模型目录未声明 efforts 时供手动指定，若模型不支持所选值，由宿主 `llmChat` 兜底剥档重试，不会失败。
-- 备选模型由 `fallbackPair` 渲染为按提供商 `optgroup` 分组的下拉（值为 `[provider, model]` 的 JSON，首项 `fallbackProviderOff` 表示「不启用备选模型」），切换到选项时清空备选思考档位；选中后主模型遇限流、渠道拒绝、鉴权失败、持续超时/5xx 或连续空产出时本轮后续请求自动改用备选模型，按环节设的档位只作用于主模型。
 - `effortByStage` 把多个引擎阶段映射为同一格：`[['graph', 'cluster'], 'effortByStageGraph']`、`[['articles'], 'effortByStageArticles']`、`[['proofread'], 'effortByStageProofread']`、`[['validate'], 'effortByStageValidate']`；同格阶段一起写或一起删，避免 key 分叉。`toOption` 统一目录对象与通用档位字符串的显示格式。
 
 ## 侧边栏面板（CodewikiPanel）
@@ -204,18 +205,18 @@ flowchart TD
   F --> G{"JSON.stringify(arr) 与上次相同且无活动任务?"}
   G -->|是| H["不 setJobs，避免空闲期重渲染"]
   G -->|否| I["setJobs(arr) + setErr(null)"]
-  I --> J["按 cwd 分组，actives 按 byCreated 排，其余按 byUpdated 排"]
-  J --> K["actives 进行中卡片 + shown 最近一条 + rest 历史折叠"]
+  I --> J["按 cwd 分组并排序"]
+  J --> K["actives 进行中卡片（byCreated 按创建时间升序）+ shown 最近一条 + rest 历史折叠"]
   K --> L["jobCard 渲染阶段分段带 / 图例 / 用量 / 活动流 / 引擎日志"]
 ```
 
 ### 任务分组与展示
 
 - `isActive(job)` 判断 `ACTIVE_STAGES.includes(stageOf(job))`；`stageOf` 通过 `LEGACY_STAGE`（`plan → prepare`、`crosscut → articles`、`review → validate`）兼容历史阶段名。
-- 按 `cwd` 分组保持首次出现顺序，组内按 `byUpdated` 降序；进行中任务全部展开并按 `byCreated`（`createdAt ?? updatedAt` 升序、同值按 `id`）排列，避免心跳刷新导致并行任务上下换位，且各自显示仓库名（`showCwd = true`）；无进行中时仅展示最近更新的一条，其余进入「历史任务」折叠区，并按仓库再次折叠（`[data-dscw-p-repofold]`）。
-- `jobCard` 顶部展示 `kind` 标签、仓库名、阶段标签（进行中带 `data-running` 脉动）、`throughputBadge` 与「取消」按钮（`cancelRequested` 时显示「取消中…」并禁用）。
+- 按 `cwd` 分组保持首次出现顺序，组内按 `byUpdated` 降序；进行中任务全部展开并各自显示仓库名（`showCwd = true`），且按 `byCreated`（`createdAt ?? updatedAt`，再以 `id` 兜底）升序排列，避免心跳/进度刷新 `updatedAt` 导致并行卡片上下跳动。无进行中时仅展示最近更新的一条，其余进入「历史任务」折叠区，并按仓库再次折叠（`[data-dscw-p-repofold]`）。
+- `jobCard` 顶部展示 `kind` 标签、仓库名、阶段标签（进行中带 `data-running` 脉动）、`throughputBadge` 与「取消」按钮（`cancelRequested` 时显示「取消中…」并禁用）；原生通道写文章阶段（`isWritingArticles(job)`）改用 `articlesCountText(job, t)` 显示篇数与 `nativeDetail`，并用 `nativeSelfPct(job)` 报阶段自身百分比，而非直接显示整体 `nativePercent`；写文章进行中也不再重复展示 `writtenCount`。
 - 进度行由三部分组成：大号百分比、阶段分段带（或纯色进度条兜底）、当前阶段与实时计时（`headMeta`）。
-- 次要信息合并为 `[data-dscw-p-subline]`：已写篇数、失败数、引擎阶段与质量门/落地结果、排队/执行拆分用时、自动提交结果、`usageLine`、最新一条备注（仅最新一条常显，其余进活动流折叠）。原生通道写文章阶段（`isWritingArticles`）用 `articlesCountText` 报「已写 N 篇」，进度行 `headMeta` 与图例均改为篇数而非百分比；其他原生阶段用 `nativeSelfPct` 报该阶段自身归一化百分比，写文章期间不重复显示 `writtenCount`。
+- 次要信息合并为 `[data-dscw-p-subline]`：已写篇数、失败数、引擎阶段与质量门/落地结果、排队/执行拆分用时、自动提交结果、`usageLine`、最新一条备注（仅最新一条常显，其余进活动流折叠）。
 - `partial` 终态把首个阻塞原因挂到卡片 `title` 悬停显示，避免撑爆 meta 行；`autoCommit.reason` 同样放进 `title`。
 - 排队任务若带 `queueAhead`（由宿主 `/api/codewiki/jobs` 注入），显示「在等：…」。
 - 可折叠区包括：`activity`（去掉最新一条后的历史备注，按 `ACTIVITY_TONES` 正则判定 `error / warn / ok / plain` 语气并解析阶段标签）、`engine-log`（最近 40 条 `nativeLogs`，附带完整日志路径，避免 2s 轮询下载 MB 级 NDJSON）、`tasklist`（逐篇清单）、`wikiPath` 复制按钮。
@@ -234,11 +235,11 @@ flowchart TD
 | `commit` | 0.04 | 220 | 提交产物 |
 
 - `NATIVE_TO_STEP` 将引擎八段契约映射到五步：`env/graph/cluster → prepare`、`articles → articles`、`proofread/validate → validate`、`index/baseline → index`、`commit → commit`。面板阶段条是粗粒度六步，引擎自报的 `nativeStage` 另起一项显示为「引擎阶段」，两者不混用。
-- `stageFraction` 决定每阶段完成度（0..1）：已过为 1、未到为 0；当前阶段优先取 `nativePercent`，`prepare` 用 `withinRange(nativeStage, nativePercent)` 归一化，`articles / validate / index` 分别用 `withinRange(stage, nativePercent)` 归一化（避免刚进写文章就显示 54% 的整体百分比），否则回退 `taskList` 完成率。`overallPct` 按权重求和并封顶 99，`done` / `partial` 才报 100。
+- `stageFraction` 决定每阶段完成度（0..1）：已过为 1、未到为 0；当前阶段优先取 `nativePercent`，按阶段自身区间归一化——`prepare` 用 `withinRange(nativeStage, nativePercent)`，`articles` / `validate` / `index` 分别用 `withinRange('articles'/'validate'/'index', nativePercent)`（例如 `articles` 只在整体 54..81 之间，不归一化会刚进写文章就显示 54%），否则回退 `taskList` 完成率。`overallPct` 按权重求和并封顶 99，`done` / `partial` 才报 100。
 - `ENGINE_PCT` 归一化区间来自 `lib/engine/python/stage_map.py` 的 `FSOFT_STAGE_WEIGHTS={1:0.40, 2:0.20} × FSOFT_PROGRESS_CEILING=90`：`env [0,100]`、`graph [0,36]`、`cluster [36,54]`。不归一化会让 `graph` 跑完只显示 36%。
 - `prepareRows` 仅在 `stageOf(job) === 'prepare'` 且 `nativeStage ∈ PREPARE_STAGES` 时展开；已跑完子段用 `nativeStageTimings` 的真实耗时定宽，未跑到的用 `PREPARE_WEIGHT = { env: 0.08, graph: 0.62, cluster: 0.30 }` 按预估补齐，避免段宽跳变。子段色相 `PREPARE_HUE = { env: 184, graph: 196, cluster: 208 }`。
 - 分段带宽度的口径随状态切换：进行中用 `STAGE_WEIGHTS` 进度权重，终态用 `timingsOf(job)` 的真实耗时，因此终态一眼可见「时间花在哪一步」；`queued` 不进带子。未执行的阶段既不占宽也不上色，剩余权重由透明 spacer 占位以保持总宽稳定。每段设 `min-width: 3px`，保证毫秒级阶段仍可见。
-- `stageLegend` 与分段带同色同口径：只列已达阶段，进行中读百分比、终态读耗时，当前阶段加粗，失败段标红；原生通道写文章阶段图例读已写篇数（`articlesWrittenNum` + `unitArticle`）而不是百分比。
+- `stageLegend` 与分段带同色同口径：只列已达阶段，进行中读百分比（写文章阶段且 `isWritingArticles(job)` 时改读 `articlesWrittenNum(job)` 篇数）、终态读耗时，当前阶段加粗，失败段标红。
 - `poolSummary` 在多个任务同时运行时给出平均进度与最慢仓库名，排队任务不计入平均并单独报排队数。
 
 ### 吞吐、用量与格式化
@@ -264,10 +265,10 @@ flowchart TD
 ```
 
 - 统计条五格中已排除仓库不参与任何计数；`rankOf` 把待确认（0）、有变更（1）排前，出错（4）、已排除（5）沉底，并对 `rank=0/1/4` 加左侧强调线。
-- 调度摘要由后端实时合并 `schedState`：扫描开关、间隔、上次扫描时间、扫描中状态、下次扫描估算及 `scanned / submitted / noop（无变化跳过）/ already active / skipped (outside workspace) / pending` 统计；刷新失败时在列表上方显示 `overviewRefreshError`，首次加载失败则显示带「重试」按钮的错误态。
+- 调度摘要由后端实时合并 `schedState`：扫描开关、间隔、上次扫描时间、扫描中状态、下次扫描估算及 `scanned / submitted / noopScanLabel（无变化跳过）/ busyScanLabel（已有任务）/ skipped (outside workspace) / pending` 统计；刷新失败时在列表上方显示 `overviewRefreshError`，首次加载失败则显示带「重试」按钮的错误态。
 - `toggleExclude` 与设置卡共用 `configForms` 保存链路，按大小写不敏感的路径规范化比对 `excludePaths`（支持换行、分号、逗号分隔），`form.mutate` 成功后调用 `action: 'refresh'` 让服务端总览缓存失效并立即重拉。
 - `confirmCompile` 处理首次编译确认：后端 `pendingConfirm` 对「无任务历史 + 无 wiki」的仓库只登记不提交，用户点击「确认编译」后才走普通编译路径（带 `confirmed: true`）。「排除」与「确认」是用户对首次编译的两种表态。
-- 每行仓库展示状态标签、文章数、变更文件数、最近一次任务的 `kind / stage / auto / lastCompile`、进行中任务的批次进度与 tps，以及进度条。仓库状态 `clean` 但仍有排队中的增量任务（`queued`）时，不并排显示「最新」与「增量 · 排队中」，改为提示 `cleanQueuedHint`（源码无新变化，排队任务放行时将自动核对跳过）。
+- 每行仓库展示状态标签、文章数、变更文件数、最近一次任务的 `kind / stage / auto / lastCompile`、进行中任务的批次进度与 tps，以及进度条。若 `st === 'clean'` 且仍有排队中的增量任务（`lj.stage === 'queued'`），改显 `cleanQueuedHint`（源码无新变化 · 排队任务放行时将自动核对跳过），避免「最新」与「增量 · 排队中」并列造成困惑。
 
 ## 组件交互与数据流
 
@@ -339,7 +340,7 @@ sequenceDiagram
 
 注入的 `<style data-plugin="@ikliml666/dsh-codewiki">` 完全基于宿主的 `--dsw-alias-*` CSS 变量（如 `--dsw-alias-label-primary`、`--dsw-alias-border-l3`、`--dsw-alias-bg-layer-1`），深浅主题无需额外适配。关键设计约定：
 
-- 设置页改为顶部分区导航 + 单列分区卡片，`[data-dscw-nav]` 常驻高亮当前分区，开关/输入行由 `row` / `switchRow` 统一排版；原生 `<select>` 与 `<input>` 分别用 `[data-dscw-select]` / `[data-dscw-input]` 统一外观与焦点态。
+- 设置页以顶部分区导航 `[data-dscw-nav]` + `[data-dscw-sec]` 分区渲染（`row` / `switchRow` 行布局、`[data-dscw-2col]` / `[data-dscw-4col]` 紧凑子框），窄屏退化；原生 `<select>` 用 `[data-dscw-select]` 统一外观与焦点态。
 - 分段带用固定色相 `hsl(var(--seg-hue) 58% 52%)` 区分阶段身份，用 `--seg-done` 填充宽度表达完成度，两个视觉通道互不干扰；失败段改用 `--dsw-alias-state-error-primary`。
 - 折叠指示器统一用 `summary::before` 的 ▸ 三角，展开旋转 90°；骨架屏 `dscw-shimmer`、脉动 `dscw-pulse` 均遵守 `prefers-reduced-motion: reduce`。
 - 设置页与面板页签分别以 `[data-dscw-*]` 与 `[data-dscw-p-*]` 前缀命名空间隔离，避免与宿主样式冲突。

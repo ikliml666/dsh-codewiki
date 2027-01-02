@@ -170,7 +170,8 @@ sequenceDiagram
 | `batchProvider` | `''` | 编译模型提供商，必须是模型设置里已注册的 provider；留空 = 提交失败（注释中的默认 `volces-ark` 是历史说明；`index.js` 刻意不设默认，避免替用户拍板模型，猜错会表现为上游 200 + 空内容静默空跑） |
 | `batchModel` | `''` | 编译模型 id（注释示例为 `glm-5.3-flash`，512k 上下文）；留空 = 提交失败 |
 | `batchReasoningEffort` | `''` | 思考程度档位，取值来自模型目录 `reasoning.efforts`；留空 = 模型默认档 |
-| `fallbackProvider` / `fallbackModel` / `fallbackReasoningEffort` | —（可选） | 备选模型：主模型限流、渠道拒绝、持续故障或连续空产出时自动切换 |
+| `maxConcurrency` | `2` | 并发上限（1–8） |
+| `moduleConcurrency` | `0` | 原生引擎模块生成并行度（1–8），`0` = 跟随 `maxConcurrency` |
 | `serialProjects` | `true` | 单项目串行；同一时刻只推进一个仓库的编译任务，其余排队 |
 | `articleLanguage` | `'中文'` | 文章语言 |
 | `updateReminder` | `true` | 会话系统提示注入 wiki 维护提醒（仅当会话仓库存在 `CodeWiki.md`） |
