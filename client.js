@@ -165,6 +165,21 @@ window.__ModuleLoader__.load({
       effortByStageArticles: '文章写作',
       effortByStageProofread: '语义校对',
       effortByStageValidate: '质量门',
+      secStages: '阶段模型与档位',
+      secStagesHint: '给会调用模型的阶段单独选模型与思考档位；留空跟随主编译模型与全局兜底档。',
+      secLimits: '请求与并发',
+      secLimitsHint: '单轮请求上限、熔断阈值与各环节并发数。',
+      stageModelCluster: '模块聚类',
+      stageModelArticles: '文章写作',
+      stageModelProofread: '语义校对',
+      stageModelFollow: '跟随主模型（{model}）',
+      stageModelFollowPlain: '跟随主模型',
+      stageEffortLabel: '思考档位',
+      stageEffortModelDefault: '模型默认档',
+      stageOnlyNote: '只列会调用模型的阶段（模块聚类 / 文章写作 / 语义校对）；依赖图、质量门、索引与提交不调用模型。',
+      stageModelsHint: '配了独立模型后，档位留空 = 该模型默认档；备选模型是通道级兜底，阶段模型不可用时整轮切到备选。',
+      fallbackSummaryOff: '未启用',
+      fallbackSummaryOn: '已启用：{model}',
       articleLanguage: '文章语言',
       articleLanguageHint: '留空则跟随当前会话语言。',
       binaryPath: 'cw 可执行路径',
@@ -214,6 +229,7 @@ window.__ModuleLoader__.load({
       invalidStaleFixConcurrency: '陈旧引用修复并发须为 1–8 的整数。',
       invalidOverviewRefreshConcurrency: '父总览刷新并发须为 1–8 的整数。',
       invalidProofreadConcurrency: '语义校对并发须为 1–8 的整数。',
+      invalidStageModel: '阶段模型格式非法：{value}（应为 provider/model）。',
       panelTitle: '编译任务',
       panelEmpty: '暂无编译任务——在会话里运行 codewiki_generate 开始编译。',
       stageQueued: '排队中',
@@ -422,6 +438,21 @@ window.__ModuleLoader__.load({
       effortByStageArticles: 'Article writing',
       effortByStageProofread: 'Semantic proofread',
       effortByStageValidate: 'Quality gate',
+      secStages: 'Stage models & effort',
+      secStagesHint: 'Pick a separate model and reasoning effort for stages that call the model; blank follows the primary model and fallback effort.',
+      secLimits: 'Limits & concurrency',
+      secLimitsHint: 'Per-run request cap, breaker thresholds and per-stage concurrency.',
+      stageModelCluster: 'Module clustering',
+      stageModelArticles: 'Article writing',
+      stageModelProofread: 'Semantic proofread',
+      stageModelFollow: 'Follow primary ({model})',
+      stageModelFollowPlain: 'Follow primary model',
+      stageEffortLabel: 'Reasoning effort',
+      stageEffortModelDefault: 'Model default',
+      stageOnlyNote: 'Only stages that call the model are listed (clustering / article writing / semantic proofread); graph, quality gate, index and commit do not call it.',
+      stageModelsHint: 'With a stage model set, a blank effort uses that model default; the alternate model stays a channel-level fallback for the whole run.',
+      fallbackSummaryOff: 'Off',
+      fallbackSummaryOn: 'Enabled: {model}',
       articleLanguage: 'Article language',
       articleLanguageHint: 'Empty follows the current session language.',
       binaryPath: 'cw binary path',
@@ -471,6 +502,7 @@ window.__ModuleLoader__.load({
       invalidStaleFixConcurrency: 'Stale-reference fix concurrency must be an integer between 1 and 8.',
       invalidOverviewRefreshConcurrency: 'Parent-overview refresh concurrency must be an integer between 1 and 8.',
       invalidProofreadConcurrency: 'Semantic proofread concurrency must be an integer between 1 and 8.',
+      invalidStageModel: 'Stage model must be "provider/model": {value}',
       panelTitle: 'Compilation jobs',
       panelEmpty: 'No compilation jobs yet — run codewiki_generate in a session to start one.',
       stageQueued: 'Queued',
@@ -652,6 +684,17 @@ window.__ModuleLoader__.load({
       '[data-dscw-stage] { display: flex; flex-direction: column; gap: 5px; min-width: 0; }',
       '[data-dscw-stagelabel] { font-size: 11.5px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-secondary); }',
       '[data-dscw-divider] { height: 0.5px; background: color-mix(in srgb, var(--cw-line) 75%, transparent); margin: 8px 0; }',
+      // 阶段模型：一行一个阶段（标签 | 模型下拉 | 思考档位下拉），窄屏堆叠
+      '[data-dscw-stages3] { display: flex; flex-direction: column; gap: 10px; }',
+      '[data-dscw-stagerow] { display: grid; grid-template-columns: minmax(96px, 140px) minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px 12px; align-items: center; }',
+      '[data-dscw-stagerow] > [data-dscw-stagelabel] { font-size: 12.5px; font-weight: 500; line-height: 17px; color: var(--dsw-alias-label-primary); }',
+      '@media (max-width: 640px) { [data-dscw-stagerow] { grid-template-columns: minmax(0, 1fr); gap: 6px; } }',
+      // 折叠行（备选模型）：按钮头 + 摘要，展开后露出编辑区
+      '[data-dscw-foldbtn] { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }',
+      '[data-dscw-foldbtn]:focus-visible { outline: none; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--cw-accent) 24%, transparent); border-radius: 6px; }',
+      '[data-dscw-foldarrow] { font-size: 11px; color: var(--dsw-alias-label-tertiary); width: 12px; flex: none; }',
+      '[data-dscw-foldtitle] { font-size: 12.5px; font-weight: 500; color: var(--dsw-alias-label-primary); }',
+      '[data-dscw-foldsum] { font-size: 11.5px; color: var(--dsw-alias-label-tertiary); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       // 吸底自动保存状态条
       '[data-dscw-bar] { position: sticky; bottom: 10px; z-index: 5; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 13px; border-radius: 999px; border: 0.5px solid var(--cw-line-strong); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #fff) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); font-size: 11.5px; line-height: 16px; }',
       '[data-dscw-bar]::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--cw-line-strong); transition: background-color .2s ease; }',
@@ -979,7 +1022,7 @@ window.__ModuleLoader__.load({
         const SAVE_KEYS = [
           'enabled', 'binaryPath', 'searchEnabled', 'searchIndexWaitMs',
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
-          'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'fallbackProvider', 'fallbackModel', 'fallbackReasoningEffort', 'effortByStage',
+          'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'fallbackProvider', 'fallbackModel', 'fallbackReasoningEffort', 'effortByStage', 'modelByStage',
           'excludePaths',
           'mainBranchOnly', 'dirtyWorkspaceTask', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit', 'leafNoProgressLimit', 'staleFixConcurrency', 'overviewRefreshConcurrency', 'proofreadConcurrency',
           'nativeEngine', 'nativeEnginePython', 'nativeEngineEntry', 'nativeEngineTimeoutMs',
@@ -1087,6 +1130,18 @@ window.__ModuleLoader__.load({
           }
           const effortsState = useEfforts(draft?.batchProvider, draft?.batchModel)
           const fallbackEffortsState = useEfforts(draft?.fallbackProvider, draft?.fallbackModel)
+          // 阶段模型引用（"provider/model"）：只解析合法引用，非法值在保存前被 validateDraft 拦住。
+          const stageRefOf = (stage) => {
+            const raw = String(draft?.modelByStage?.[stage] ?? '').trim()
+            const i = raw.indexOf('/')
+            return i > 0 && i < raw.length - 1 ? { provider: raw.slice(0, i), model: raw.slice(i + 1) } : null
+          }
+          const clusterRef = stageRefOf('cluster')
+          const articlesRef = stageRefOf('articles')
+          const proofreadRef = stageRefOf('proofread')
+          const clusterEfforts = useEfforts(clusterRef?.provider, clusterRef?.model)
+          const articlesEfforts = useEfforts(articlesRef?.provider, articlesRef?.model)
+          const proofreadEfforts = useEfforts(proofreadRef?.provider, proofreadRef?.model)
 
           // 模型档位不可直接列出时的提示（未选提供商 / 读取中 / 读取失败）。
           // 主「思考程度」与「按环节设档位」共用，避免两处文案与错误插值分叉。
@@ -1106,8 +1161,6 @@ window.__ModuleLoader__.load({
             if (!efforts.length) return { status: 'generic', efforts }
             return { status: 'catalog', efforts }
           }
-          const effortChoices = choicesFrom(draft?.batchProvider, effortsState)
-
           // 一个模型的三个字段（提供商 / 模型 / 思考程度）：目录联动——换提供商清空模型
           // 与旧档位、目录里的模型下拉、档位来自 model-efforts 端点。
           const effortField = ({ pKey, eKey, st, showLabel = true }) => {
@@ -1280,12 +1333,15 @@ window.__ModuleLoader__.load({
           }
 
           const [activeSec, setActiveSec] = React.useState('model')
+          const [fbOpen, setFbOpen] = React.useState(false)
           const secRefs = React.useRef({})
 
           React.useEffect(() => {
             const onScroll = () => {
               const tops = [
                 ['model', secRefs.current.model],
+                ['stages', secRefs.current.stages],
+                ['limits', secRefs.current.limits],
                 ['incremental', secRefs.current.incremental],
                 ['run', secRefs.current.run],
                 ['schedule', secRefs.current.schedule],
@@ -1338,6 +1394,16 @@ window.__ModuleLoader__.load({
               const n = Number(raw)
               if (!Number.isInteger(n) || n < 1 || n > 8) {
                 return t('invalid' + key[0].toUpperCase() + key.slice(1))
+              }
+            }
+            // 阶段模型：必须是 provider/model（手改配置或目录外的值在保存前拦住）。
+            const mbs = d?.modelByStage
+            if (mbs && typeof mbs === 'object' && !Array.isArray(mbs)) {
+              for (const v of Object.values(mbs)) {
+                const s = String(v ?? '').trim()
+                if (!s) continue
+                const i = s.indexOf('/')
+                if (i <= 0 || i === s.length - 1) return t('invalidStageModel').replace('{value}', s)
               }
             }
             return null
@@ -1401,6 +1467,8 @@ window.__ModuleLoader__.load({
           // 顶部分区导航：一次聚焦一个分区，避免多张长卡片同时铺开
           const SECTIONS = [
             { id: 'model', label: t('secCompile'), icon: 'M4 7h16M4 17h16M8 4v6M16 14v6' },
+            { id: 'stages', label: t('secStages'), icon: 'M4 6h16M4 12h16M4 18h16M9 3v6M15 9v6M9 15v6' },
+            { id: 'limits', label: t('secLimits'), icon: 'M4 12h4l2-6 4 12 2-6h4' },
             { id: 'incremental', label: t('secIncremental'), icon: 'M5 6h14M5 12h9M5 18h14M17 10l3 2-3 2' },
             { id: 'run', label: t('secRun'), icon: 'M5 6h9M18 6h1M5 12h2M11 12h8M5 18h9M18 18h1' },
             { id: 'schedule', label: t('secSchedule'), icon: 'M12 3a9 9 0 1 0 9 9M12 7v5l3 2M17 3v4h4' },
@@ -1474,60 +1542,75 @@ window.__ModuleLoader__.load({
             ? effortHint(mainEffortChoices.status)
             : (mainEffortChoices.status === 'generic' ? t('batchReasoningEffortGeneric') : t('batchReasoningEffortHint'))
 
-          // 按环节设档位
-          const stageControl = (() => {
-            if (effortChoices.status !== 'catalog' && effortChoices.status !== 'generic') {
-              return el('div', { 'data-dscw-hint': '' }, effortHint(effortChoices.status))
-            }
-            const efforts = effortChoices.efforts
+          // 阶段模型与档位：每阶段一行（模型下拉 + 档位下拉）。
+          // 模型留空 = 跟随主模型；档位留空 = 主模型时用全局兜底档，独立模型时用该模型默认档。
+          const setStageField = (stage, kind, value) => {
+            setDraft((prev) => {
+              if (!prev) return prev
+              const out = structuredClone(prev)
+              const key = kind === 'model' ? 'modelByStage' : 'effortByStage'
+              const map = { ...(out[key] && typeof out[key] === 'object' ? out[key] : {}) }
+              if (value) map[stage] = value
+              else delete map[stage]
+              out[key] = map
+              if (kind === 'model') {
+                // 换模型后旧档位可能不在新模型的档位表里：清掉该阶段的档位覆盖
+                const eff = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
+                delete eff[stage]
+                out.effortByStage = eff
+              }
+              return out
+            })
+          }
+          const stageRow = (stage, labelKey, ref, st) => {
+            const modelValue = ref ? `${ref.provider}/${ref.model}` : ''
+            const effortSt = ref ? st : effortsState
+            const choices = choicesFrom(ref ? ref.provider : draft?.batchProvider, effortSt)
+            const efforts = choices.efforts
             const toId = (e) => (typeof e === 'string' ? e : String(e?.id ?? ''))
             const knownIds = efforts.map(toId).filter(Boolean)
-            return el('div', { 'data-dscw-stages': '' },
-              ...[
-                [['graph', 'cluster'], 'effortByStageGraph'],
-                [['articles'], 'effortByStageArticles'],
-                [['proofread'], 'effortByStageProofread'],
-                [['validate'], 'effortByStageValidate'],
-              ].map(([stages, labelKey]) => {
-                const stage = stages[0]
-                const current = String(
-                  stages.map((k) => draft.effortByStage?.[k]).find((v) => v != null && v !== '') ?? '')
-                const extra = current && !knownIds.includes(current) ? [current] : []
-                const toOption = (e) => {
-                  const id = toId(e)
-                  const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
-                  return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
-                }
-                const defLabel = effortsState.defaultEffort
-                  ? `${t('effortByStageFallback')}（${effortsState.defaultEffort}）`
-                  : t('effortByStageFallback')
-                return el('div', { key: stage, 'data-dscw-stage': '' },
-                  el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
-                  el('select', {
-                    'data-dscw-select': '',
-                    value: current,
-                    onChange: (e) => {
-                      const next = e.target.value
-                      setDraft((prev) => {
-                        if (!prev) return prev
-                        const out = structuredClone(prev)
-                        const map = { ...(out.effortByStage && typeof out.effortByStage === 'object' ? out.effortByStage : {}) }
-                        for (const k of stages) {
-                          if (next) map[k] = next
-                          else delete map[k]
-                        }
-                        out.effortByStage = map
-                        return out
-                      })
-                    },
-                  },
-                    el('option', { key: '__fallback', value: '' }, defLabel),
-                    ...[...extra, ...efforts].map(toOption),
-                  ),
-                )
-              }),
+            const currentEffort = String(draft?.effortByStage?.[stage] ?? '')
+            const extra = currentEffort && !knownIds.includes(currentEffort) ? [currentEffort] : []
+            const effortUsable = choices.status === 'catalog' || choices.status === 'generic'
+            const mainModel = draft?.batchProvider && draft?.batchModel ? `${draft.batchProvider}/${draft.batchModel}` : ''
+            const catalogList = Array.isArray(catalog) ? catalog : []
+            const knownPair = catalogList.some((pr) => (pr.models || []).some((m) => `${pr.id}/${m.id}` === modelValue))
+            const toOption = (e) => {
+              const id = toId(e)
+              const name = typeof e === 'string' ? e : String(e?.name ?? e?.id ?? '')
+              return el('option', { key: id, value: id }, name && name !== id ? `${name}（${id}）` : id)
+            }
+            const defLabel = ref
+              ? t('stageEffortModelDefault')
+              : (effortsState.defaultEffort ? `${t('effortByStageFallback')}（${effortsState.defaultEffort}）` : t('effortByStageFallback'))
+            return el('div', { key: stage, 'data-dscw-stagerow': '' },
+              el('span', { 'data-dscw-stagelabel': '' }, t(labelKey)),
+              el('select', {
+                'data-dscw-select': '',
+                'aria-label': `${t(labelKey)}：${t('batchModel')}`,
+                value: modelValue,
+                onChange: (e) => setStageField(stage, 'model', e.target.value),
+              },
+                el('option', { key: '__follow', value: '' }, mainModel ? t('stageModelFollow').replace('{model}', mainModel) : t('stageModelFollowPlain')),
+                modelValue && !knownPair ? el('option', { key: '__custom', value: modelValue }, modelValue) : null,
+                ...catalogList.filter((pr) => Array.isArray(pr.models) && pr.models.length).map((pr) =>
+                  el('optgroup', { key: pr.id, label: pr.name && pr.name !== pr.id ? `${pr.name}（${pr.id}）` : pr.id },
+                    pr.models.map((m) => el('option', { key: `${pr.id}/${m.id}`, value: `${pr.id}/${m.id}` },
+                      m.name && m.name !== m.id ? `${m.name}（${m.id}）` : m.id)),
+                  )),
+              ),
+              el('select', {
+                'data-dscw-select': '',
+                'aria-label': `${t(labelKey)}：${t('stageEffortLabel')}`,
+                disabled: !effortUsable,
+                value: currentEffort,
+                onChange: (e) => setStageField(stage, 'effort', e.target.value),
+              },
+                el('option', { key: '__default', value: '' }, defLabel),
+                ...(effortUsable ? [...extra, ...efforts].map(toOption) : []),
+              ),
             )
-          })()
+          }
 
           const tauDefaults = { updateTauNb: '0.5', updateTauGrow: '0.33', updateTauFull: '0.5', updateTauTree: '0.3' }
 
@@ -1548,18 +1631,28 @@ window.__ModuleLoader__.load({
             ),
             el('div', { 'data-dscw-intro': '' }, t('intro')),
 
-            // 1. 编译模型
+            // 1. 编译模型（备选模型默认收起，已配置时摘要可见）
             sectionShell('model', t('secCompile'), t('secCompileHint'), [
               row(t('batchProvider'), catalogError ? t('catalogUnavailable').replace('{error}', catalogError) : t('batchProviderHint'), providerCtl),
               row(t('batchModel'), modelHint, modelCtl),
               row(t('batchReasoningEffort'), mainEffortHint, effortCtl),
 
               el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'fb' },
-                el('div', { 'data-dscw-subbox': '' },
-                  el('div', { 'data-dscw-subhead': '' },
-                    el('div', { 'data-dscw-subtitle': '' }, t('fallbackModel')),
-                    el('div', { 'data-dscw-hint': '' }, fbHint),
-                  ),
+                el('button', {
+                  type: 'button',
+                  'data-dscw-foldbtn': '',
+                  'aria-expanded': fbOpen ? 'true' : 'false',
+                  onClick: () => setFbOpen((v) => !v),
+                },
+                  el('span', { 'data-dscw-foldarrow': '' }, fbOpen ? '▾' : '▸'),
+                  el('span', { 'data-dscw-foldtitle': '' }, t('fallbackModel')),
+                  el('span', { 'data-dscw-foldsum': '' },
+                    draft.fallbackProvider && draft.fallbackModel
+                      ? t('fallbackSummaryOn').replace('{model}', `${draft.fallbackProvider}/${draft.fallbackModel}`)
+                      : t('fallbackSummaryOff')),
+                ),
+                fbOpen ? el('div', { 'data-dscw-subbox': '' },
+                  el('div', { 'data-dscw-subhead': '' }, el('div', { 'data-dscw-hint': '' }, fbHint)),
                   el('div', { 'data-dscw-2col': '' },
                     el('div', { 'data-dscw-field': '' },
                       el('label', null, t('fallbackModel')),
@@ -1570,9 +1663,25 @@ window.__ModuleLoader__.load({
                       fbEffortCtl,
                     ),
                   ),
-                ),
+                ) : null,
               ),
+            ]),
 
+            // 2. 阶段模型与档位（只列会调用模型的阶段）
+            sectionShell('stages', t('secStages'), t('secStagesHint'), [
+              el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'stage-models' },
+                el('div', { 'data-dscw-stages3': '' },
+                  stageRow('cluster', 'stageModelCluster', clusterRef, clusterEfforts),
+                  stageRow('articles', 'stageModelArticles', articlesRef, articlesEfforts),
+                  stageRow('proofread', 'stageModelProofread', proofreadRef, proofreadEfforts),
+                ),
+                el('div', { 'data-dscw-hint': '' }, t('stageOnlyNote')),
+                el('div', { 'data-dscw-hint': '' }, t('stageModelsHint')),
+              ),
+            ]),
+
+            // 3. 请求与并发
+            sectionShell('limits', t('secLimits'), t('secLimitsHint'), [
               row(t('requestLimit'), t('requestLimitHint'), el('input', { 'data-dscw-input': '',
                 type: 'number', min: 1, max: 1000, step: 50,
                 value: String(draft.requestLimit ?? 300),
@@ -1594,14 +1703,6 @@ window.__ModuleLoader__.load({
                   value: String(draft[key] ?? 2),
                   onChange: (e) => setPath(key, e.target.value === '' ? 2 : Number(e.target.value)),
                 }))),
-
-              el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'stages' },
-                el('div', { 'data-dscw-rl': '' },
-                  el('div', { 'data-dscw-rt': '' }, t('effortByStage')),
-                  el('div', { 'data-dscw-rh': '' }, t('effortByStageHint')),
-                ),
-                el('div', { 'data-dscw-ctl': '', style: { marginTop: 4 } }, stageControl),
-              ),
             ]),
 
             // 2. 增量策略

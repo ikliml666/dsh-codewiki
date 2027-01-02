@@ -1,0 +1,203 @@
+// 按阶段单独选模型：解析、桥路由、native-run 透传与 liveConfig 归一化。
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import test from 'node:test'
+
+import { parseModelRef, stageTarget } from '../lib/engine/stage-models.js'
+import { startLlmBridge } from '../lib/engine/llm-bridge.js'
+import { runNativeJob } from '../lib/engine/native-run.js'
+import { liveConfig } from '../index.js'
+
+const send = (bridge, body = {}) => fetch(`${bridge.url}/chat/completions`, {
+  method: 'POST',
+  headers: { authorization: `Bearer ${bridge.placeholderKey}`, 'content-type': 'application/json' },
+  body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }], ...body }),
+})
+
+function makeMockLlm(plan = {}) {
+  const calls = []
+  const llm = {
+    async *stream(opts) {
+      calls.push({ provider: opts.provider, model: opts.model, reasoningEffort: opts.reasoningEffort })
+      const key = `${opts.provider}/${opts.model}`
+      const item = plan[key] ?? { text: 'ok' }
+      if (item.error) {
+        yield { type: 'finish', reason: { kind: 'error', failure: item.error } }
+        return
+      }
+      yield { type: 'text-delta', text: item.text ?? 'ok' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  }
+  return { llm, calls }
+}
+
+test('parseModelRef：合法 provider/model 与非法值', () => {
+  assert.deepEqual(parseModelRef('volces-ark/glm-5.3-flash'), { provider: 'volces-ark', model: 'glm-5.3-flash' })
+  assert.deepEqual(parseModelRef('openrouter/meta/llama-3'), { provider: 'openrouter', model: 'meta/llama-3' })
+  assert.equal(parseModelRef(''), null)
+  assert.equal(parseModelRef('noslash'), null)
+  assert.equal(parseModelRef('/model'), null)
+  assert.equal(parseModelRef('provider/'), null)
+  assert.equal(parseModelRef(undefined), null)
+})
+
+test('stageTarget：无阶段模型走主模型与兜底档；有阶段模型用阶段档位或模型默认档', () => {
+  const base = { provider: 'p', model: 'm', reasoningEffort: 'high' }
+  // 都没配：主模型 + 全局兜底档
+  assert.deepEqual(
+    stageTarget({ stage: 'articles', ...base, modelByStage: {}, effortByStage: {} }),
+    { provider: 'p', model: 'm', reasoningEffort: 'high', overridden: false },
+  )
+  // 只配阶段档位：主模型 + 阶段档位
+  assert.deepEqual(
+    stageTarget({ stage: 'articles', ...base, modelByStage: {}, effortByStage: { articles: 'low' } }),
+    { provider: 'p', model: 'm', reasoningEffort: 'low', overridden: false },
+  )
+  // 配了阶段模型、档位留空：阶段模型 + 不套全局兜底档
+  assert.deepEqual(
+    stageTarget({ stage: 'articles', ...base, modelByStage: { articles: 'p2/m2' }, effortByStage: {} }),
+    { provider: 'p2', model: 'm2', reasoningEffort: undefined, overridden: true },
+  )
+  // 配了阶段模型 + 阶段档位
+  assert.deepEqual(
+    stageTarget({ stage: 'cluster', ...base, modelByStage: { cluster: 'p2/m2' }, effortByStage: { cluster: 'medium' } }),
+    { provider: 'p2', model: 'm2', reasoningEffort: 'medium', overridden: true },
+  )
+  // 非法引用按未配置处理（回退主模型），不抛错
+  assert.deepEqual(
+    stageTarget({ stage: 'cluster', ...base, modelByStage: { cluster: 'bad' }, effortByStage: {} }),
+    { provider: 'p', model: 'm', reasoningEffort: 'high', overridden: false },
+  )
+})
+
+test('桥：按 currentStage 选阶段模型与档位，未配置阶段回退主模型', async () => {
+  const { llm, calls } = makeMockLlm()
+  const bridge = await startLlmBridge({
+    llm,
+    provider: 'p', model: 'm', reasoningEffort: 'high',
+    modelByStage: { cluster: 'p2/m2', articles: 'p3/m3' },
+    effortByStage: { cluster: 'low', articles: '' },
+  })
+  try {
+    bridge.setStage('cluster')
+    const r1 = await send(bridge)
+    assert.equal(r1.status, 200)
+    assert.equal((await r1.json()).model, 'm2', '响应帧 model 用阶段模型')
+    assert.deepEqual(calls[0], { provider: 'p2', model: 'm2', reasoningEffort: 'low' })
+
+    bridge.setStage('articles')
+    const r2 = await send(bridge)
+    assert.equal(r2.status, 200)
+    assert.deepEqual(calls[1], { provider: 'p3', model: 'm3', reasoningEffort: undefined }, '独立模型档位留空不套主模型兜底档')
+
+    bridge.setStage('graph')
+    const r3 = await send(bridge)
+    assert.equal(r3.status, 200)
+    assert.deepEqual(calls[2], { provider: 'p', model: 'm', reasoningEffort: 'high' }, '未配置阶段回退主模型与全局兜底档')
+
+    const st = bridge.stats()
+    assert.deepEqual(st.stageRequests, { cluster: 1, articles: 1, graph: 1 })
+  } finally {
+    await bridge.close()
+  }
+})
+
+test('桥：阶段模型失败时仍由通道级备选模型兜底（切到备选后整轮用备选）', async () => {
+  const { llm, calls } = makeMockLlm({
+    'p2/m2': { error: { code: 'RATE_LIMIT', status: 429, message: 'cooldown' } },
+    'fb/mfb': { text: 'from fallback' },
+  })
+  const bridge = await startLlmBridge({
+    llm,
+    provider: 'p', model: 'm', reasoningEffort: 'high',
+    fallbackProvider: 'fb', fallbackModel: 'mfb', fallbackReasoningEffort: 'low',
+    modelByStage: { articles: 'p2/m2' },
+    effortByStage: {},
+  })
+  try {
+    bridge.setStage('articles')
+    const r1 = await send(bridge)
+    assert.equal(r1.status, 200)
+    assert.equal((await r1.json()).choices[0].message.content, 'from fallback')
+    assert.deepEqual(calls[0], { provider: 'p2', model: 'm2', reasoningEffort: undefined }, '先打阶段模型')
+    assert.deepEqual(calls[1], { provider: 'fb', model: 'mfb', reasoningEffort: 'low' }, '限流后切备选')
+
+    bridge.setStage('cluster')
+    const r2 = await send(bridge)
+    assert.equal(r2.status, 200)
+    assert.deepEqual(calls[2], { provider: 'fb', model: 'mfb', reasoningEffort: 'low' }, '切到备选后粘滞使用备选')
+  } finally {
+    await bridge.close()
+  }
+})
+
+function git(cwd, args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true })
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`)
+  return r.stdout.trim()
+}
+
+function makeRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-stage-models-'))
+  git(dir, ['init', '-q'])
+  git(dir, ['config', 'user.email', 't@t'])
+  git(dir, ['config', 'user.name', 't'])
+  fs.writeFileSync(path.join(dir, 'a.js'), 'export const a = 1\n')
+  git(dir, ['add', '.'])
+  git(dir, ['commit', '-qm', 'init'])
+  return dir
+}
+
+test('runNativeJob：cfg.modelByStage 透传给桥', async () => {
+  const repo = makeRepo()
+  const docsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-stage-models-docs-'))
+  const bridgeArgs = []
+  try {
+    const deps = {
+      config: { batchProvider: 'p', batchModel: 'm', modelByStage: { cluster: 'p2/m2', articles: 'p3/m3' }, effortByStage: { cluster: 'low' } },
+      doctor: async () => ({ status: 'ok', current: { version: '1.0', fingerprint: 'fp', pythonVersion: '3.12' }, diffs: [] }),
+      bridge: async (opts) => {
+        bridgeArgs.push(opts)
+        return {
+          url: 'http://127.0.0.1:1/v1', placeholderKey: 'k', port: 1,
+          stats: () => ({ requests: 1, emptyResponses: 0 }), close: async () => {}, setStage: () => {},
+        }
+      },
+      collectChangeSet: () => ({ ok: true, state: 'ok', headCommit: git(repo, ['rev-parse', 'HEAD']), sourceChanges: [], committed: [], staged: [], unstaged: [], untracked: [], deleted: [], renamed: [] }),
+      snapshot: false,
+      runEngine: async (opts) => ({
+        outcome: 'done', updateOutcome: 'incremental',
+        artifacts: { docsDir: opts.payload.docsDir },
+        engine: { version: '1.0', deps: { ok: true, summary: '' } },
+        failedCount: 0, keptCount: 0, removedCount: 0, unmappedCount: 0,
+      }),
+      gate: () => ({ outcome: 'done', writable: true, canAdvanceBaseline: true, blockers: [], rendered: [], articles: [], defects: [] }),
+      apply: async () => ({ outcome: 'done', applied: true, written: [], baseline: { advanced: false } }),
+      proofreadPages: async () => ({ checked: [], changed: [], failed: [], notes: [] }),
+    }
+    await runNativeJob({
+      repoRoot: repo, scope: 'auto', docsDir, requestId: 'req-1',
+      deps,
+    })
+    assert.equal(bridgeArgs.length, 1)
+    assert.deepEqual(bridgeArgs[0].modelByStage, { cluster: 'p2/m2', articles: 'p3/m3' }, '阶段模型必须传给桥')
+    assert.deepEqual(bridgeArgs[0].effortByStage, { cluster: 'low' })
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true })
+    fs.rmSync(docsDir, { recursive: true, force: true })
+  }
+})
+
+test('liveConfig：modelByStage 只做 trim 与去空，非法引用原样保留交给提交校验', () => {
+  const c = liveConfig({
+    batchProvider: 'p', batchModel: 'm',
+    modelByStage: { cluster: ' p2/m2 ', articles: '', proofread: 'bad-ref', ' graph ': ' p3/m3' },
+  })
+  assert.deepEqual(c.modelByStage, { cluster: 'p2/m2', proofread: 'bad-ref', graph: 'p3/m3' })
+  assert.deepEqual(liveConfig({}).modelByStage, {})
+  assert.deepEqual(liveConfig({ modelByStage: ['x'] }).modelByStage, {})
+})

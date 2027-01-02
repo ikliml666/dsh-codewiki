@@ -27,6 +27,7 @@ import {
 // 阶段 4：原生引擎（FSoft Python）通道。整条裁决链在 native-run.js 里固定，
 // 这里只负责「起进程 / 收进度 / 按结果判终态」——绝不在 tick 里重写裁决。
 import { runNativeJob, DEFAULT_ENGINE_ENTRY, DEFAULT_ENGINE_TIMEOUT_MS } from './lib/engine/native-run.js'
+import { parseModelRef, stageTarget } from './lib/engine/stage-models.js'
 import {
   createJobsStore, mergeJobLists, findActiveJob, reassignSession,
   snapshotNativeRun, planNativeReplay, heartbeat, adoptOrphan, lastSeenAt,
@@ -105,6 +106,7 @@ export const Config = z.object({
   fallbackModel: z.string().default('').volatile().description('备选模型（可选）：主模型不可用时自动切换至该模型，本轮编译内持续使用它'),
   fallbackReasoningEffort: z.string().default('').volatile().description('备选模型思考程度（可选）：留空用备选模型自身默认档位'),
   effortByStage: z.dict(z.string()).default({}).volatile().description('按环节分别设思考档位：key 是阶段名（graph/cluster/articles/proofread/validate/index/baseline/commit），value 是该环节的 reasoning effort 档位。缺省用 batchReasoningEffort 兜底；留空的环节也走兜底'),
+  modelByStage: z.dict(z.string()).default({}).volatile().description('按阶段单独选模型：key 是阶段名（cluster/articles/proofread；只有这三个阶段调用模型），value 是 "provider/model"。缺省或留空 = 跟随主编译模型；配置后该阶段的思考档位取 effortByStage[stage]，留空用该模型默认档。备选模型仍是通道级兜底，主模型/阶段模型不可用时整轮切到备选'),
   requestLimit: z.number().default(DEFAULT_REQUEST_LIMIT).volatile().description('单个模块写作的 LLM 请求上限（1–1000，硬顶 1000）：默认 300；写不完时先续发补写提醒，超预算叶子按失败跳过、不自动扩容重跑（避免烧额度死循环），留待后续增量补写'),
   emptyStreakLimit: z.number().default(3).volatile().description('连续空产出熔断阈值（0–20，0 = 关闭）：上游连续这么多次返回 200 却无正文、无工具调用时，本轮不再向上游发请求，已写文章照常落盘。默认 3——真机实测正常任务的最大连续空产出是 1 次，故障任务是 27 次，中间没有过渡带，所以 3 既不会误伤正常任务又能在故障早期停手，避免把额度烧在注定失败的调用上'),
   leafNoProgressLimit: z.number().default(6).volatile().description('叶子无净进展熔断（0–30，0 = 关闭）：同一片叶子的编辑连续这么多次写操作后文件状态仍是已出现过的旧状态（来回 str_replace/undo_edit 振荡，或同一文件反复撤销、删了重建）就中止该叶并记部分完成，不再把额度烧到单模块请求上限。默认 6：正常一次编辑几乎不会回到旧状态'),
@@ -226,6 +228,18 @@ export function liveConfig(config) {
     // value 是该环节的 reasoning effort 档位。缺省（空对象或该环节没配）用 batchReasoningEffort 兜底。
     effortByStage: (() => {
       const raw = val(c.effortByStage)
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+      const out = {}
+      for (const [k, v] of Object.entries(raw)) {
+        const s = String(v ?? '').trim()
+        if (s) out[String(k).trim()] = s
+      }
+      return out
+    })(),
+    // 按阶段选模型：key 是阶段名（cluster/articles/proofread），value 是 "provider/model"。
+    // 只做 trim 与去空；非法引用原样保留，由提交前校验报错（不静默吞掉配置错误）。
+    modelByStage: (() => {
+      const raw = val(c.modelByStage)
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
       const out = {}
       for (const [k, v] of Object.entries(raw)) {
@@ -1707,14 +1721,22 @@ export function createJobService(config) {
           // 只有增量轮会被 native-run 下发；rung=0 的「放弃增量」语义在那边处理。
           updateOptions: updateOptionsOf(c),
           llm: llmRef,
-          // 语义校对的单轮通道：用与写作同一个编译模型，不再单独配一套。
-          // 校对发生在质量门之前，只改「链到不存在页面」的链接，改完重新判门。
+          // 语义校对的单轮通道：按阶段模型解析（modelByStage.proofread / effortByStage.proofread），
+          // 没配就用主编译模型与全局兜底档。校对发生在质量门之后，只改死链，改完重新判门。
           chat: async (prompt, signal) => {
-            const r = await llmChat({
-              llm: llmRef,
+            const target = stageTarget({
+              stage: 'proofread',
+              modelByStage: c.modelByStage,
+              effortByStage: c.effortByStage,
               provider: c.batchProvider,
               model: c.batchModel,
               reasoningEffort: c.batchReasoningEffort,
+            })
+            const r = await llmChat({
+              llm: llmRef,
+              provider: target.provider,
+              model: target.model,
+              reasoningEffort: target.reasoningEffort,
               prompt,
               signal,
             })
@@ -2239,6 +2261,27 @@ export function createJobService(config) {
         if (fbEfforts.ok) {
           const bad = effortError(fbEfforts.efforts, c.fallbackReasoningEffort)
           if (bad) throw new Error(`备选模型：${bad}`)
+        }
+      }
+      // 阶段模型：value 必须是 provider/model；档位按该阶段的最终模型校验
+      // （配了阶段模型就查那个模型的档位表，没配查主模型）。
+      for (const [stage, ref] of Object.entries(c.modelByStage ?? {})) {
+        if (!parseModelRef(ref)) {
+          throw new Error(`阶段模型（${stage}）格式非法：${ref}——应为 provider/model`)
+        }
+      }
+      for (const stage of ['cluster', 'articles', 'proofread']) {
+        const ref = parseModelRef(c.modelByStage?.[stage])
+        const eff = String(c.effortByStage?.[stage] ?? '').trim()
+        if (ref) {
+          const st = await resolveModelEfforts(llmRef, ref.provider, ref.model)
+          if (st.ok) {
+            const bad = effortError(st.efforts, eff)
+            if (bad) throw new Error(`阶段模型（${stage}）：${bad}`)
+          }
+        } else if (eff && effortsOf.ok) {
+          const bad = effortError(effortsOf.efforts, eff)
+          if (bad) throw new Error(`阶段档位（${stage}）：${bad}`)
         }
       }
       // 增量档位只在这一处校验：非法值不该等到引擎子进程起来才以 engine-protocol 报错，
