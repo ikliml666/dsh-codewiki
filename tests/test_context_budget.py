@@ -196,7 +196,7 @@ class VendorOrchestratorChangesTests(unittest.TestCase):
         )
         node = SimpleNamespace(name="update_all_packages")
         items = find_stale_items(
-            "调用 `update_all_packages` 处理请求", diff, {"pkg.mod::update_all_packages": node}, set(), set(), {}
+            "调用 `update_all_packages` 处理请求", diff, {"pkg.mod::update_all_packages": node}
         )
         self.assertTrue(any(it["kind"] == "interface_changed" for it in items), items)
 

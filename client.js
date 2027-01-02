@@ -131,6 +131,10 @@ window.__ModuleLoader__.load({
       leafNoProgressLimitHint: '同一片叶子的编辑连续这么多次写操作后文件状态仍是出现过的旧状态（来回改又撤销的振荡），就中止该叶记为部分完成，不再烧到请求上限。0 = 关闭。',
       staleFixConcurrency: '陈旧引用修复并发',
       staleFixConcurrencyHint: '写完叶子后的陈旧引用修复（Step 6.2）按页并发出队，同时最多修几页（1–8）。默认 2；调高更快但请求更密、更易撞限流，1 = 串行。',
+      overviewRefreshConcurrency: '父总览刷新并发',
+      overviewRefreshConcurrencyHint: '增量收尾（Step 6.2b）按层并发生成受影响的父模块总览，同时最多几篇（1–8）。默认 2；同层总览互不依赖，调高更快但请求更密、更易撞限流，1 = 串行。',
+      proofreadConcurrency: '语义校对并发',
+      proofreadConcurrencyHint: '质量门报出死链后按页并发校对（每页一次模型请求），同时最多几篇（1–8）。默认 2；调高更快但请求更密、更易撞限流，1 = 串行。',
       batchProvider: '模型提供商',
       batchProviderHint: '模型设置里已注册的提供商；凭证由宿主按它解析。',
       batchProviderMissing: '目录不可用，请手填 provider id',
@@ -208,6 +212,8 @@ window.__ModuleLoader__.load({
       invalidEmptyStreakLimit: '空产出熔断阈值须为 0–20 的整数（0 = 关闭）。',
       invalidLeafNoProgressLimit: '无净进展熔断阈值须为 0–30 的整数（0 = 关闭）。',
       invalidStaleFixConcurrency: '陈旧引用修复并发须为 1–8 的整数。',
+      invalidOverviewRefreshConcurrency: '父总览刷新并发须为 1–8 的整数。',
+      invalidProofreadConcurrency: '语义校对并发须为 1–8 的整数。',
       panelTitle: '编译任务',
       panelEmpty: '暂无编译任务——在会话里运行 codewiki_generate 开始编译。',
       stageQueued: '排队中',
@@ -382,6 +388,10 @@ window.__ModuleLoader__.load({
       leafNoProgressLimitHint: 'Abort a leaf and mark it partially done once this many write operations in a row leave the files in an already-seen state (edit/undo oscillation), instead of burning up to the request cap. 0 = off.',
       staleFixConcurrency: 'Stale-reference fix concurrency',
       staleFixConcurrencyHint: 'How many pages the post-write stale-reference fix (Step 6.2) may repair at once (1–8). Default 2; higher is faster but sends denser requests and hits rate limits sooner; 1 = serial.',
+      overviewRefreshConcurrency: 'Parent-overview refresh concurrency',
+      overviewRefreshConcurrencyHint: 'How many affected parent overviews the incremental wrap-up (Step 6.2b) may regenerate at once within a tree level (1–8). Default 2; same-level overviews are independent, higher is faster but sends denser requests and hits rate limits sooner; 1 = serial.',
+      proofreadConcurrency: 'Semantic proofread concurrency',
+      proofreadConcurrencyHint: 'How many pages the dead-link proofread may fix at once after the quality gate reports them (one model request per page, 1–8). Default 2; higher is faster but sends denser requests and hits rate limits sooner; 1 = serial.',
       batchProvider: 'Model provider',
       batchProviderHint: 'A provider from model settings; the host resolves credentials.',
       batchProviderMissing: 'Catalog unavailable — type the provider id',
@@ -459,6 +469,8 @@ window.__ModuleLoader__.load({
       invalidEmptyStreakLimit: 'Empty-output breaker must be an integer between 0 and 20 (0 = off).',
       invalidLeafNoProgressLimit: 'No-progress breaker must be an integer between 0 and 30 (0 = off).',
       invalidStaleFixConcurrency: 'Stale-reference fix concurrency must be an integer between 1 and 8.',
+      invalidOverviewRefreshConcurrency: 'Parent-overview refresh concurrency must be an integer between 1 and 8.',
+      invalidProofreadConcurrency: 'Semantic proofread concurrency must be an integer between 1 and 8.',
       panelTitle: 'Compilation jobs',
       panelEmpty: 'No compilation jobs yet — run codewiki_generate in a session to start one.',
       stageQueued: 'Queued',
@@ -969,7 +981,7 @@ window.__ModuleLoader__.load({
           'serialProjects', 'parallelProjects', 'articleLanguage', 'updateReminder', 'autoCommit',
           'workspaceOnly', 'techdocs', 'batchProvider', 'batchModel', 'batchReasoningEffort', 'fallbackProvider', 'fallbackModel', 'fallbackReasoningEffort', 'effortByStage',
           'excludePaths',
-          'mainBranchOnly', 'dirtyWorkspaceTask', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit', 'leafNoProgressLimit', 'staleFixConcurrency',
+          'mainBranchOnly', 'dirtyWorkspaceTask', 'autoUpdate', 'autoUpdateMin', 'requestLimit', 'emptyStreakLimit', 'leafNoProgressLimit', 'staleFixConcurrency', 'overviewRefreshConcurrency', 'proofreadConcurrency',
           'nativeEngine', 'nativeEnginePython', 'nativeEngineEntry', 'nativeEngineTimeoutMs',
           'updateRung', 'updateTauNb', 'updateTauGrow', 'updateTauFull', 'updateTauTree',
         ]
@@ -1325,6 +1337,18 @@ window.__ModuleLoader__.load({
               const staleConc = Number(staleConcRaw)
               if (!Number.isInteger(staleConc) || staleConc < 1 || staleConc > 8) return t('invalidStaleFixConcurrency')
             }
+            // 父总览刷新并发：1–8，缺省按默认 2。
+            const overviewConcRaw = d?.overviewRefreshConcurrency
+            if (overviewConcRaw !== undefined && overviewConcRaw !== null && overviewConcRaw !== '') {
+              const overviewConc = Number(overviewConcRaw)
+              if (!Number.isInteger(overviewConc) || overviewConc < 1 || overviewConc > 8) return t('invalidOverviewRefreshConcurrency')
+            }
+            // 语义校对并发：1–8，缺省按默认 2。
+            const proofConcRaw = d?.proofreadConcurrency
+            if (proofConcRaw !== undefined && proofConcRaw !== null && proofConcRaw !== '') {
+              const proofConc = Number(proofConcRaw)
+              if (!Number.isInteger(proofConc) || proofConc < 1 || proofConc > 8) return t('invalidProofreadConcurrency')
+            }
             return null
           }
 
@@ -1577,6 +1601,16 @@ window.__ModuleLoader__.load({
                 type: 'number', min: 1, max: 8, step: 1,
                 value: String(draft.staleFixConcurrency ?? 2),
                 onChange: (e) => setPath('staleFixConcurrency', e.target.value === '' ? 2 : Number(e.target.value)),
+              })),
+              row(t('overviewRefreshConcurrency'), t('overviewRefreshConcurrencyHint'), el('input', { 'data-dscw-input': '',
+                type: 'number', min: 1, max: 8, step: 1,
+                value: String(draft.overviewRefreshConcurrency ?? 2),
+                onChange: (e) => setPath('overviewRefreshConcurrency', e.target.value === '' ? 2 : Number(e.target.value)),
+              })),
+              row(t('proofreadConcurrency'), t('proofreadConcurrencyHint'), el('input', { 'data-dscw-input': '',
+                type: 'number', min: 1, max: 8, step: 1,
+                value: String(draft.proofreadConcurrency ?? 2),
+                onChange: (e) => setPath('proofreadConcurrency', e.target.value === '' ? 2 : Number(e.target.value)),
               })),
 
               el('div', { 'data-dscw-row': '', 'data-wide': '', key: 'stages' },

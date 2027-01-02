@@ -193,9 +193,8 @@ Page to fix: `{page_path}` (view it with str_replace_editor, working_dir="docs")
 {items}
 </STALE_ITEMS>
 
-Rules: a renamed component gets its new id/name; a deleted component or page is removed from
-prose, tables, lists and diagrams (or the sentence is rephrased so it stays true); a link to a
-page that no longer exists is removed or repointed to the page listed as its replacement; for an
+Rules: a renamed component gets its new id/name; a deleted component is removed from
+prose, tables, lists and diagrams (or the sentence is rephrased so it stays true); for an
 `interface_changed` component, check with read_code_components / view whether the page states an
 outdated signature, parameter list or base class, and update only that detail (verdict no-op if the
 page's description is still accurate).
@@ -421,12 +420,6 @@ def format_stale_prompt(
             lines.append(f"- deleted component: `{it['old']}` no longer exists")
         elif kind == "interface_changed":
             lines.append(f"- interface/signature changed component: `{it['old']}` (verify its signature/parameters in code if mentioned in this page)")
-        elif kind == "deleted_page":
-            repl = it.get("replacement")
-            lines.append(
-                f"- dangling link: `{it['old']}.md` no longer exists"
-                + (f"; nearest existing page: `{repl}.md`" if repl else "")
-            )
         else:
             lines.append(f"- {json.dumps(it)}")
     return STALE_FIX_USER_PROMPT.format(page_path=page_path or f"{page}.md", items="\n".join(lines))

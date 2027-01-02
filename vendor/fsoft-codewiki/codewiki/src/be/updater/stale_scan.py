@@ -1,4 +1,9 @@
-"""Step 6.2: scan pages not written this round for stale ids, names and links."""
+"""Step 6.2: scan pages not written this round for stale component ids and names.
+
+Dangling page links are not handled here: the JS side proofreads them in one
+shot per page (``lib/engine/proofread.js``), which is cheaper than a multi-turn
+agent loop and runs concurrently with the rest of the gate.
+"""
 
 from __future__ import annotations
 
@@ -22,8 +27,6 @@ from codewiki.src.config import Config
 
 logger = logging.getLogger(__name__)
 
-_LINK_RE = re.compile(r"\]\(\s*<?([^)\s>#]+\.md)(?:#[^)]*)?>?\s*\)")
-
 _DEFAULT_FIX_CONCURRENCY = 2
 
 
@@ -46,9 +49,6 @@ def find_stale_items(
     text: str,
     diff: GraphDiff,
     old_graph: dict[str, Node],
-    existing_pages: set[str],
-    removed_pages: set[str],
-    page_replacements: dict[str, str | None],
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     unique_gone = unique_names_of(old_graph, set(diff.deleted) | set(diff.renamed.keys()))
@@ -83,12 +83,6 @@ def find_stale_items(
         mentioned = cid in text or (name and name in unique_names_of(old_graph, {cid}) and f"`{name}`" in text)
         if mentioned:
             items.append({"kind": "interface_changed", "old": cid, "name": name})
-    for m in _LINK_RE.finditer(text):
-        stem = os.path.splitext(os.path.basename(m.group(1)))[0]
-        if stem in removed_pages or (stem not in existing_pages and "/" not in m.group(1)):
-            items.append(
-                {"kind": "deleted_page", "old": stem, "replacement": page_replacements.get(stem)}
-            )
     # dedupe
     seen = set()
     out = []
@@ -122,17 +116,13 @@ class StaleScanner:
         diff: GraphDiff,
         old_graph: dict[str, Node],
         skip_pages: set[str],
-        removed_pages: set[str],
-        page_replacements: dict[str, str | None],
     ) -> dict[str, Any]:
         existing = set(P.list_pages(self.docs_dir))
         scanned, hits = 0, {}
         for stem in sorted(existing - skip_pages):
             text = P.read_page(self.docs_dir, stem) or ""
             scanned += 1
-            items = find_stale_items(
-                text, diff, old_graph, existing, removed_pages, page_replacements
-            )
+            items = find_stale_items(text, diff, old_graph)
             if items:
                 hits[stem] = items
         pending = list(hits.items())

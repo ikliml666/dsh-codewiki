@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import os
@@ -59,6 +60,23 @@ from codewiki.src.config import MODULE_TREE_FILENAME, Config
 from codewiki.src.utils import file_manager
 
 logger = logging.getLogger(__name__)
+
+_OVERVIEW_REFRESH_DEFAULT_CONCURRENCY = 2
+
+
+def _overview_refresh_concurrency() -> int:
+    raw = os.environ.get("CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY")
+    if raw is None or not raw.strip():
+        return _OVERVIEW_REFRESH_DEFAULT_CONCURRENCY
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(
+            f"CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY must be an integer in 1..8, got {raw!r}"
+        ) from None
+    if not 1 <= value <= 8:
+        raise ValueError(f"CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY must be in 1..8, got {value}")
+    return value
 
 
 def _graph_diff_from_dict(d: dict[str, Any]) -> GraphDiff:
@@ -642,7 +660,6 @@ class IncrementalUpdater:
         # ---- Step 6.2: stale-name scan over pages not written this round
         removed_all = set(rec.pages_removed) | removed_pages
         if self.opts.use_stale_scan:
-            replacements = {stem: self._nearest_page(stem, new_tree) for stem in removed_all}
             scanner = StaleScanner(
                 self.config, self.backend, self.docs_dir, new_graph, new_tree, rec
             )
@@ -652,9 +669,7 @@ class IncrementalUpdater:
                     old_graph = load_graph(old_graph_path)
                 except Exception as e:  # noqa: BLE001 — stale scan is best-effort
                     logger.warning("Could not load previous graph for stale scan: %s", e)
-            rec.stale_scan = await scanner.run(
-                diff, old_graph, set(rec.pages_written), removed_all, replacements
-            )
+            rec.stale_scan = await scanner.run(diff, old_graph, set(rec.pages_written))
 
         # ---- Step 6.2b: refresh ancestor overviews affected by written/removed pages
         if not self.whole_repo and (rec.pages_written or removed_all):
@@ -709,19 +724,45 @@ class IncrementalUpdater:
                 if T.node_at(new_tree, dp[:k]) is not None:
                     ancestors[dp[:k]] = dp[:k]
         ordered = sorted(ancestors, key=lambda p: (-len(p), p))
+        # 同层总览互不依赖（各读自己的直接子页），按层并发、层间串行：父层要读
+        # 子层刚刷新的页。每层一个信号量，并发上限由 CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY
+        # 决定（默认 2，1–8 严格校验）。
+        layers: list[list[tuple[str, ...]]] = []
+        for anc in ordered:
+            if layers and len(layers[-1][0]) == len(anc):
+                layers[-1].append(anc)
+            else:
+                layers.append([anc])
+        limit = _overview_refresh_concurrency()
         started = time.time()
         refreshed = 0
-        for anc in ordered:
-            try:
-                await self.doc_generator.generate_parent_module_docs(
-                    list(anc), self.docs_dir, force=True
-                )
-                refreshed += 1
-            except Exception as e:  # noqa: BLE001 — keep old overview on failure
-                self.record.detector_notes.append(
-                    f"overview refresh skipped for {'/'.join(anc)}: {type(e).__name__}: {e}"
-                )
-                logger.warning("Overview refresh failed for %s: %s", "/".join(anc), e)
+        for layer in layers:
+            semaphore = asyncio.Semaphore(limit)
+
+            async def _refresh_one(anc: tuple[str, ...]) -> bool:
+                async with semaphore:
+                    try:
+                        await self.doc_generator.generate_parent_module_docs(
+                            list(anc), self.docs_dir, force=True
+                        )
+                        return True
+                    except Exception as e:  # noqa: BLE001 — keep old overview on failure
+                        self.record.detector_notes.append(
+                            f"overview refresh skipped for {'/'.join(anc)}: {type(e).__name__}: {e}"
+                        )
+                        logger.warning("Overview refresh failed for %s: %s", "/".join(anc), e)
+                        return False
+
+            # 与 stale_scan 同一纪律：先排干整层再重抛 BaseException（例如限流熔断
+            # 穿透 generate_parent_module_docs），否则普通 gather 提前抛出会留下
+            # 兄弟总览在 salvage 期间继续写盘。
+            results = await asyncio.gather(
+                *(_refresh_one(anc) for anc in layer), return_exceptions=True
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
+            refreshed += sum(1 for r in results if r is True)
         try:
             await self.doc_generator.generate_parent_module_docs(
                 [], self.docs_dir, components=new_graph, force=True
@@ -736,20 +777,6 @@ class IncrementalUpdater:
             self.record.add_call(
                 CallCost("overview_refresh", f"{refreshed} overviews", time.time() - started, None, None)
             )
-
-    def _nearest_page(self, removed_stem: str, new_tree: dict[str, Any]) -> str | None:
-        """Best existing page to redirect a dangling link to: the removed module's
-        nearest surviving ancestor, else the overview."""
-        for path, _ in T.iter_nodes(new_tree):
-            if path[-1] == removed_stem:
-                return None
-        # Look the removed module up in the record's deleted nodes to find its parent.
-        for p in self.record.repair.get("deleted_nodes", []):
-            if p and p[-1] == removed_stem:
-                for anc in reversed(p[:-1]):
-                    if P.page_exists(self.docs_dir, anc):
-                        return anc
-        return P.OVERVIEW_STEM if P.page_exists(self.docs_dir, P.OVERVIEW_STEM) else None
 
 
 class _WholeRepoReport:

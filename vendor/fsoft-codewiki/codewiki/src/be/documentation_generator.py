@@ -499,7 +499,10 @@ class DocumentationGenerator:
                     prompt, children, system_prompt, correction=correction, previous=previous
                 )
                 with self.usage_ledger.in_phase(phase, target=module_name):
-                    parent_docs = self.backend.complete(
+                    # complete() 是同步 HTTP：放到线程里，同层多个父总览才能真正并发；
+                    # in_phase 的 ContextVar 随上下文复制进线程，账本标签不串。
+                    parent_docs = await asyncio.to_thread(
+                        self.backend.complete,
                         request,
                         system_prompt=system_prompt,
                     )

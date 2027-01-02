@@ -1085,6 +1085,11 @@ def action_generate(request_id, payload, is_update=False):
         # KeyError 暴露协议不一致（与上面两个阈值同一条纪律）。
         os.environ["CODEWIKI_STALE_FIX_CONCURRENCY"] = str(payload["staleFixConcurrency"])
 
+        # 父总览刷新（Step 6.2b）并发：同层总览互不依赖、按层并发出队，写进进程环境供
+        # orchestrator 的 CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY 读取；缺键当场 KeyError
+        # 暴露协议不一致（与上面几个阈值同一条纪律）。
+        os.environ["CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY"] = str(payload["overviewRefreshConcurrency"])
+
         # graph 段的重计算修复**不再在运行期打补丁**：它已经落进仓库内 vendor 的
         # FSoft 源码（vendor/fsoft-codewiki，见该目录的 FORK.md），editable 安装直接
         # 用那份源码。此前这里调 graph_runtime.install()，把同样的记忆化当成补丁

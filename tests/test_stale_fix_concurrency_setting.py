@@ -61,7 +61,7 @@ class StaleFixConcurrencySettingTest(unittest.TestCase):
         dg.CLIDocumentationGenerator = _Boom
         try:
             res, env = self._call(
-                {"emptyStreakLimit": 3, "leafNoProgressLimit": 6, "staleFixConcurrency": 5}
+                {"emptyStreakLimit": 3, "leafNoProgressLimit": 6, "staleFixConcurrency": 5, "overviewRefreshConcurrency": 2}
             )
         finally:
             dg.CLIDocumentationGenerator = orig

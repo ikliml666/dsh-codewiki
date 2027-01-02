@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import abc
 import contextlib
+import contextvars
 import threading
 from collections.abc import Iterator
 from copy import deepcopy
@@ -87,23 +88,38 @@ class UsageLedger:
     without double counting.  ``add`` can be called from caw's MCP worker
     threads, hence the lock.  ``phase`` labels the stage the calls belong to
     (clustering, modules, overview, ...) and ``target`` the page a
-    ``complete()`` call is for; stages run sequentially.
+    ``complete()`` call is for.  Both live in a ContextVar so concurrent tasks
+    (parent overviews refreshing at once, worker threads spawned via
+    ``asyncio.to_thread``) keep their own labels instead of overwriting a
+    shared attribute.
     """
 
-    phase: str = "generate"
-    target: str = ""
     entries: list[dict[str, Any]] = field(default_factory=list)
     incomplete: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+    _phase: contextvars.ContextVar[tuple[str, str]] = field(
+        default_factory=lambda: contextvars.ContextVar(
+            "codewiki_usage_phase", default=("generate", "")
+        ),
+        repr=False,
+        compare=False,
+    )
+
+    @property
+    def phase(self) -> str:
+        return self._phase.get()[0]
+
+    @property
+    def target(self) -> str:
+        return self._phase.get()[1]
 
     @contextlib.contextmanager
     def in_phase(self, name: str, target: str = "") -> Iterator[None]:
-        previous = (self.phase, self.target)
-        self.phase, self.target = name, target
+        token = self._phase.set((name, target))
         try:
             yield
         finally:
-            self.phase, self.target = previous
+            self._phase.reset(token)
 
     def add(
         self,

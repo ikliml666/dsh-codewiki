@@ -92,6 +92,15 @@
 | `StaleScanner.run` 先扫出全部命中页与条目，再按命中页并发修复（`CODEWIKI_STALE_FIX_CONCURRENCY`，默认 2，范围 1–8，越界或非整数抛带变量名的 `ValueError`；插件设置页 `staleFixConcurrency` 经 `entry.py` 写入该环境变量；`cluster_modules._resolve_cluster_concurrency` 同步改为同一严格口径，删除原静默 clamp/回退默认）；`LLMBackend.supports_concurrent_update_agents` 为假（caw 后端每页 `os.chdir`）时仍走串行；`asyncio.gather(return_exceptions=True)` 先排干各页再重抛 BaseException；`pages_with_hits` 与 `fixed` 顺序与旧实现一致（按页名排序） | 真机一轮 7 页命中逐页 `await self._fix` 串行跑约 30 分钟（单页 50+ 轮 `str_replace_editor` 工具循环，414 次 view）；每页修复只写自己那页（`allowed_write_paths` 限定）、页间互不依赖；`ChannelBreakerTripped` 穿透 `_fix` 时普通 gather 会提前抛出、留下兄弟任务在 salvage 期间继续写盘 |
 | `PydanticAIBackend.run_update_agent` 在 `finally` 内把本次 `tracked.totals()` 存入局部 `usage` 并返回该值（仍写 `self.last_usage` 兼容旧消费者） | 并发出队时各页完成顺序不定，`with` 之后回读共享 `self.last_usage` 会把先完成者的用量记到另一页的 `CallCost` |
 
+### 8. 父总览按层并发 + 账本上下文隔离 + stale-fix 不再处理死链（`be/updater/orchestrator.py`、`be/updater/stale_scan.py`、`be/updater/prompts.py`、`be/documentation_generator.py`、`be/backend.py`）
+
+| 改动 | 为什么 |
+| --- | --- |
+| `_refresh_changed_overviews` 按层并发：同层 `asyncio.gather` + 每层 Semaphore，上限 `CODEWIKI_OVERVIEW_REFRESH_CONCURRENCY`（默认 2，1–8 严格校验，非法抛带变量名的 ValueError）；层间串行、根总览最后；`gather(return_exceptions=True)` 先排干再重抛 BaseException；失败仍记 `detector_notes` 不拦其余总览 | 真机一轮 9 个总览逐篇串行 516 秒；同层总览各读自己的直接子页、互不依赖，父层要读子层刚刷新的页 |
+| `generate_parent_module_docs` 的 `backend.complete` 改 `asyncio.to_thread` | 同步 HTTP 在事件循环线程里阻塞，异步并发形同虚设 |
+| `UsageLedger.in_phase` 的 `phase`/`target` 从 dataclass 共享属性改 ContextVar（`phase`/`target` 变只读 property） | 并发任务互相覆盖共享属性，账本 target 会记到别的页上；ContextVar 随 `asyncio.to_thread` 上下文复制进线程 |
+| `find_stale_items` 去掉 `deleted_page` 链接检测（签名 6 参 → 3 参）；`StaleScanner.run` 去掉 `removed_pages`/`page_replacements`；orchestrator 去掉 `_nearest_page` 与 replacements；prompts 去掉链接条款 | 死链/缺页改由 JS 语义校对单发一次模型请求处理（`lib/engine/proofread.js` 并发默认 2、不再 6 页截断），stale-fix 的逐页 agent 循环（50+ 轮）不再为链接空转 |
+
 ## 升级上游
 
 1. 拉取新 commit 到临时目录，**逐字节比对**当前本目录与旧 commit，确认本地差异只有上面的魔改点。
