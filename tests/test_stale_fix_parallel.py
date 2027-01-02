@@ -131,7 +131,7 @@ class StaleFixConcurrencyTest(unittest.TestCase):
     def test_default_concurrency(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CODEWIKI_STALE_FIX_CONCURRENCY", None)
-            self.assertEqual(stale_scan._stale_fix_concurrency(), 3)
+            self.assertEqual(stale_scan._stale_fix_concurrency(), 2)
 
     def test_invalid_env_value_raises_with_variable_name(self):
         for raw in ("abc", "1.5", "0", "99", "-1"):
@@ -139,7 +139,7 @@ class StaleFixConcurrencyTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as ctx:
                     stale_scan._stale_fix_concurrency()
                 self.assertIn("CODEWIKI_STALE_FIX_CONCURRENCY", str(ctx.exception))
-        for raw, expected in (("2", 2), ("8", 8), (" 3 ", 3), ("", 3), ("  ", 3)):
+        for raw, expected in (("2", 2), ("8", 8), (" 3 ", 3), ("", 2), ("  ", 2)):
             with mock.patch.dict(os.environ, {"CODEWIKI_STALE_FIX_CONCURRENCY": raw}):
                 self.assertEqual(stale_scan._stale_fix_concurrency(), expected, raw)
 
