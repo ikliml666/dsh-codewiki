@@ -2,21 +2,23 @@
   "stateVersion": 1,
   "repoRoot": "E:\\ik\\Documents\\trae_projects\\1\\dsh plugin\\dsh-codewiki",
   "consumedRange": {
-    "baseCommit": "db187d5f038e8a25e9a379f85c5b7c3f4fe6da84",
-    "headCommit": "968102c424156a4da87ec92331888ccffe11a5a4"
+    "baseCommit": "968102c424156a4da87ec92331888ccffe11a5a4",
+    "headCommit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2"
   },
   "pendingChanges": {
     "state": "ok",
-    "baseCommit": "db187d5f038e8a25e9a379f85c5b7c3f4fe6da84",
-    "headCommit": "968102c424156a4da87ec92331888ccffe11a5a4",
+    "baseCommit": "968102c424156a4da87ec92331888ccffe11a5a4",
+    "headCommit": "703bb11434c4a74b94e9e0a6e92d7a425b33eee2",
     "committed": [
       "CHANGELOG.md",
-      "tests/test_batch3_perf.py",
+      "client.js",
+      "index.js",
+      "lib/engine/native-run.js",
+      "lib/engine/python/entry.py",
+      "tests/test_stale_fix_concurrency_setting.py",
       "tests/test_stale_fix_parallel.py",
+      "tests/verify-stale-fix-concurrency.mjs",
       "vendor/fsoft-codewiki/FORK.md",
-      "vendor/fsoft-codewiki/codewiki/src/be/backend.py",
-      "vendor/fsoft-codewiki/codewiki/src/be/cluster_modules.py",
-      "vendor/fsoft-codewiki/codewiki/src/be/pydantic_ai_backend.py",
       "vendor/fsoft-codewiki/codewiki/src/be/updater/stale_scan.py"
     ],
     "staged": [],
@@ -30,13 +32,13 @@
   "engineVersion": "2.0.0",
   "scope": "auto",
   "effectiveScope": "stale",
-  "updateOutcome": "no_change",
+  "updateOutcome": "incremental",
   "fallbackReason": "",
   "forceFullReason": "",
   "missingRepair": null,
   "notes": [
-    "持久化基线 c59fc08 与本次 cw 基线 db187d5 不同（以 cw 基线为准，未消费变化仍会并入）",
-    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-myed9mdu-1-native（37 个文件）"
+    "持久化基线 db187d5 与本次 cw 基线 968102c 不同（以 cw 基线为准，未消费变化仍会并入）",
+    "引擎原始树已留档：C:/Users/ik/AppData/Local/Temp/dsh-codewiki-native-raw/job-myef1fdp-1-native（37 个文件）"
   ],
-  "updatedAt": "2027-01-02T11:57:05.977Z"
+  "updatedAt": "2027-01-02T13:03:57.967Z"
 }

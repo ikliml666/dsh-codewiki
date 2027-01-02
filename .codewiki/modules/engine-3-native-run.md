@@ -273,6 +273,7 @@ FSoft 只从 `<old_commit>..<new_commit>` 取 diff，而引擎实际读的是工
 | `requestLimit` | `requestLimit`（>0 才下发） | 单模块写作 LLM 请求上限，默认引擎为 100 |
 | `emptyStreakLimit` | `emptyStreakLimit`（默认 3） | 桥与引擎两侧取同一个值，避免「引擎认为健康、桥已全部拒绝」的窗口 |
 | `leafNoProgressLimit` | `leafNoProgressLimit`（默认 6，`0` 关闭） | 叶子级无净进展熔断阈值：同一叶子的编辑反复回到已出现过的文件状态（A→B→A→B 振荡、同文件反复 `undo_edit`、删了重建）达阈值即停该叶并记 `partial`，不再烧满 `requestLimit` |
+| `staleFixConcurrency` | `staleFixConcurrency`（默认 2，取值 1–8） | 陈旧引用修复（Step 6.2）并发页数：写完叶子后按页并发出队修陈旧引用，每页只写自己那页；引擎据此设置 `CODEWIKI_STALE_FIX_CONCURRENCY` |
 | `updateOptions` | `DEFAULT_UPDATE_OPTIONS` + `deps.updateOptions` | 仅 `UPDATE` 时下发；`extra` 只带 `resume`（真实续跑结论） |
 | `commitId` | `consumedCommit` | 写入 `metadata.json:generation_info.commit_id`，即下一轮 updater 的 `old_commit` |
 | `techdocsDir` | `techdocsDir` | 上游直接写盘的站点目录，必须在仓库外 |
