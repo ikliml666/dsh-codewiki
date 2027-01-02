@@ -60,7 +60,7 @@
 | 改动 | 为什么 |
 | --- | --- |
 | `_parse_mapping_text` 支持 markdown 代码围栏、JSON `true/false/null`、缺标签时的 `{...}` 提取；`_cluster_via_llm` 与 `_parse_super_group_response` 共用它 | 上游只认裸 `<GROUPED_COMPONENTS>` + `ast.literal_eval`，模型用 ```python 包裹或返回 JSON 布尔值就整批解析失败退化成兜底；解析后仍走原有 `normalize_module_partition` 与 super-group 成员校验，不放松结构约束 |
-| 多批次循环改为「主线程按序 lookup/merge/store/fallback + 线程池（默认 4，可用 `CODEWIKI_CLUSTER_CONCURRENCY` 或 `config.cluster_batch_concurrency` 调，1 为串行）并发拉取未命中批次」 | 原实现 N 个批次串行各等一次 LLM 往返；各批次输入都是未变的 `current_module_tree`，互不依赖。缓存读写与合并只在主线程做，合并顺序与串行逐字节一致；`ChannelBreakerTripped`（BaseException）不被 worker 捕获，直接中止本轮 |
+| 多批次循环改为「主线程按序 lookup/merge/store/fallback + 线程池（默认 4，可用 `CODEWIKI_CLUSTER_CONCURRENCY` 或 `config.cluster_batch_concurrency` 调，1 为串行；越界或非整数抛 ValueError）并发拉取未命中批次」 | 原实现 N 个批次串行各等一次 LLM 往返；各批次输入都是未变的 `current_module_tree`，互不依赖。缓存读写与合并只在主线程做，合并顺序与串行逐字节一致；`ChannelBreakerTripped`（BaseException）不被 worker 捕获，直接中止本轮 |
 | `_batch_fallback_name` 在公共前缀为空/纯通用段（`src`/`lib` 等）时，按 batch 内最高频有意义目录段命名（同频取字典序），无则取文件 stem，经 `sanitize_module_name` + `resolve_unique_name` 去重 | 原实现跨目录 batch 公共前缀为空一律命名 `root`，多个失败批次以 `root`/`root_2` 形式把无关组件揉成伪模块 |
 | `updater/orchestrator.py` | 把 `_run` 拆成 `_plan`（Step 0–4）与 `_execute_plan`（Step 5–6.3），`run` 增加可选参数 `plan` / `skip_pages` | 插件增量断点续跑直接复用首轮冻结计划现场跳过已完成叶子，不再要求 Node 还原基线目录并重算 LLM 路由/重聚类计划 |
 | `module_scope.py` | 新增 `reconcile_module_file_ownership(tree, components)`：按原始 `relative_path` 把跨叶重复文件收敛到单一叶子（保留所属叶内该文件全部 cid），未归属图文件按同目录/最轻叶补入叶子全部代表 cid | 增量冻结计划里的 `new_tree` 可能漏掉部分文件归属（真机 109 个文件缺失、1 个文件双 owner），Step 6.1 末尾硬校验 coverage 必抛 `ValueError` 造成顽固 partial |
@@ -89,7 +89,7 @@
 
 | 改动 | 为什么 |
 | --- | --- |
-| `StaleScanner.run` 先扫出全部命中页与条目，再按命中页 `asyncio.gather` 并发修复（`CODEWIKI_STALE_FIX_CONCURRENCY`，默认 3，范围 1–8，超界钳制）；`LLMBackend.supports_concurrent_update_agents` 为假（caw 后端每页 `os.chdir`）时仍走串行；`pages_with_hits` 与 `fixed` 顺序与旧实现一致（按页名排序） | 真机一轮 7 页命中逐页 `await self._fix` 串行跑约 30 分钟（单页 50+ 轮 `str_replace_editor` 工具循环，414 次 view）；每页修复只写自己那页（`allowed_write_paths` 限定）、页间互不依赖 |
+| `StaleScanner.run` 先扫出全部命中页与条目，再按命中页并发修复（`CODEWIKI_STALE_FIX_CONCURRENCY`，默认 3，范围 1–8，越界或非整数抛带变量名的 `ValueError`；`cluster_modules._resolve_cluster_concurrency` 同步改为同一严格口径，删除原静默 clamp/回退默认）；`LLMBackend.supports_concurrent_update_agents` 为假（caw 后端每页 `os.chdir`）时仍走串行；`asyncio.gather(return_exceptions=True)` 先排干各页再重抛 BaseException；`pages_with_hits` 与 `fixed` 顺序与旧实现一致（按页名排序） | 真机一轮 7 页命中逐页 `await self._fix` 串行跑约 30 分钟（单页 50+ 轮 `str_replace_editor` 工具循环，414 次 view）；每页修复只写自己那页（`allowed_write_paths` 限定）、页间互不依赖；`ChannelBreakerTripped` 穿透 `_fix` 时普通 gather 会提前抛出、留下兄弟任务在 salvage 期间继续写盘 |
 | `PydanticAIBackend.run_update_agent` 在 `finally` 内把本次 `tracked.totals()` 存入局部 `usage` 并返回该值（仍写 `self.last_usage` 兼容旧消费者） | 并发出队时各页完成顺序不定，`with` 之后回读共享 `self.last_usage` 会把先完成者的用量记到另一页的 `CallCost` |
 
 ## 升级上游

@@ -28,10 +28,18 @@ _DEFAULT_FIX_CONCURRENCY = 3
 
 
 def _stale_fix_concurrency() -> int:
-    raw = os.environ.get("CODEWIKI_STALE_FIX_CONCURRENCY", "").strip()
-    if not raw:
+    raw = os.environ.get("CODEWIKI_STALE_FIX_CONCURRENCY")
+    if raw is None or not raw.strip():
         return _DEFAULT_FIX_CONCURRENCY
-    return max(1, min(int(raw), 8))
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(
+            f"CODEWIKI_STALE_FIX_CONCURRENCY must be an integer in 1..8, got {raw!r}"
+        ) from None
+    if not 1 <= value <= 8:
+        raise ValueError(f"CODEWIKI_STALE_FIX_CONCURRENCY must be in 1..8, got {value}")
+    return value
 
 
 def find_stale_items(
@@ -133,7 +141,7 @@ class StaleScanner:
             # are independent and can run concurrently. Backends that chdir or
             # spawn a CLI per call keep the serial path.
             limit = _stale_fix_concurrency()
-            if not getattr(self.backend, "supports_concurrent_update_agents", False):
+            if not self.backend.supports_concurrent_update_agents:
                 limit = 1
             semaphore = asyncio.Semaphore(limit)
 
@@ -141,7 +149,17 @@ class StaleScanner:
                 async with semaphore:
                     await self._fix(stem, items)
 
-            await asyncio.gather(*(_fix_one(stem, items) for stem, items in pending))
+            # Drain every page before re-raising a BaseException (e.g.
+            # ChannelBreakerTripped passes through _fix's except Exception):
+            # plain gather would raise early and leave siblings writing pages
+            # while the caller is already salvaging.
+            results = await asyncio.gather(
+                *(_fix_one(stem, items) for stem, items in pending),
+                return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
         fixed = [stem for stem, _ in pending]
         summary = {"scanned": scanned, "pages_with_hits": hits, "fixed": fixed}
         logger.info("Stale scan: %d pages scanned, %d with hits", scanned, len(hits))

@@ -52,7 +52,19 @@ class _SerialOnlyBackend(_FakeBackend):
     supports_concurrent_update_agents = False
 
 
-def _run_scanner(tmp, backend, pages=("A", "B", "C")):
+class _Breaker(BaseException):
+    """Stand-in for ChannelBreakerTripped (a BaseException, not Exception)."""
+
+
+class _BreakerBackend(_FakeBackend):
+    async def run_update_agent(self, system_prompt, user_prompt, deps):
+        if deps.current_module_name == "A":
+            await asyncio.sleep(0.02)
+            raise _Breaker("tripped")
+        return await super().run_update_agent(system_prompt, user_prompt, deps)
+
+
+def _make_scanner(tmp, backend, pages=("A", "B", "C")):
     docs = Path(tmp) / "docs"
     docs.mkdir()
     tree = {name: {"components": [], "children": {}} for name in pages}
@@ -60,9 +72,13 @@ def _run_scanner(tmp, backend, pages=("A", "B", "C")):
         (docs / f"{name}.md").write_text(f"# {name}\n\nSee [x](gone.md).\n", encoding="utf-8")
     (docs / "module_tree.json").write_text(json.dumps(tree), encoding="utf-8")
     cfg = SimpleNamespace(repo_path=tmp, max_depth=1, get_prompt_addition=lambda: "")
-    record = UpdateRecord()
-    scanner = StaleScanner(cfg, backend, str(docs), {}, tree, record)
+    scanner = StaleScanner(cfg, backend, str(docs), {}, tree, UpdateRecord())
     diff = SimpleNamespace(renamed={}, deleted=set(), interface=set())
+    return scanner, docs, diff
+
+
+def _run_scanner(tmp, backend, pages=("A", "B", "C")):
+    scanner, docs, diff = _make_scanner(tmp, backend, pages)
     summary = asyncio.run(scanner.run(diff, {}, set(), {"gone"}, {}))
     return scanner, summary, docs
 
@@ -99,10 +115,33 @@ class StaleFixConcurrencyTest(unittest.TestCase):
             self.assertEqual(summary["fixed"], ["A", "B", "C"])
             self.assertEqual(backend.max_active, 1)
 
+    def test_base_exception_waits_for_sibling_fixes_before_raising(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = _BreakerBackend(delay=0.15)
+            scanner, docs, diff = _make_scanner(tmp, backend)
+            with mock.patch.dict(os.environ, {"CODEWIKI_STALE_FIX_CONCURRENCY": "3"}):
+                with self.assertRaises(_Breaker):
+                    asyncio.run(scanner.run(diff, {}, set(), {"gone"}, {}))
+            self.assertEqual(sorted(backend.calls), ["B", "C"])
+            for name in ("B", "C"):
+                text = (docs / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn("(B.md)", text, f"{name} 的并发修复必须在熔断异常重抛前带账落盘")
+            self.assertEqual(len(scanner.record.calls), 2)
+
     def test_default_concurrency(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CODEWIKI_STALE_FIX_CONCURRENCY", None)
             self.assertEqual(stale_scan._stale_fix_concurrency(), 3)
+
+    def test_invalid_env_value_raises_with_variable_name(self):
+        for raw in ("abc", "1.5", "0", "99", "-1"):
+            with mock.patch.dict(os.environ, {"CODEWIKI_STALE_FIX_CONCURRENCY": raw}):
+                with self.assertRaises(ValueError) as ctx:
+                    stale_scan._stale_fix_concurrency()
+                self.assertIn("CODEWIKI_STALE_FIX_CONCURRENCY", str(ctx.exception))
+        for raw, expected in (("2", 2), ("8", 8), (" 3 ", 3), ("", 3), ("  ", 3)):
+            with mock.patch.dict(os.environ, {"CODEWIKI_STALE_FIX_CONCURRENCY": raw}):
+                self.assertEqual(stale_scan._stale_fix_concurrency(), expected, raw)
 
 
 if __name__ == "__main__":
