@@ -1080,6 +1080,11 @@ def action_generate(request_id, payload, is_update=False):
         from leaf_progress_guard import install_runtime as install_leaf_progress_guard
         install_leaf_progress_guard(payload["leafNoProgressLimit"])
 
+        # 陈旧引用修复（Step 6.2）并发页数：插件设置「陈旧引用修复并发」经 payload 下发，
+        # 写进进程环境供 stale_scan 的 CODEWIKI_STALE_FIX_CONCURRENCY 读取；缺键当场
+        # KeyError 暴露协议不一致（与上面两个阈值同一条纪律）。
+        os.environ["CODEWIKI_STALE_FIX_CONCURRENCY"] = str(payload["staleFixConcurrency"])
+
         # graph 段的重计算修复**不再在运行期打补丁**：它已经落进仓库内 vendor 的
         # FSoft 源码（vendor/fsoft-codewiki，见该目录的 FORK.md），editable 安装直接
         # 用那份源码。此前这里调 graph_runtime.install()，把同样的记忆化当成补丁
