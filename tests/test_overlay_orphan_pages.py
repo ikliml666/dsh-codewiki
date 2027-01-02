@@ -46,7 +46,7 @@ class OverlayOrphanPagesTests(unittest.TestCase):
 
             base_pages = rt._snapshot_base(docs, store / "base")
             # 模拟 docsDir 已被半成品写过孤儿页或还没写孤儿页
-            rt._apply_done_overlay(docs, store, base_pages)
+            rt._apply_done_overlay(docs, store, base_pages, [])
 
             self.assertFalse((docs / "orphan" / "old.md").exists())
             self.assertFalse(orphan.exists(), "pages_store 里的孤儿残留应被清理")

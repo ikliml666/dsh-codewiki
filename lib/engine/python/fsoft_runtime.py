@@ -188,7 +188,7 @@ def _load_saved_plan(store: Path, repo_root: str, docs_dir: Path, graph_hash: st
         base_pages = list(raw["base_pages"])
         skip_pages = {str(r["key"]) for r in _read_progress_rows(_progress_file(store))}
         _restore_base(docs_dir, store)
-        _apply_done_overlay(docs_dir, store, base_pages, plan.get("removed_pages") or [])
+        _apply_done_overlay(docs_dir, store, base_pages, plan["removed_pages"])
         return (plan, skip_pages, base_pages)
 
 
@@ -345,11 +345,11 @@ def _restore_base(docs_dir: Path, store: Path) -> None:
 
 
 def _apply_done_overlay(
-    docs_dir: Path, store: Path, base_pages: list[str], removed_pages: list[str] | None = None
+    docs_dir: Path, store: Path, base_pages: list[str], removed_pages: list[str]
 ) -> None:
     """在基线 docsDir 上精确叠加已完成叶子的改动（含删页），半成品的未提交改动不带入。"""
     root = Path(docs_dir)
-    removed_stems = {str(s) for s in (removed_pages or []) if str(s)}
+    removed_stems = {str(s) for s in removed_pages if str(s)}
     pages_store = _pages_dir(store)
     done_changed: set[str] = set()
     done_removed: set[str] = set()
